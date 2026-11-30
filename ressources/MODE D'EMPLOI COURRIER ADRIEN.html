@@ -415,11 +415,29 @@
     <tr><td><span class="btn">RECHARGER</span></td><td>Télécharge à nouveau ce mail depuis le serveur, par exemple s'il s'affiche mal.</td></tr>
     <tr><td><span class="btn">PDF</span></td><td>Enregistre le mail dans un fichier PDF.</td></tr>
     <tr><td><span class="btn">TRADUIRE</span></td><td>Traduit le mail sur place (<a href="#langue">section 12</a>). Il devient <span class="btn">ORIGINAL</span> pour revenir au texte d'origine.</td></tr>
+    <tr><td><span class="btn"><svg width="12" height="12" viewBox="0 0 16 16" style="vertical-align:-1px;"><path d="M4 8 L12 3.5 M4 8 L12 12.5" stroke="white" stroke-width="1.6" fill="none"/><circle cx="12" cy="3.5" r="2.4" fill="white"/><circle cx="4" cy="8" r="2.4" fill="white"/><circle cx="12" cy="12.5" r="2.4" fill="white"/></svg></span></td><td>Partage le mail (sujet et texte) : le panneau <b>Partager</b> de Windows s'ouvre et propose les applications installées (WhatsApp, Courrier, Outlook, Partage de proximité…). Voir <a href="#partager">Partager</a>.</td></tr>
     <tr><td><span class="btn">▲</span> <span class="btn">▼</span></td><td>Aller en haut ou en bas du mail.</td></tr>
   </table>
   <ul>
     <li>Sur un mail auquel vous avez répondu, la mention <b>« Vous avez répondu le… »</b> est cliquable : elle affiche votre réponse.</li>
     <li>Les traceurs invisibles insérés dans certaines newsletters (« pixels espions ») ne bloquent pas l'affichage.</li>
+  </ul>
+  <h3 id="invitations">Invitations de réunion (Outlook, Teams…)</h3>
+  <p>Quand un collègue vous invite à une réunion depuis Outlook ou Teams, un encadré couleur blé apparaît en haut du mail : <b>« INVITATION À UNE RÉUNION »</b>, l'objet, le jour et l'heure de début et de fin avec la durée (« <b>Demain</b> — mardi 1 décembre 2026, 14:00 – 15:00 (1 h) »), le lieu et l'organisateur. Si la réunion est annulée, l'encadré devient rouge : <b>« RÉUNION ANNULÉE »</b>.</p>
+  <p>Le bandeau du mail ajoute alors trois boutons après <b>RÉUNION :</b></p>
+  <table>
+    <tr><th>Bouton</th><th>Après l'envoi</th><th>Réponse envoyée à l'organisateur</th></tr>
+    <tr><td><span class="btn">✓ ACCEPTER</span></td><td><span class="btn actif" style="font-weight:bold;">✓ ACCEPTÉ</span></td><td>Vous participerez.</td></tr>
+    <tr><td><span class="btn">? PEUT-ÊTRE</span></td><td><span class="btn actif" style="font-weight:bold;">? RÉPONDU PEUT-ÊTRE</span></td><td>Vous viendrez peut-être (« Provisoire » dans Outlook).</td></tr>
+    <tr><td><span class="btn">✗ REFUSER</span></td><td><span class="btn actif" style="font-weight:bold;">✗ REFUSÉ</span></td><td>Vous ne viendrez pas.</td></tr>
+  </table>
+  <ul>
+    <li>Le bouton cliqué s'allume aussitôt en or, lettres noires en gras. Une fenêtre demande confirmation et rappelle l'adresse de l'organisateur.</li>
+    <li><b>Oui</b> : la réponse part. Quand le serveur l'a acceptée, le bouton passe de ACCEPTER à <b>ACCEPTÉ</b> : c'est la preuve que la réponse est partie. Une copie est rangée dans les Envoyés. Chez l'organisateur, Outlook affiche votre réponse et la compte dans le suivi de sa réunion, comme si vous aviez répondu depuis Outlook.</li>
+    <li><b>Non</b>, la croix ou <kbd>Échap</kbd> : rien n'est envoyé et le bouton s'éteint.</li>
+    <li>Votre réponse reste affichée chaque fois que vous rouvrez le mail ; en survolant le bouton, vous voyez sa date. Pour changer d'avis, cliquez sur un autre bouton : une nouvelle réponse part.</li>
+    <li>La réponse part de l'adresse du compte qui a reçu l'invitation.</li>
+    <li>Un mail reçu avant l'installation de cette version n'a pas encore l'encadré : cliquez sur <span class="btn">RECHARGER</span>.</li>
   </ul>
   <h3>Enregistrer les photos</h3>
   <p>Sur chaque photo d'un mail (ou d'une page web ouverte dans Courrier Adrien), un <b>badge de téléchargement</b> permet de l'enregistrer.</p>
@@ -636,10 +654,23 @@
     <li><span class="btn">CORPS</span> pour revenir au mail ;</li>
     <li><span class="btn">COPIER</span> pour copier l'adresse de la page ;</li>
     <li><span class="btn">INTERNET</span> pour ouvrir la page dans un autre navigateur, choisi dans une liste ;</li>
+    <li>l'icône de partage <span class="btn"><svg width="12" height="12" viewBox="0 0 16 16" style="vertical-align:-1px;"><path d="M4 8 L12 3.5 M4 8 L12 12.5" stroke="white" stroke-width="1.6" fill="none"/><circle cx="12" cy="3.5" r="2.4" fill="white"/><circle cx="4" cy="8" r="2.4" fill="white"/><circle cx="12" cy="12.5" r="2.4" fill="white"/></svg></span> pour envoyer la page à quelqu'un (voir ci-dessous) ;</li>
     <li><span class="btn">TRADUIRE</span> et <span class="btn">PLEIN ÉCRAN</span>.</li>
   </ul>
   <p>Si un site refuse de s'afficher dans le panneau intégré, un bouton rouge <b>« ⚠ PAGE BLOQUÉE — OUVRIR EN EXTERNE »</b> l'ouvre dans le navigateur par défaut de Windows.</p>
   <p>Le clic droit offre les commandes habituelles : copier l'adresse du lien ou de l'image, enregistrer l'image ou la page, etc.</p>
+  <h3 id="partager">Partager</h3>
+  <p>L'icône de partage existe dans le bandeau des mails et dans la barre d'adresse des pages web, comme sur un téléphone.</p>
+  <table>
+    <tr><th>Où</th><th>Clic</th><th>Clic droit</th></tr>
+    <tr><td>Page web</td><td>Un petit menu : <b>WhatsApp (avec aperçu)</b>, <b>Autres applications…</b> (le panneau Partager de Windows : Facebook, Twitter, Gmail, Courrier, Partage de proximité…) et <b>Copier</b> (l'adresse de la page).</td><td>WhatsApp directement.</td></tr>
+    <tr><td>Mail</td><td>Le panneau Partager de Windows, avec le sujet et le texte du mail.</td><td>—</td></tr>
+  </table>
+  <ul>
+    <li><b>WhatsApp (avec aperçu)</b> : WhatsApp s'ouvre, vous choisissez le contact, et l'adresse arrive dans la zone de saisie <b>sans être envoyée</b>. WhatsApp a ainsi le temps d'afficher l'aperçu de la page (photo, titre, résumé) ; cliquez ensuite sur Envoyer. Sans WhatsApp installé sur l'ordinateur, c'est WhatsApp Web qui s'ouvre dans le navigateur.</li>
+    <li>Le panneau de Windows ne montre que les applications installées sur l'ordinateur. Facebook, Twitter et Gmail n'y figurent que pour une page web, pas pour un mail.</li>
+  </ul>
+  <div class="attention"><b>Le panneau Partager se referme tout seul au bout de quelques secondes ?</b> Windows n'a alors aucune application vers qui partager (cela arrive aussi depuis l'Explorateur). Installez au moins une application de partage, par exemple WhatsApp depuis le Microsoft Store : le panneau restera ouvert et proposera aussi les autres.</div>
   <h3>Vidéos</h3>
   <p>Les vidéos YouTube (et Facebook, si vous vous y êtes connecté au moins une fois dans Courrier Adrien) se lisent dans le logiciel, avec <b>reprise à l'endroit où vous vous étiez arrêté</b>. <kbd>Espace</kbd> : lecture / pause.</p>
   <h3>Téléchargements</h3>

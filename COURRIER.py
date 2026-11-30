@@ -176,6 +176,240 @@ from PySide6.QtWebEngineCore import QWebEngineSettings  # déplacé depuis QtWeb
 from PySide6.QtWebChannel import QWebChannel
 
 
+# [PARTAGER] Boutons PARTAGER (30/11/2026, demandé) : ouvre le panneau
+# « Partager » de Windows 10 / 11, comme sur un téléphone (Courrier, Outlook,
+# WhatsApp, Teams, Partage de proximité... selon ce que l'utilisateur a
+# installé). Appel en ctypes pur, sans dépendance : DataTransferManager
+# obtenu par IDataTransferManagerInterop pour notre fenêtre, délégué
+# DataRequested fait main (objet COM minimal) qui remplit le paquet au
+# moment où Windows le demande. Testé le 30/11 : Windows appelle bien
+# DataRequested et reçoit titre + texte + lien.
+import ctypes as _pw_ct
+# Pas de ctypes.wintypes : absent du lanceur compilé (dist), COURRIER ne
+# démarrait plus (30/11/2026).
+
+
+class _PwGUID(_pw_ct.Structure):
+    _fields_ = [("Data1", _pw_ct.c_uint32), ("Data2", _pw_ct.c_uint16),
+                ("Data3", _pw_ct.c_uint16), ("Data4", _pw_ct.c_ubyte * 8)]
+
+    @classmethod
+    def de(cls, texte):
+        return cls.from_buffer_copy(uuid.UUID(texte).bytes_le)
+
+    def texte(self):
+        return str(uuid.UUID(bytes_le=bytes(self)))
+
+
+class _PwJeton(_pw_ct.Structure):
+    _fields_ = [("value", _pw_ct.c_int64)]
+
+
+_PW_IID_IUNKNOWN = "00000000-0000-0000-c000-000000000046"
+_PW_IID_IAGILE = "94ea2b94-e9cc-49e0-c0ff-ee64ca8f5b90"
+_PW_IID_INTEROP = "3a3dcd6c-3eab-43dc-bcde-45671ce800c8"
+_PW_IID_DTM = "a5caee9b-8708-49d1-8d36-67d25a8da00c"
+_PW_IID_ARGS = "cb8ba807-6ac5-43c9-8ac5-9ba232163182"
+_PW_IID_URI_FABRIQUE = "44a9796f-723e-4fdf-a218-033e75b0c084"
+# IID paramétré de TypedEventHandler<DataTransferManager, DataRequestedEventArgs>,
+# calculé comme le fait WinRT (UUID v5 de la signature).
+_PW_IID_GESTIONNAIRE = str(uuid.uuid5(
+    uuid.UUID("11f47ad5-7b73-42c0-abae-878b1e16adee"),
+    "pinterface({9de1c534-6ae1-11e0-84e1-18a905bcc53f};"
+    "rc(Windows.ApplicationModel.DataTransfer.DataTransferManager;{" + _PW_IID_DTM + "});"
+    "rc(Windows.ApplicationModel.DataTransfer.DataRequestedEventArgs;{" + _PW_IID_ARGS + "}))"))
+_PW_CLASSE_DTM = "Windows.ApplicationModel.DataTransfer.DataTransferManager"
+_pw_combase = None
+
+
+def _pw_charger():
+    global _pw_combase
+    if _pw_combase is None:
+        cb = _pw_ct.WinDLL("combase")
+        cb.WindowsCreateString.argtypes = [_pw_ct.c_wchar_p,_pw_ct.c_uint32, _pw_ct.POINTER(_pw_ct.c_void_p)]
+        cb.WindowsCreateString.restype = _pw_ct.HRESULT
+        cb.WindowsDeleteString.argtypes = [_pw_ct.c_void_p]
+        cb.WindowsDeleteString.restype = _pw_ct.HRESULT
+        cb.RoGetActivationFactory.argtypes = [_pw_ct.c_void_p, _pw_ct.c_void_p, _pw_ct.POINTER(_pw_ct.c_void_p)]
+        cb.RoGetActivationFactory.restype = _pw_ct.HRESULT
+        _pw_combase = cb
+    return _pw_combase
+
+
+def _pw_hstring(texte):
+    h = _pw_ct.c_void_p()
+    _pw_charger().WindowsCreateString(texte, len(texte), _pw_ct.byref(h))
+    return h
+
+
+def _pw_appel(ptr, index, *args, types=()):
+    vtbl = _pw_ct.cast(ptr, _pw_ct.POINTER(_pw_ct.POINTER(_pw_ct.c_void_p))).contents
+    fn = _pw_ct.WINFUNCTYPE(_pw_ct.HRESULT, _pw_ct.c_void_p, *types)(vtbl[index])
+    return fn(ptr, *args)
+
+
+def _pw_liberer(ptr):
+    if ptr:
+        vtbl = _pw_ct.cast(ptr, _pw_ct.POINTER(_pw_ct.POINTER(_pw_ct.c_void_p))).contents
+        _pw_ct.WINFUNCTYPE(_pw_ct.c_ulong, _pw_ct.c_void_p)(vtbl[2])(ptr)
+
+
+def _pw_obtenir(ptr, index):
+    """Appelle une méthode « get_X(out Y**) » et renvoie le pointeur."""
+    sortie = _pw_ct.c_void_p()
+    _pw_appel(ptr, index, _pw_ct.byref(sortie), types=(_pw_ct.POINTER(_pw_ct.c_void_p),))
+    return sortie
+
+
+def _pw_fabrique(classe, iid):
+    nom = _pw_hstring(classe)
+    try:
+        sortie = _pw_ct.c_void_p()
+        _pw_charger().RoGetActivationFactory(nom, _pw_ct.byref(_PwGUID.de(iid)), _pw_ct.byref(sortie))
+        return sortie
+    finally:
+        _pw_charger().WindowsDeleteString(nom)
+
+
+def _pw_avec_hstring(ptr, index, texte):
+    h = _pw_hstring(texte)
+    try:
+        _pw_appel(ptr, index, h, types=(_pw_ct.c_void_p,))
+    finally:
+        _pw_charger().WindowsDeleteString(h)
+
+
+_PW_QI = _pw_ct.WINFUNCTYPE(_pw_ct.HRESULT, _pw_ct.c_void_p, _pw_ct.POINTER(_PwGUID), _pw_ct.POINTER(_pw_ct.c_void_p))
+_PW_REF = _pw_ct.WINFUNCTYPE(_pw_ct.c_ulong, _pw_ct.c_void_p)
+_PW_INVOKE = _pw_ct.WINFUNCTYPE(_pw_ct.HRESULT, _pw_ct.c_void_p, _pw_ct.c_void_p, _pw_ct.c_void_p)
+
+
+class _PwGestionnaire:
+    """Objet COM minimal (délégué DataRequested). Gardé vivant tant que
+    PartageWindows existe : AddRef/Release ne comptent rien."""
+
+    def __init__(self, rappel):
+        self._rappel = rappel
+        self._acceptes = {_PW_IID_IUNKNOWN, _PW_IID_IAGILE, _PW_IID_GESTIONNAIRE}
+        self._fns = (_PW_QI(self._qi), _PW_REF(lambda p: 1), _PW_REF(lambda p: 1), _PW_INVOKE(self._invoke))
+        self._vtbl = (_pw_ct.c_void_p * 4)(*[_pw_ct.cast(f, _pw_ct.c_void_p) for f in self._fns])
+        self._objet = _pw_ct.c_void_p(_pw_ct.addressof(self._vtbl))
+        self.ptr = _pw_ct.addressof(self._objet)
+
+    def _qi(self, this, riid, sortie):
+        if riid.contents.texte() in self._acceptes:
+            sortie[0] = this
+            return 0
+        sortie[0] = None
+        return -2147467262  # E_NOINTERFACE
+
+    def _invoke(self, this, emetteur, args):
+        try:
+            self._rappel(args)
+        except Exception as e:
+            print(f"[PARTAGER] erreur dans DataRequested : {e!r}")
+        return 0
+
+
+def icone_partager(cote=16):
+    """[PARTAGER] Icône de partage habituelle (trois points reliés), blanche,
+    dessinée à 3x pour rester nette à 150 %."""
+    from PySide6.QtGui import QPainter
+    f = 3
+    pm = QPixmap(cote * f, cote * f)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    blanc = QColor("white")
+    p.setPen(QPen(blanc, 1.6 * f))
+    s = cote * f / 16.0
+    haut, milieu, bas = (12 * s, 3.5 * s), (4 * s, 8 * s), (12 * s, 12.5 * s)
+    from PySide6.QtCore import QPointF
+    p.drawLine(QPointF(*milieu), QPointF(*haut))
+    p.drawLine(QPointF(*milieu), QPointF(*bas))
+    p.setPen(Qt.NoPen)
+    p.setBrush(blanc)
+    for x, y in (haut, milieu, bas):
+        p.drawEllipse(QPointF(x, y), 2.4 * s, 2.4 * s)
+    p.end()
+    pm.setDevicePixelRatio(f)
+    return QIcon(pm)
+
+
+# Même icône en SVG pour le bouton du bandeau des mails (HTML).
+SVG_ICONE_PARTAGER = (
+    '<svg width="14" height="14" viewBox="0 0 16 16" style="display:block;">'
+    '<path d="M4 8 L12 3.5 M4 8 L12 12.5" stroke="white" stroke-width="1.6" fill="none"/>'
+    '<circle cx="12" cy="3.5" r="2.4" fill="white"/><circle cx="4" cy="8" r="2.4" fill="white"/>'
+    '<circle cx="12" cy="12.5" r="2.4" fill="white"/></svg>')
+
+
+class PartageWindows:
+    """Ouvre le panneau Partager de Windows pour une fenêtre (hwnd)."""
+
+    def __init__(self):
+        self._donnees = None
+        self._gestionnaires = {}   # hwnd -> (dtm, gestionnaire, jeton)
+
+    def _remplir(self, args):
+        titre, texte, lien = self._donnees or ("", "", "")
+        requete = _pw_obtenir(args, 6)          # IDataRequestedEventArgs.get_Request
+        try:
+            paquet = _pw_obtenir(requete, 6)    # IDataRequest.get_Data
+            try:
+                props = _pw_obtenir(paquet, 7)  # IDataPackage.get_Properties
+                try:
+                    _pw_avec_hstring(props, 7, titre or "COURRIER ADRIEN")   # put_Title (obligatoire)
+                    _pw_avec_hstring(props, 14, "COURRIER ADRIEN")           # put_ApplicationName
+                finally:
+                    _pw_liberer(props)
+                if lien:
+                    fab = _pw_fabrique("Windows.Foundation.Uri", _PW_IID_URI_FABRIQUE)
+                    try:
+                        h = _pw_hstring(lien)
+                        uri = _pw_ct.c_void_p()
+                        try:
+                            _pw_appel(fab, 6, h, _pw_ct.byref(uri),
+                                      types=(_pw_ct.c_void_p, _pw_ct.POINTER(_pw_ct.c_void_p)))
+                        finally:
+                            _pw_charger().WindowsDeleteString(h)
+                        try:
+                            _pw_appel(paquet, 17, uri, types=(_pw_ct.c_void_p,))  # SetUri (= lien web)
+                        finally:
+                            _pw_liberer(uri)
+                    finally:
+                        _pw_liberer(fab)
+                if texte:
+                    _pw_avec_hstring(paquet, 16, texte)                       # SetText
+            finally:
+                _pw_liberer(paquet)
+        finally:
+            _pw_liberer(requete)
+        print(f"[PARTAGER] données fournies à Windows : {titre!r}")
+
+    def partager(self, hwnd, titre, texte="", lien=""):
+        """Lève OSError si Windows refuse (version trop ancienne, etc.)."""
+        self._donnees = (titre, texte, lien)
+        if hwnd not in self._gestionnaires:
+            interop = _pw_fabrique(_PW_CLASSE_DTM, _PW_IID_INTEROP)
+            try:
+                dtm = _pw_ct.c_void_p()
+                _pw_appel(interop, 3, _pw_ct.c_void_p(hwnd), _pw_ct.byref(_PwGUID.de(_PW_IID_DTM)), _pw_ct.byref(dtm),
+                          types=(_pw_ct.c_void_p, _pw_ct.POINTER(_PwGUID), _pw_ct.POINTER(_pw_ct.c_void_p)))
+            finally:
+                _pw_liberer(interop)
+            gest = _PwGestionnaire(self._remplir)
+            jeton = _PwJeton()
+            _pw_appel(dtm, 6, _pw_ct.c_void_p(gest.ptr), _pw_ct.byref(jeton),
+                      types=(_pw_ct.c_void_p, _pw_ct.POINTER(_PwJeton)))   # add_DataRequested
+            self._gestionnaires[hwnd] = (dtm, gest, jeton)
+        interop = _pw_fabrique(_PW_CLASSE_DTM, _PW_IID_INTEROP)
+        try:
+            _pw_appel(interop, 4, _pw_ct.c_void_p(hwnd), types=(_pw_ct.c_void_p,))  # ShowShareUIForWindow
+        finally:
+            _pw_liberer(interop)
+
+
 class PontEditeur(QObject):
     """Pont JS <-> Python pour un éditeur HTML contenteditable, exposé côté
     JS sous le nom 'pyBridge' via QWebChannel (remplace le mécanisme
@@ -322,6 +556,20 @@ class PontLecture(QObject):
 
     @Slot(str)
     @_reserve_page_mail
+    def repondreInvitation(self, partstat):
+        """[INVITATION] Boutons ACCEPTER / PROVISOIRE / REFUSER du bandeau."""
+        print(f"[INVITATION] clic {partstat!r}")
+        if partstat in ("ACCEPTED", "TENTATIVE", "DECLINED"):
+            QTimer.singleShot(0, lambda: self._cm._repondre_invitation(partstat))
+
+    @Slot(str, str)
+    @_reserve_page_mail
+    def partagerMail(self, sujet, texte):
+        """[PARTAGER] Bouton PARTAGER du bandeau (30/11/2026)."""
+        QTimer.singleShot(0, lambda: self._cm._partager_mail_depuis_js(sujet, texte))
+
+    @Slot(str)
+    @_reserve_page_mail
     def imprimer_pdf(self, sujet):
         """Bouton PDF intégré au bandeau du mail (à côté de RECHARGER)."""
         self._cm._imprimer_mail_pdf(sujet)
@@ -436,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-11-27 10h52"
+VERSION_BUILD = "2026-11-30 20h52"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -2109,6 +2357,52 @@ import threading as _threading
 # config_idle_permanent.json), il faut donc plus de marge que les 12
 # d'origine tout en restant nettement sous la limite serveur de 20.
 _SEMAPHORE_IMAP = _threading.Semaphore(16)
+# 27/11/2026 : 2 places réservées à la copie d'un mail envoyé dans Envoyés
+# (et au drapeau « Répondu »). Les 16 places communes étaient toutes prises
+# par les relèves, chargements et IDLE des nombreux comptes o2switch : le
+# mail partait par SMTP mais sa copie attendait 30 s puis était abandonnée
+# sans un mot — mail absent des Envoyés. 16 + 2 = 18, sous la limite
+# o2switch de 20 connexions par IP.
+_SEMAPHORE_IMAP_ENVOI = _threading.Semaphore(2)
+
+# Écho IDLE de nos propres actions (27/11/2026, vu au journal [IDLE]) :
+# quand COURRIER marque un mail lu (STORE), le serveur prévient TOUTES les
+# connexions du compte, y compris l'IDLE de COURRIER lui-même (« * 106 FETCH
+# (FLAGS (\Seen)) »). L'IDLE prenait ça pour un changement venu du téléphone :
+# reconnexion complète + rechargement de toute la liste, à chaque clic — d'où
+# l'encombrement des connexions o2switch. On note ici l'heure du dernier
+# STORE fait par COURRIER sur chaque compte ; l'IDLE ignore les FETCH qui
+# suivent de près (voir IdleThread.run).
+_DERNIER_STORE_LOCAL = {}
+DELAI_ECHO_STORE_SEC = 10
+
+def _store_local_recent(adresse):
+    import time as _t
+    return _t.time() - _DERNIER_STORE_LOCAL.get(adresse, 0) < DELAI_ECHO_STORE_SEC
+
+def _installer_suivi_store():
+    import time as _t
+    uid_origine = imaplib.IMAP4.uid
+    store_origine = imaplib.IMAP4.store
+
+    def _noter(conn):
+        adresse = getattr(conn, "_adresse_courrier", None)
+        if adresse:
+            _DERNIER_STORE_LOCAL[adresse] = _t.time()
+
+    def uid(self, command, *args):
+        if str(command).lower() == "store":
+            _noter(self)
+        return uid_origine(self, command, *args)
+
+    def store(self, *args, **kwargs):
+        _noter(self)
+        return store_origine(self, *args, **kwargs)
+
+    imaplib.IMAP4.uid = uid
+    imaplib.IMAP4.store = store
+
+_installer_suivi_store()
 
 FICHIER_IDLE_PERMANENT = os.path.join(DOSSIER_APP, "config_idle_permanent.json")
 
@@ -4374,7 +4668,7 @@ def relever_pop3(compte, forcer=False):
         verrou.release()
 
 
-def connexion_imap(compte, nb_essais=3, delai=2.0, timeout=15):
+def connexion_imap(compte, nb_essais=3, delai=2.0, timeout=15, prioritaire=False):
     """Ouvre et retourne une connexion IMAP selon le type du compte.
     Compte POP3 : retourne sa boîte locale (BoiteLocaleImap), même interface.
     Utilise un sémaphore global pour ne pas dépasser la limite o2switch (20/IP).
@@ -4391,9 +4685,10 @@ def connexion_imap(compte, nb_essais=3, delai=2.0, timeout=15):
         return BoiteLocaleImap(compte)   # pas de sémaphore : rien ne sort du PC
     import time as _time
     import socket as _socket
+    _sem = _SEMAPHORE_IMAP_ENVOI if prioritaire else _SEMAPHORE_IMAP
     for essai in range(nb_essais):
         _t_avant_acquire = _time.time()
-        if not _SEMAPHORE_IMAP.acquire(timeout=30):
+        if not _sem.acquire(timeout=30):
             # Les 12 slots sont tous occupés depuis plus de 30s : plutôt que
             # de rester bloqué indéfiniment (ce qui provoquait le gel de
             # l'appli lors d'un changement de compte), on échoue avec un
@@ -4421,9 +4716,11 @@ def connexion_imap(compte, nb_essais=3, delai=2.0, timeout=15):
                     conn = imaplib.IMAP4(compte["imap_host"], compte.get("imap_port", 1993))
             finally:
                 _socket.setdefaulttimeout(ancien_timeout)
+            conn._semaphore_courrier = _sem  # rendu par fermer_connexion_imap
+            conn._adresse_courrier = compte.get("adresse", "")  # voir _DERNIER_STORE_LOCAL
             return conn
         except Exception as e:
-            _SEMAPHORE_IMAP.release()
+            _sem.release()
             msg = str(e)
             if "[LIMIT]" in msg and essai < nb_essais - 1:
                 print(f"[IMAP] Limite connexions atteinte, attente {delai:.0f}s...")
@@ -4455,7 +4752,7 @@ def fermer_connexion_imap(conn):
         pass
     finally:
         try:
-            _SEMAPHORE_IMAP.release()
+            getattr(conn, "_semaphore_courrier", _SEMAPHORE_IMAP).release()
         except Exception:
             pass
 
@@ -13879,6 +14176,278 @@ def _assembler_html_fragmente(msg):
     return ""
 
 
+def _lire_invitation(msg):
+    """[INVITATION] Lit la partie agenda (text/calendar ou .ics) d'un mail.
+    Retourne None, ou {"methode", "ev", "lignes"} : ev = {CLÉ: (valeur,
+    paramètres)} de la première VEVENT (première occurrence de chaque clé,
+    sauf ATTENDEE gardé en liste dans ev["_ATTENDEES"]), lignes = toutes les
+    lignes dépliées du calendrier (pour recopier VTIMEZONE dans la réponse)."""
+    texte_ics = ""
+    for part in msg.walk():
+        ct = part.get_content_type()
+        nom = (part.get_filename() or "").lower()
+        if ct in ("text/calendar", "application/ics") or nom.endswith(".ics"):
+            data = part.get_payload(decode=True)
+            if data:
+                texte_ics = _decoder_payload(data, part.get_content_charset() or "utf-8")
+                if "BEGIN:VEVENT" in texte_ics.upper():
+                    break
+                texte_ics = ""
+    if not texte_ics:
+        return None
+    lignes = []
+    for ligne in texte_ics.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        if ligne[:1] in (" ", "\t") and lignes:
+            lignes[-1] += ligne[1:]
+        elif ligne.strip():
+            lignes.append(ligne)
+    methode = ""
+    ev = {"_ATTENDEES": []}
+    dans_event = False
+    for ligne in lignes:
+        haut = ligne.upper()
+        if haut.startswith("BEGIN:VEVENT"):
+            dans_event = True
+            continue
+        if haut.startswith("END:VEVENT"):
+            break
+        if ":" not in ligne:
+            continue
+        cle_params, valeur = ligne.split(":", 1)
+        morceaux = cle_params.split(";")
+        cle = morceaux[0].upper()
+        params = {}
+        for p in morceaux[1:]:
+            if "=" in p:
+                k, v = p.split("=", 1)
+                params[k.upper()] = v.strip('"')
+        if not dans_event:
+            if cle == "METHOD":
+                methode = valeur.strip().upper()
+            continue
+        if cle == "ATTENDEE":
+            ev["_ATTENDEES"].append((valeur.strip(), params))
+        elif cle not in ev:
+            ev[cle] = (valeur.strip(), params, ligne)
+    if "DTSTART" not in ev:
+        return None
+    return {"methode": methode, "ev": ev, "lignes": lignes}
+
+
+_PARTSTAT_LIBELLES = {
+    "ACCEPTED":  ("Accepté",    "accepté"),
+    "TENTATIVE": ("Peut-être", "répondu « peut-être » à"),
+    "DECLINED":  ("Refusé",     "refusé"),
+}
+
+
+def construire_reponse_invitation(raw_eml, adresse, nom_affiche, partstat):
+    """[INVITATION] Mail de réponse à une invitation (iTIP METHOD:REPLY, RFC
+    5546), compris par Outlook, Teams, Google Agenda : l'organisateur voit
+    « Accepté / Provisoire / Refusé » s'afficher chez lui et la réponse est
+    comptée dans le suivi de sa réunion.
+    Retourne (msg MIME, adresse de l'organisateur) ou lève ValueError."""
+    import email as _em
+    import re as _re
+    from email.mime.multipart import MIMEMultipart
+    from email.mime.text import MIMEText
+    from email.utils import formatdate, formataddr
+    from datetime import datetime, timezone
+
+    inv = _lire_invitation(_em.message_from_bytes(raw_eml))
+    if not inv:
+        raise ValueError("Ce mail ne contient pas d'invitation.")
+    ev = inv["ev"]
+    if "ORGANIZER" not in ev or "UID" not in ev:
+        raise ValueError("L'invitation n'indique pas son organisateur.")
+    orga_valeur, orga_params, ligne_orga = ev["ORGANIZER"]
+    adresse_orga = _re.sub(r"(?i)^mailto:", "", orga_valeur).strip()
+    if "@" not in adresse_orga:
+        raise ValueError("Adresse de l'organisateur illisible.")
+
+    # Se présenter avec l'adresse sous laquelle on a été invité (alias
+    # éventuel), sinon celle du compte.
+    moi = adresse
+    for v, _p in ev["_ATTENDEES"]:
+        a = _re.sub(r"(?i)^mailto:", "", v).strip()
+        if a.lower() == adresse.lower():
+            moi = a
+            # Nom tel que l'organisateur le connaît (annuaire de l'entreprise).
+            nom_affiche = nom_affiche or _p.get("CN", "")
+            break
+
+    def _echapper(t):
+        return (t.replace("\\", "\\\\").replace(";", "\\;")
+                 .replace(",", "\\,").replace("\n", "\\n"))
+
+    cn = f';CN="{nom_affiche.replace(chr(34), "")}"' if nom_affiche else ""
+    out = ["BEGIN:VCALENDAR", "PRODID:-//COURRIER ADRIEN//FR", "VERSION:2.0",
+           "METHOD:REPLY"]
+    # Fuseaux horaires recopiés tels quels (les heures avec TZID y renvoient).
+    dans_tz = False
+    for ligne in inv["lignes"]:
+        haut = ligne.upper()
+        if haut.startswith("BEGIN:VTIMEZONE"):
+            dans_tz = True
+        if dans_tz:
+            out.append(ligne)
+        if haut.startswith("END:VTIMEZONE"):
+            dans_tz = False
+    out.append("BEGIN:VEVENT")
+    for cle in ("UID", "RECURRENCE-ID", "SEQUENCE", "DTSTART", "DTEND",
+                "DURATION", "SUMMARY", "LOCATION"):
+        if cle in ev:
+            out.append(ev[cle][2])
+    out.append(ligne_orga)
+    out.append(f"ATTENDEE;PARTSTAT={partstat}{cn}:mailto:{moi}")
+    out.append("DTSTAMP:" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+    out += ["END:VEVENT", "END:VCALENDAR"]
+
+    # Repli des lignes à 75 octets (RFC 5545).
+    def _replier(ligne):
+        b = ligne.encode("utf-8")
+        if len(b) <= 75:
+            return ligne
+        morceaux, debut, limite = [], 0, 75
+        while debut < len(b):
+            fin = min(debut + limite, len(b))
+            while fin < len(b) and (b[fin] & 0xC0) == 0x80:
+                fin -= 1    # ne pas couper un caractère accentué
+            morceaux.append(b[debut:fin].decode("utf-8"))
+            debut, limite = fin, 74
+        return "\r\n ".join(morceaux)
+    ics = "\r\n".join(_replier(l) for l in out) + "\r\n"
+
+    objet = ""
+    if "SUMMARY" in ev:
+        objet = (ev["SUMMARY"][0].replace("\\,", ",").replace("\\;", ";")
+                 .replace("\\n", " ").replace("\\\\", "\\"))
+    libelle, verbe = _PARTSTAT_LIBELLES[partstat]
+    qui = nom_affiche or moi
+    texte = f"{qui} a {verbe} votre invitation" + (f" « {objet} »." if objet else ".")
+
+    msg = MIMEMultipart("alternative")
+    msg["From"] = formataddr((nom_affiche, adresse)) if nom_affiche else adresse
+    msg["To"] = formataddr((orga_params.get("CN", ""), adresse_orga))
+    msg["Subject"] = f"{libelle} : {objet}" if objet else libelle
+    msg["Date"] = formatdate(localtime=True)
+    msg.attach(MIMEText(texte, "plain", "utf-8"))
+    partie_cal = MIMEText(ics, "calendar", "utf-8")
+    partie_cal.set_param("method", "REPLY")
+    msg.attach(partie_cal)
+    return msg, adresse_orga
+
+
+def _bandeau_invitation(msg):
+    """[INVITATION] Panneau HTML résumant une invitation de réunion (partie
+    text/calendar ou pièce .ics envoyée par Outlook, Teams, Google Agenda...) :
+    titre, jour, heure de début et de fin, durée, lieu, organisateur.
+    Retourne "" si le mail n'en contient pas."""
+    import re as _re
+    import html as _h
+    from datetime import datetime, timedelta, timezone
+
+    inv = _lire_invitation(msg)
+    if not inv:
+        return ""
+    methode, ev = inv["methode"], inv["ev"]
+
+    def _texte(cle):
+        if cle not in ev:
+            return ""
+        v = ev[cle][0]
+        return (v.replace("\\n", "\n").replace("\\N", "\n").replace("\\,", ",")
+                 .replace("\\;", ";").replace("\\\\", "\\")).strip()
+
+    def _date(cle):
+        """(datetime local naïf, journée entière ?) ou (None, False)."""
+        if cle not in ev:
+            return None, False
+        v, params = ev[cle][:2]
+        v = v.strip()
+        try:
+            if params.get("VALUE", "").upper() == "DATE" or _re.fullmatch(r"\d{8}", v):
+                return datetime.strptime(v[:8], "%Y%m%d"), True
+            if v.endswith("Z"):
+                d = datetime.strptime(v[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+                return d.astimezone().replace(tzinfo=None), False
+            # Heure avec TZID (« Romance Standard Time » chez Outlook) :
+            # affichée telle quelle, c'est l'heure de l'expéditeur.
+            return datetime.strptime(v[:15], "%Y%m%dT%H%M%S"), False
+        except ValueError:
+            return None, False
+
+    debut, journee = _date("DTSTART")
+    if debut is None:
+        return ""
+    fin, _ = _date("DTEND")
+    if fin is None and "DURATION" in ev:
+        m = _re.fullmatch(r"P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?",
+                          ev["DURATION"][0].strip().upper())
+        if m:
+            s, j, h, mi = (int(x or 0) for x in m.groups())
+            fin = debut + timedelta(weeks=s, days=j, hours=h, minutes=mi)
+
+    jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+    mois = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
+            "août", "septembre", "octobre", "novembre", "décembre"]
+
+    def _jour(d):
+        return f"{jours[d.weekday()]} {d.day} {mois[d.month - 1]} {d.year}"
+
+    ecart = (debut.date() - datetime.now().date()).days
+    relatif = {0: "aujourd'hui", 1: "demain", -1: "hier"}.get(ecart, "")
+
+    if journee:
+        quand = _jour(debut)
+        if fin and (fin - debut).days > 1:
+            quand += " au " + _jour(fin - timedelta(days=1))
+        else:
+            quand += ", toute la journée"
+    else:
+        quand = f"{_jour(debut)}, {debut:%H:%M}"
+        if fin:
+            quand += f" – {fin:%H:%M}" if fin.date() == debut.date() else f" – {_jour(fin)}, {fin:%H:%M}"
+            minutes = int((fin - debut).total_seconds() // 60)
+            if 0 < minutes < 24 * 60:
+                h, mi = divmod(minutes, 60)
+                duree = (f"{h} h" if h else "") + (f"{mi:02d}" if h and mi else (f"{mi} min" if mi else ""))
+                quand += f"  ({duree})"
+    if relatif:
+        quand = f"<b>{relatif.capitalize()}</b> — {_h.escape(quand)}"
+    else:
+        quand = _h.escape(quand[:1].upper() + quand[1:])
+
+    annulee = methode == "CANCEL" or _texte("STATUS").upper() == "CANCELLED"
+    if annulee:
+        titre_panneau, couleur_bord, fond = "Réunion annulée", "#B22222", "#FBE3E3"
+    elif methode == "REPLY":
+        titre_panneau, couleur_bord, fond = "Réponse à une invitation", "#CD853F", "#F5DEB3"
+    else:
+        titre_panneau, couleur_bord, fond = "Invitation à une réunion", "#DAA520", "#F5DEB3"
+
+    lignes_html = [f"<div style='font-size:13px;margin-top:3px;'>&#128197; {quand}</div>"]
+    objet = _texte("SUMMARY")
+    if objet:
+        lignes_html.insert(0, f"<div style='font-size:14px;font-weight:bold;'>{_h.escape(objet)}</div>")
+    lieu = _texte("LOCATION")
+    if lieu:
+        lignes_html.append(f"<div style='font-size:12px;margin-top:2px;'>&#128205; {_h.escape(lieu)}</div>")
+    if "ORGANIZER" in ev:
+        v, params = ev["ORGANIZER"][:2]
+        orga = params.get("CN") or _re.sub(r"(?i)^mailto:", "", v)
+        if orga:
+            lignes_html.append(f"<div style='font-size:12px;margin-top:2px;color:#555;'>"
+                               f"Organisateur : {_h.escape(orga)}</div>")
+
+    return (f"<div style='font-family:Verdana,Arial,sans-serif;background:{fond};"
+            f"border-left:6px solid {couleur_bord};border-radius:6px;"
+            f"padding:8px 12px;margin:6px 0 12px 0;color:#222;'>"
+            f"<div style='font-size:11px;font-weight:bold;text-transform:uppercase;"
+            f"color:{couleur_bord};letter-spacing:1px;'>{titre_panneau}</div>"
+            + "".join(lignes_html) + "</div>")
+
+
 def extraire_corps(msg):
     content_type = msg.get_content_type()
     corps_texte = ""
@@ -13937,7 +14506,22 @@ def extraire_corps(msg):
     import html as _html_mod
     if est_bounce and corps_texte:
         return f"<pre style='font-family:Verdana;font-size:11px;white-space:pre-wrap;padding:10px;'>{_html_mod.escape(corps_texte)}</pre>"
-    return corps_html if corps_html else _html_mod.escape(corps_texte).replace("\n", "<br>")
+    resultat = corps_html if corps_html else _html_mod.escape(corps_texte).replace("\n", "<br>")
+    # [INVITATION] 30/11/2026 : invitation Outlook/Teams → panneau date/heure
+    # en tête du corps, comme Outlook sur téléphone.
+    if msg.is_multipart() and not est_bounce:
+        try:
+            bandeau = _bandeau_invitation(msg)
+        except Exception:
+            bandeau = ""
+        if bandeau:
+            import re as _re_inv
+            m = _re_inv.search(r"(?is)<body\b[^>]*>", resultat)
+            if m:
+                resultat = resultat[:m.end()] + bandeau + resultat[m.end():]
+            else:
+                resultat = bandeau + resultat
+    return resultat
 FICHIER_NOMS = os.path.join(DOSSIER_APP, "noms_comptes.json")
 
 def charger_noms_comptes():
@@ -27094,6 +27678,9 @@ class DialogueCarnetAdresses(QDialog):
 class IdleThread(QThread):
     nouveau_mail = Signal()
     changement = Signal()  # EXPUNGE/FETCH sans nouveau mail
+    flags_changes = Signal(list)  # [(uid, lu)] résolus sur la connexion IDLE (27/11/2026)
+    nouveau_mail_pur = Signal()   # lot d'arrivées seules : pas de relecture du dossier (27/11/2026)
+    suppressions = Signal(list)   # UID supprimés ailleurs, confirmés et retirés du cache (27/11/2026)
     erreur = Signal(str)
 
     def __init__(self, compte, dossier):
@@ -27161,6 +27748,265 @@ class IdleThread(QThread):
             raise RuntimeError("IDLE arrêté pendant la reconnexion")
         return conn
 
+    MOTS_EVENEMENT = ("EXISTS", "RECENT", "EXPUNGE", "FETCH")
+    MAX_LIGNES_REPONSE = 500  # garde-fou : jamais de boucle infinie de lecture
+
+    @staticmethod
+    def _lire_ligne(conn):
+        ligne = conn.readline()
+        if not ligne:
+            raise ConnectionError("connexion fermée par le serveur")
+        return ligne.decode("utf-8", errors="replace").strip()
+
+    def _sortir_idle(self, conn, tag):
+        """DONE, puis lit jusqu'à la réponse étiquetée « <tag> OK… ».
+        Retourne les avis (lignes « * … ») reçus entre-temps."""
+        conn.send(b"DONE\r\n")
+        avis = []
+        for _ in range(self.MAX_LIGNES_REPONSE):
+            ligne = self._lire_ligne(conn)
+            if ligne.startswith(tag + " "):
+                if " OK" not in ligne.upper():
+                    raise RuntimeError(f"fin d'IDLE refusée : {ligne[:100]}")
+                return avis
+            if ligne.startswith("*"):
+                avis.append(ligne)
+        raise RuntimeError("fin d'IDLE : réponse interminable")
+
+    def _entrer_idle(self, conn):
+        """IDLE, puis lit jusqu'à la confirmation « + idling ». Retourne
+        (tag, avis reçus avant la confirmation)."""
+        tag = conn._new_tag().decode()
+        conn.send(f"{tag} IDLE\r\n".encode())
+        avis = []
+        for _ in range(self.MAX_LIGNES_REPONSE):
+            ligne = self._lire_ligne(conn)
+            if ligne.startswith("+"):
+                return tag, avis
+            if ligne.startswith(tag + " "):
+                raise RuntimeError(f"IDLE refusé : {ligne[:100]}")
+            if ligne.startswith("*"):
+                avis.append(ligne)
+        raise RuntimeError("IDLE : réponse interminable")
+
+    def _est_evenement(self, ligne):
+        return any(kw in ligne for kw in self.MOTS_EVENEMENT)
+
+    def _est_echo(self, ligne):
+        """FETCH seul juste après un STORE fait par COURRIER lui-même (voir
+        _DERNIER_STORE_LOCAL) : déjà affiché, rien à recharger."""
+        return ("FETCH" in ligne
+                and not any(kw in ligne for kw in ("EXISTS", "RECENT", "EXPUNGE"))
+                and _store_local_recent(self.compte.get("adresse", "")))
+
+    def _preparer(self, lignes, id_idle, conn=None):
+        """Analyse un lot d'avis et décide quoi signaler : un seul signal par
+        lot (nouveau mail prioritaire). conn fourni = on est hors IDLE (après
+        DONE) : un lot de simples FETCH (lu/non lu changé ailleurs) est alors
+        résolu directement sur cette connexion — étape 2, morceau 1
+        (27/11/2026) — au lieu de faire recharger tout le dossier."""
+        utiles = []
+        for ligne in lignes:
+            if not self._est_evenement(ligne):
+                continue
+            if self._est_echo(ligne):
+                print(f"[IDLE] écho ignoré {id_idle} : {ligne[:100]}")
+                continue
+            print(f"[IDLE] reçu {id_idle} : {ligne[:100]}")
+            utiles.append(ligne)
+        if not utiles:
+            return None
+        if any("EXISTS" in l or "RECENT" in l for l in utiles):
+            # « pur » (étape 2, morceau 2, 27/11/2026) : le lot ne contient
+            # QUE des arrivées. Le téléchargement des nouveaux mails suffit
+            # alors, sans relire tout le dossier ensuite. Dès qu'une
+            # suppression ou un changement de lu s'y mêle, rechargement
+            # complet comme avant.
+            pur = all(("EXISTS" in l or "RECENT" in l) for l in utiles)
+            return ("nouveau_pur" if pur else "nouveau", None)
+        if conn is not None and all("FETCH" in l and "EXPUNGE" not in l for l in utiles):
+            resolus = self._resoudre_flags(conn, utiles)
+            if resolus is not None:
+                print(f"[IDLE] lu/non lu résolu sur la connexion IDLE {id_idle} : {resolus}")
+                return ("flags", resolus)
+        if conn is not None and all("EXPUNGE" in l for l in utiles):
+            effaces = self._resoudre_suppressions(conn, id_idle)
+            if effaces is not None:
+                return ("suppressions", effaces)
+        # Lot mixte « mail lu + mail supprimé » (27/11/2026) : c'est ce
+        # qu'envoie o2 quand le téléphone supprime un mail puis ouvre le
+        # suivant. Seulement si chaque avis « lu » reste désignable sans
+        # ambiguïté (voir _fetch_resolvable_dans_lot).
+        if (conn is not None
+                and all(("FETCH" in l or "EXPUNGE" in l) for l in utiles)
+                and self._fetch_resolvable_dans_lot(utiles)):
+            fetchs = [l for l in utiles if "FETCH" in l and "EXPUNGE" not in l]
+            resolus = self._resoudre_flags(conn, fetchs)
+            if resolus is not None:
+                effaces = self._resoudre_suppressions(conn, id_idle)
+                if effaces is not None:
+                    print(f"[IDLE] lot lu + supprimé résolu sur la connexion IDLE {id_idle} : "
+                          f"lus {resolus}, supprimés {effaces}")
+                    return ("mixte", (resolus, effaces))
+        return ("changement", None)
+
+    @staticmethod
+    def _fetch_resolvable_dans_lot(utiles):
+        """o2switch désigne les mails par leur numéro d'ordre, que chaque
+        suppression décale. Un avis « * s FETCH » sans UID n'est résoluble
+        après coup que si AUCUNE suppression de numéro <= s ne le suit dans
+        le lot (sinon le numéro s désigne déjà un autre mail). Un avis qui
+        porte son UID (Gmail) l'est toujours."""
+        import re as _re
+        for i, ligne in enumerate(utiles):
+            if "FETCH" not in ligne or _re.search(r"\bUID\s+\d+", ligne):
+                continue
+            m = _re.match(r"\*\s+(\d+)\s+FETCH", ligne)
+            if not m:
+                return False
+            s = int(m.group(1))
+            for suite in utiles[i + 1:]:
+                me = _re.match(r"\*\s+(\d+)\s+EXPUNGE", suite)
+                if me and int(me.group(1)) <= s:
+                    return False
+        return True
+
+    def _resoudre_suppressions(self, conn, id_idle):
+        """Étape 2, morceau 3 (27/11/2026) : mail(s) supprimé(s) ailleurs.
+        Sur la connexion IDLE (hors IDLE, après DONE) : liste des UID encore
+        présents, comparée au cache local ; chaque disparu est CONFIRMÉ par
+        un UID FETCH avec un témoin, exactement comme le fait ChargeurMessages
+        (voir [FANTOME-CACHE]) ; les fichiers confirmés disparus sont effacés.
+        Mêmes garde-fous que le chargeur : liste serveur vide = réponse
+        suspecte, témoin absent = réponse inexploitable, fichier écrit il y a
+        moins de 30 s = conservé. Retourne la liste des UID retirés, ou None
+        (incertitude) pour retomber sur la relecture complète."""
+        import re as _re
+        try:
+            st, data = conn.uid('search', None, "UNDELETED")
+            if st != "OK" or not data:
+                return None
+            serveur = {u.decode() if isinstance(u, bytes) else str(u)
+                       for u in (data[0] or b"").split()}
+            if not serveur:
+                print(f"[IDLE-CIBLE] {id_idle} : le serveur ne renvoie aucun mail — "
+                      f"suppression ignorée par prudence, relecture complète")
+                return None
+            locaux = uids_en_cache(self.compte, self.dossier) - uids_tombes_cache(self.compte, self.dossier)
+            manquants = sorted((u for u in locaux - serveur if u.isdigit()), key=int)[:300]
+            if not manquants:
+                print(f"[IDLE-CIBLE] {id_idle} : mail supprimé ailleurs, absent du cache — rien à retirer")
+                return []
+            temoin = max(serveur, key=lambda u: int(u) if u.isdigit() else 0)
+            st2, d2 = conn.uid('fetch', ",".join(manquants + [temoin]), "(FLAGS)")
+            encore_la = set()
+            if st2 == "OK" and d2:
+                for part in d2:
+                    brut = part[0] if isinstance(part, tuple) else part
+                    m = _re.search(rb"UID\s+(\d+)", brut) if isinstance(brut, bytes) else None
+                    if m:
+                        encore_la.add(m.group(1).decode())
+            if temoin not in encore_la:
+                print(f"[IDLE-CIBLE] {id_idle} : réponse serveur inexploitable (témoin absent) "
+                      f"— rien effacé, relecture complète")
+                return None
+            effaces = []
+            for u in manquants:
+                if u in encore_la:
+                    continue  # toujours sur le serveur
+                chemin = chemin_cache_eml(self.compte, self.dossier, u)
+                try:
+                    if os.path.exists(chemin):
+                        if time.time() - os.path.getmtime(chemin) < 30:
+                            continue  # tout juste écrit : on ne touche pas
+                        os.remove(chemin)
+                    supprimer_cache_html_disque(chemin)
+                except Exception as e:
+                    print(f"[IDLE-CIBLE] {id_idle} UID={u} : effacement impossible ({e})")
+                    continue
+                effaces.append(u)
+            print(f"[IDLE-CIBLE] {id_idle} : {len(effaces)} mail(s) supprimé(s) ailleurs, "
+                  f"confirmé(s) par UID FETCH, retiré(s) du cache sans relecture : {effaces}")
+            return effaces
+        except Exception as e:
+            print(f"[IDLE] résolution des suppressions impossible : {type(e).__name__}: {e}")
+            return None
+
+    def _emettre(self, action):
+        if action is None:
+            return
+        genre, donnees = action
+        if genre == "nouveau_pur":
+            self.nouveau_mail_pur.emit()
+        elif genre == "nouveau":
+            self.nouveau_mail.emit()
+        elif genre == "flags":
+            self.flags_changes.emit(donnees)
+        elif genre == "suppressions":
+            self.suppressions.emit(donnees)
+        elif genre == "mixte":
+            resolus, effaces = donnees
+            self.flags_changes.emit(resolus)
+            self.suppressions.emit(effaces)
+        else:
+            self.changement.emit()
+
+    def _signaler(self, lignes, id_idle):
+        """Avis reçus pendant l'IDLE lui-même (pas de résolution possible) :
+        signal classique."""
+        self._emettre(self._preparer(lignes, id_idle))
+
+    def _resoudre_flags(self, conn, lignes):
+        """« * 109 FETCH (FLAGS (\\Seen)) » → [(uid, lu)]. o2switch ne donne
+        que le numéro d'ordre : l'UID est demandé sur la même connexion (une
+        seule petite commande pour tout le lot) ; Gmail le donne déjà. Les
+        FLAGS retenus sont ceux de cette réponse fraîche quand on la demande.
+        None si quoi que ce soit est incertain : on retombe alors sur le
+        rechargement classique, jamais sur une supposition."""
+        import re as _re
+        try:
+            resolus = {}
+            a_demander = []
+            for ligne in lignes:
+                m = _re.match(r"\*\s+(\d+)\s+FETCH\s+\((.*)\)\s*$", ligne)
+                if not m:
+                    return None
+                seq, corps = m.group(1), m.group(2)
+                fl = _re.search(r"FLAGS\s*\(([^)]*)\)", corps)
+                if not fl:
+                    return None
+                mu = _re.search(r"\bUID\s+(\d+)", corps)
+                if mu:
+                    resolus[mu.group(1)] = "\\Seen" in fl.group(1)
+                else:
+                    a_demander.append(seq)
+            if a_demander:
+                st, data = conn.fetch(",".join(dict.fromkeys(a_demander)), "(UID FLAGS)")
+                if st != "OK":
+                    return None
+                par_seq = {}
+                for part in data or []:
+                    brut = part[0] if isinstance(part, tuple) else part
+                    if not isinstance(brut, bytes):
+                        continue
+                    texte = brut.decode("utf-8", errors="replace")
+                    m = _re.match(r"\s*(\d+)\s+\((.*)\)\s*$", texte)
+                    if not m:
+                        continue
+                    mu = _re.search(r"\bUID\s+(\d+)", m.group(2))
+                    fl = _re.search(r"FLAGS\s*\(([^)]*)\)", m.group(2))
+                    if mu and fl:
+                        par_seq[m.group(1)] = (mu.group(1), "\\Seen" in fl.group(1))
+                for seq in a_demander:
+                    if seq not in par_seq:
+                        return None
+                    uid, lu = par_seq[seq]
+                    resolus[uid] = lu
+            return list(resolus.items()) or None
+        except Exception as e:
+            print(f"[IDLE] résolution lu/non lu impossible : {type(e).__name__}: {e}")
+            return None
+
     def run(self):
         import time
         # Filet de sécurité (03/09/2026, suite au bug où un compte Graph
@@ -27181,52 +28027,80 @@ class IdleThread(QThread):
                 self._conn.select(f'"{self.dossier}"')
                 # Timeout socket pour détecter les déconnexions silencieuses (veille)
                 self._conn.socket().settimeout(120)
+                # [IDLE] (27/11/2026) : journal de diagnostic — les erreurs
+                # étaient avalées (erreur.connect(lambda e: None)) et l'on ne
+                # pouvait pas savoir si o2switch coupe ou renvoie des
+                # événements en boucle.
+                _id_idle = f"{self.compte.get('adresse','?')} / {self.dossier}"
+                print(f"[IDLE] connecté {_id_idle}")
+                # Reconnexion après une coupure (27/11/2026, mail « Gabriela »
+                # lu sur le téléphone jamais vu) : le serveur ne renvoie pas
+                # les changements survenus pendant la coupure — un mail lu
+                # pendant ces quelques secondes était perdu. On demande une
+                # vérification du dossier, une fois.
+                if getattr(self, "_deja_connecte", False):
+                    print(f"[IDLE] reconnexion : vérification de ce qui a pu changer pendant la coupure ({_id_idle})")
+                    self.changement.emit()
+                self._deja_connecte = True
 
-                tag = self._conn._new_tag().decode()
-                self._conn.send(f"{tag} IDLE\r\n".encode())
-                self._conn.readline()
+                # Connexion GARDÉE d'un événement à l'autre (27/11/2026) :
+                # jusqu'ici, chaque événement (nouveau mail, mail lu ou
+                # supprimé ailleurs) fermait la connexion et en rouvrait une
+                # neuve — à l'écart de la norme IMAP, qui prévoit DONE puis
+                # IDLE à nouveau sur la même connexion. Les réponses sont
+                # désormais lues jusqu'à leur ligne de fin (étiquetée pour
+                # DONE, « + » pour IDLE) : les avis arrivés entre-temps ne
+                # restent plus en attente dans le tampon.
+                conn = self._conn
+                tag, en_route = self._entrer_idle(conn)
+                if en_route:
+                    self._signaler(en_route, _id_idle)
 
                 import select as sel
-                compteur = 0
                 while self._actif:
-                    rlist, _, _ = sel.select([self._conn.socket()], [], [], 60)
+                    rlist, _, _ = sel.select([conn.socket()], [], [], 60)
                     if not self._actif:
                         break
-                    if rlist:
-                        ligne = self._conn.readline().decode("utf-8", errors="replace").strip()
-                        if not ligne:
-                            # Connexion fermée par le serveur (readline vide) → fermer et reconnecter
-                            self._fermer_conn_idle()
-                            time.sleep(3)
+                    try:
+                        if rlist:
+                            ligne = conn.readline().decode("utf-8", errors="replace").strip()
+                            if not ligne:
+                                # Connexion fermée par le serveur (readline vide) → fermer et reconnecter
+                                print(f"[IDLE] coupé par le serveur : {_id_idle}")
+                                self._fermer_conn_idle()
+                                time.sleep(3)
+                                break
+                            if not self._est_evenement(ligne):
+                                continue  # « * OK Still here »…
+                            if self._est_echo(ligne):
+                                print(f"[IDLE] écho ignoré {_id_idle} : {ligne[:100]}")
+                                continue
+                            # Sortir d'IDLE, récupérer les avis arrivés en
+                            # même temps, se remettre en IDLE, puis prévenir.
+                            lignes = [ligne] + self._sortir_idle(conn, tag)
+                            action = self._preparer(lignes, _id_idle, conn)
+                            tag, en_route = self._entrer_idle(conn)
+                            self._emettre(action)
+                            self._signaler(en_route, _id_idle)
+                        else:
+                            # Renouveler IDLE toutes les 60 s ; un avis resté
+                            # dans le tampon est rattrapé ici.
+                            lignes = self._sortir_idle(conn, tag)
+                            action = self._preparer(lignes, _id_idle, conn) if lignes else None
+                            tag, en_route = self._entrer_idle(conn)
+                            self._emettre(action)
+                            self._signaler(en_route, _id_idle)
+                    except Exception as e_idle:
+                        if not self._actif:
                             break
-                        if any(kw in ligne for kw in ("EXISTS", "RECENT", "EXPUNGE", "FETCH")):
-                            self._conn.send(b"DONE\r\n")
-                            self._conn.readline()
-                            conn_a_fermer = self._conn
-                            self._conn = None
-                            fermer_connexion_imap(conn_a_fermer)
-                            if "EXISTS" in ligne or "RECENT" in ligne:
-                                self.nouveau_mail.emit()
-                            else:
-                                self.changement.emit()
-                            break
-                    else:
-                        compteur += 1
-                        # Renouveler IDLE toutes les 60s
-                        try:
-                            self._conn.send(b"DONE\r\n")
-                            self._conn.readline()
-                            tag = self._conn._new_tag().decode()
-                            self._conn.send(f"{tag} IDLE\r\n".encode())
-                            self._conn.readline()
-                            compteur = 0
-                        except Exception:
-                            # Connexion perdue → fermer proprement puis sortir pour se reconnecter
-                            self._fermer_conn_idle()
-                            break
+                        # Connexion perdue → fermer proprement puis sortir pour se reconnecter
+                        print(f"[IDLE] échange échoué {_id_idle} : {type(e_idle).__name__}: {e_idle}")
+                        self._fermer_conn_idle()
+                        break
 
             except Exception as e:
                 if self._actif:
+                    print(f"[IDLE] erreur {self.compte.get('adresse','?')} / {self.dossier} : {type(e).__name__}: {e}")
                     self.erreur.emit(str(e))
                     # Fermer toute connexion résiduelle avant de retenter,
                     # sinon chaque échec (ex: limite de connexions atteinte)
@@ -27865,7 +28739,7 @@ class EnvoyeurMail(QThread):
         uid_envoye = None
         dossier_envoyes = None
         try:
-            conn = connexion_imap(self.compte)
+            conn = connexion_imap(self.compte, prioritaire=True)
             conn = _authentifier_connexion_imap(conn, self.compte)
             dossier_envoyes = self._trouver_dossier_envoyes(conn)
             if dossier_envoyes:
@@ -27884,8 +28758,12 @@ class EnvoyeurMail(QThread):
                     if m:
                         uid_envoye = m.group(1).decode()
                         print(f"[APPEND-DEBUG] uid_envoye={uid_envoye}")
-        except Exception:
-            pass
+                else:
+                    print(f"[ENVOYES] copie refusée par le serveur : {statut_append} {data_append!r}")
+            else:
+                print("[ENVOYES] dossier Envoyés introuvable : copie non déposée")
+        except Exception as e:
+            print(f"[ENVOYES] échec de la copie dans Envoyés : {type(e).__name__}: {e}")
         finally:
             fermer_connexion_imap(conn)
 
@@ -27898,7 +28776,7 @@ class EnvoyeurMail(QThread):
         if self.uid_original and self.dossier_original:
             conn2 = None
             try:
-                conn2 = connexion_imap(self.compte)
+                conn2 = connexion_imap(self.compte, prioritaire=True)
                 conn2 = _authentifier_connexion_imap(conn2, self.compte)
                 conn2.select(f'"{self.dossier_original}"')
                 conn2.uid('store', self.uid_original, '+FLAGS', '\\Answered')
@@ -35275,7 +36153,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN — 27/11/2026 10h52")
+        self.setWindowTitle("COURRIER ADRIEN — 30/11/2026 20h52")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -36871,6 +37749,20 @@ class ClientMail(QMainWindow):
         self.btn_traduire_url.setToolTip(INFOBULLE_TRADUIRE_URL)
         self.btn_traduire_url.clicked.connect(self._traduire_page_web)
         self.btn_traduire_url.hide()
+        # [PARTAGER] (30/11/2026) à gauche de TRADUIRE : panneau Partager de Windows.
+        self.btn_partager_url = QPushButton()
+        self.btn_partager_url.setIcon(icone_partager(14))
+        self.btn_partager_url.setIconSize(QSize(14, 14))
+        self.btn_partager_url.setFixedSize(30, 22)
+        self.btn_partager_url.setStyleSheet(STYLE_BOUTON_BARRE_URL)
+        self.btn_partager_url.setToolTip("Partager cette page\n"
+                                         "Clic : WhatsApp ou autres applications\n"
+                                         "Clic droit : WhatsApp directement")
+        self.btn_partager_url.clicked.connect(lambda: self._partager_page_web())
+        self.btn_partager_url.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.btn_partager_url.customContextMenuRequested.connect(
+            lambda _pos: self._partager_page_web(defaut=True))
+        self.btn_partager_url.hide()
         self._btn_plein_url.setToolTip("Afficher cette page en plein écran dans le panneau de lecture")
         self._btn_plein_url.clicked.connect(self._basculer_plein_ecran_site)
         layout_url.addWidget(self.btn_corps_url)
@@ -36910,6 +37802,7 @@ class ClientMail(QMainWindow):
         layout_url.addWidget(self._rech_web_btn_suiv)
         layout_url.addWidget(self._rech_web_lbl)
 
+        layout_url.addWidget(self.btn_partager_url)
         layout_url.addWidget(self.btn_traduire_url)
         layout_url.addWidget(self._btn_plein_url)
         self.barre_url.hide()
@@ -38413,7 +39306,7 @@ if (typeof module === 'object') {
                 pass
 
     def _lancer_chargeur_messages(self, compte, dossier, apres_affichage=None,
-                                   confirmation_silencieuse=False):
+                                   confirmation_silencieuse=False, sans_reseau=False):
         """Lance ChargeurMessages pour ce compte/dossier, en protégeant contre
         les doubles déclenchements concurrents (ex: changement manuel de compte
         en même temps qu'un rafraîchissement IDLE en arrière-plan) : seul le
@@ -38574,6 +39467,15 @@ if (typeof module === 'object') {
         # _demarrer_polling_graph). On se contente donc de l'affichage
         # cache ci-dessus pour ces comptes.
         if compte.get("protocole") == "graph":
+            return
+        # sans_reseau (27/11/2026, étape 2 morceau 2) : nouveaux mails tout
+        # juste téléchargés par CacheurNouveaux à la suite d'un avis IDLE
+        # ne contenant que des arrivées — le disque est à jour, relire tout
+        # le dossier sur le serveur ne servirait qu'à ouvrir une connexion
+        # de plus. Lu/non lu et suppressions passent par leurs propres avis.
+        if sans_reseau:
+            print(f"[IDLE-CIBLE] {compte.get('adresse','?')} {dossier} : nouveau(x) mail(s) "
+                  f"affiché(s) depuis le disque, sans relecture du dossier")
             return
         if getattr(self, 'chargeur_messages', None) is not None and self.chargeur_messages.isRunning():
             self._abandonner_chargeur(self.chargeur_messages)
@@ -39578,6 +40480,11 @@ if (typeof module === 'object') {
             # coupe juste un éventuel IDLE resté actif depuis le compte
             # IMAP précédemment affiché, sans en démarrer un nouveau.
             self._arreter_idle()
+            # 27/11/2026 : si ce compte précédent est en IDLE permanent, il
+            # doit repasser en IDLE arrière-plan. Avant, rien ne le relançait
+            # (passage MOTO -> OUTLOOK à 19:45:18 : MOTO sans veille, badge
+            # figé jusqu'au chien de garde de 5 min).
+            self._demarrer_idle_permanents()
             return
         nouvelle_adresse = self.compte_actif.get("adresse", "")
         ancien_compte_idle = self.idle_thread.compte if self.idle_thread is not None else None
@@ -39591,6 +40498,7 @@ if (typeof module === 'object') {
             self.idle_thread = None
             ancien.nouveau_mail.disconnect()
             ancien.changement.disconnect()
+            self._deconnecter_flags_idle(ancien)
             ancien.erreur.disconnect()
             ancien.stop()
             self._abandonner_thread_idle(ancien)
@@ -39604,14 +40512,138 @@ if (typeof module === 'object') {
                 self._demarrer_idle_arriere_plan(ancien_compte_idle)
         if nouvelle_adresse in self.idle_threads_arriere_plan:
             self._arreter_idle_arriere_plan(nouvelle_adresse)
+        # Filet (27/11/2026) : un IDLE permanent arrêté par un autre chemin
+        # (déplacement, spam, compte Graph affiché entre-temps) est relancé.
+        # Sans effet sur ceux qui tournent déjà et sur le compte affiché.
+        self._demarrer_idle_permanents()
 
         nom_dossier = self._nom_imap(dossier) if hasattr(self, '_nom_imap') else dossier
         t = IdleThread(self.compte_actif, nom_dossier)
         t.nouveau_mail.connect(self._on_nouveau_mail)
         t.changement.connect(self._on_changement_idle)
+        t.flags_changes.connect(self._on_flags_idle)
+        t.nouveau_mail_pur.connect(lambda: self._on_nouveau_mail(pur=True))
+        t.suppressions.connect(self._on_suppressions_idle)
         t.erreur.connect(lambda e: None)
         t.start()
         self.idle_thread = t
+
+    @staticmethod
+    def _deconnecter_flags_idle(thread):
+        for signal in (thread.flags_changes, thread.nouveau_mail_pur, thread.suppressions):
+            try:
+                signal.disconnect()
+            except (RuntimeError, TypeError):
+                pass  # aucun branchement (thread créé ailleurs)
+
+    def _appliquer_lus_idle(self, compte, dossier, liste):
+        """Écrit dans le cache les mails lus ailleurs, résolus par l'IDLE
+        (étape 2, morceau 1). À sens unique (non lu -> lu), comme le reste
+        de COURRIER (voir marquer_lu_local). Retourne les UID passés lus."""
+        lus = [str(uid) for uid, lu in liste if lu]
+        non_lus = [str(uid) for uid, lu in liste if not lu]
+        if non_lus:
+            print(f"[IDLE-CIBLE] {compte.get('adresse','?')} {dossier} : "
+                  f"non lu ailleurs, ignoré (sens unique) : {non_lus}")
+        for uid in lus:
+            marquer_lu_local(compte, dossier, uid)
+        return lus
+
+    def _on_flags_idle(self, liste):
+        """Mail(s) lu(s) ailleurs, résolus directement sur la connexion IDLE
+        du compte affiché : liste et cache mis à jour sans rien recharger."""
+        t = self.idle_thread
+        if t is None or t.compte.get("adresse") != self.compte_actif.get("adresse"):
+            return
+        lus = set(self._appliquer_lus_idle(t.compte, t.dossier, liste))
+        if not lus:
+            return
+        noms_affiches = {self.dossier_actif}
+        try:
+            noms_affiches.add(self._nom_imap(self.dossier_actif))
+        except Exception:
+            pass
+        nb = 0
+        if t.dossier in noms_affiches and not getattr(self, '_items_sauvegardes', None):
+            for i in range(self.liste_messages.count()):
+                item = self.liste_messages.item(i)
+                if item is None or item.data(ROLE_SEPARATEUR):
+                    continue
+                uid = item.data(Qt.ItemDataRole.UserRole)
+                uid_s = uid.decode() if isinstance(uid, bytes) else str(uid)
+                if uid_s in lus and item.data(Qt.ItemDataRole.UserRole + 4):
+                    item.setData(Qt.ItemDataRole.UserRole + 4, False)
+                    nb += 1
+            for m in self.messages:
+                u = m.get("uid")
+                if (u.decode() if isinstance(u, bytes) else str(u)) in lus:
+                    m["lu"] = True
+            self.liste_messages.viewport().update()
+        print(f"[IDLE-CIBLE] {t.compte.get('adresse','?')} {t.dossier} : "
+              f"{len(lus)} mail(s) lu(s) ailleurs, {nb} mis à jour à l'écran, sans rechargement")
+        QTimer.singleShot(300, self._maj_compteurs_non_lus)
+
+    def _on_suppressions_idle(self, effaces):
+        """Mail(s) supprimé(s) ailleurs, confirmés et retirés du cache par
+        l'IDLE du compte affiché (étape 2, morceau 3) : on les retire de la
+        liste sans relire le dossier. Passe par _on_changement_charge, qui
+        gère déjà le cas du mail affiché qui disparaît (passage au voisin)."""
+        t = self.idle_thread
+        if t is None or t.compte.get("adresse") != self.compte_actif.get("adresse"):
+            return
+        if effaces:
+            noms_affiches = {self.dossier_actif}
+            try:
+                noms_affiches.add(self._nom_imap(self.dossier_actif))
+            except Exception:
+                pass
+            if t.dossier in noms_affiches:
+                a_retirer = {str(u) for u in effaces}
+                # Restants construits depuis la liste AFFICHÉE (et non
+                # self.messages) : seul un UID explicitement confirmé disparu
+                # peut quitter l'écran, quoi qu'il arrive.
+                restants = []
+                for i in range(self.liste_messages.count()):
+                    item = self.liste_messages.item(i)
+                    if item is None or item.data(ROLE_SEPARATEUR):
+                        continue
+                    uid = item.data(Qt.ItemDataRole.UserRole)
+                    if not uid:
+                        continue
+                    uid_s = uid.decode() if isinstance(uid, bytes) else str(uid)
+                    if uid_s not in a_retirer:
+                        restants.append({"uid": uid,
+                                         "lu": not item.data(Qt.ItemDataRole.UserRole + 4)})
+                print(f"[IDLE-CIBLE] retrait de l'écran sans relecture : {sorted(a_retirer)}")
+                self._on_changement_charge(restants)
+        QTimer.singleShot(300, self._maj_compteurs_non_lus)
+
+    def _on_flags_idle_arriere_plan(self, adresse, liste):
+        """Même chose pour un compte en IDLE permanent non affiché : cache et
+        compteur mis à jour, sans relève de fond."""
+        compte = next((c for c in COMPTES if c["adresse"] == adresse), None)
+        if compte is None or adresse == self.compte_actif.get("adresse", ""):
+            return
+        lus = self._appliquer_lus_idle(compte, "INBOX", liste)
+        if lus:
+            print(f"[IDLE-CIBLE] {adresse} INBOX (arrière-plan) : {len(lus)} mail(s) lu(s) ailleurs, sans relève")
+            QTimer.singleShot(300, self._maj_compteurs_non_lus)
+
+    def _relancer_idle_si_arrete(self, dossier):
+        """Après un événement IDLE (27/11/2026) : l'IDLE garde maintenant sa
+        connexion, on ne le redémarre que s'il s'est arrêté ou s'il ne
+        surveille pas ce dossier / ce compte."""
+        t = self.idle_thread
+        noms = {dossier}
+        if hasattr(self, '_nom_imap'):
+            try:
+                noms.add(self._nom_imap(dossier))
+            except Exception:
+                pass
+        if (t is not None and t.isRunning() and t._actif and t.dossier in noms
+                and t.compte.get("adresse") == self.compte_actif.get("adresse")):
+            return
+        self._demarrer_idle(dossier)
 
     def _demarrer_idle_arriere_plan(self, compte):
         """Démarre (si pas déjà en cours) un IDLE permanent en arrière-plan
@@ -39630,6 +40662,11 @@ if (typeof module === 'object') {
         # restait figé jusqu'à l'ouverture du compte. Regroupé sur 5 s :
         # supprimer 10 mails sur le téléphone envoie 10 événements.
         t.changement.connect(lambda a=adresse: self._on_changement_idle_arriere_plan(a))
+        t.flags_changes.connect(lambda l, a=adresse: self._on_flags_idle_arriere_plan(a, l))
+        t.nouveau_mail_pur.connect(lambda a=adresse: self._on_nouveau_mail_arriere_plan(a))
+        # Suppressions ailleurs : cache déjà nettoyé par l'IDLE, seul le
+        # compteur est à refaire.
+        t.suppressions.connect(lambda _l: QTimer.singleShot(300, self._maj_compteurs_non_lus))
         t.erreur.connect(lambda e: None)
         t.start()
         self.idle_threads_arriere_plan[adresse] = t
@@ -39657,6 +40694,7 @@ if (typeof module === 'object') {
         ancien = self.idle_threads_arriere_plan.pop(adresse)
         ancien.nouveau_mail.disconnect()
         ancien.changement.disconnect()
+        self._deconnecter_flags_idle(ancien)
         ancien.erreur.disconnect()
         ancien.stop()
         self._abandonner_thread_idle(ancien)
@@ -39679,8 +40717,13 @@ if (typeof module === 'object') {
                 continue
             if adresse == self.compte_actif.get("adresse", ""):
                 continue
-            if adresse in self.idle_threads_arriere_plan:
-                continue
+            ancien = self.idle_threads_arriere_plan.get(adresse)
+            if ancien is not None:
+                if ancien.isRunning():
+                    continue
+                # Thread terminé resté dans la liste : on le remplace.
+                self.idle_threads_arriere_plan.pop(adresse, None)
+                self._abandonner_thread_idle(ancien)
             delai_ms += int(random.uniform(1500, 3500))
             QTimer.singleShot(delai_ms, lambda c=compte: self._demarrer_idle_arriere_plan(c))
 
@@ -39802,6 +40845,7 @@ if (typeof module === 'object') {
             self.idle_thread = None
             ancien.nouveau_mail.disconnect()
             ancien.changement.disconnect()
+            self._deconnecter_flags_idle(ancien)
             ancien.erreur.disconnect()
             ancien.stop()
             self._abandonner_thread_idle(ancien)
@@ -39819,8 +40863,15 @@ if (typeof module === 'object') {
         rapatriement le badge (n) restait à son ancienne valeur jusqu'à ce
         qu'on clique sur le compte (ce qui déclenche un vrai relevé)."""
         moteur_evenement(adresse, "Réception instantanée : le serveur signale un nouveau mail")
-        if adresse in self.idle_threads_arriere_plan:
-            ancien = self.idle_threads_arriere_plan.pop(adresse)
+        # 27/11/2026 : l'IDLE permanent garde désormais sa connexion après un
+        # événement, on le laisse tourner. Avant, il était retiré de la liste
+        # SANS stop() puis remplacé : l'ancien continuait à tourner et à se
+        # reconnecter tout seul — une connexion fantôme de plus à chaque
+        # nouveau mail, jusqu'à saturer les 16 places (cause probable de
+        # l'embouteillage du 27/11 sur un compte, alors en IDLE permanent).
+        ancien = self.idle_threads_arriere_plan.get(adresse)
+        if ancien is not None and not ancien.isRunning():
+            self.idle_threads_arriere_plan.pop(adresse, None)
             self._abandonner_thread_idle(ancien)
         compte = next((c for c in COMPTES if c["adresse"] == adresse), None)
         if compte:
@@ -39847,7 +40898,7 @@ if (typeof module === 'object') {
         de la liste ce qui n'existe plus côté serveur sans toucher à la
         sélection en cours, existait déjà mais n'était appelée nulle part."""
         dossier_idle = self.idle_thread.dossier if self.idle_thread else "INBOX"
-        self._demarrer_idle(dossier_idle)
+        self._relancer_idle_si_arrete(dossier_idle)
         if dossier_idle == self.dossier_actif:
             verif = ChargeurMessages(self.compte_actif, self._nom_imap(dossier_idle))
             if not hasattr(self, '_verifs_changement_en_cours'):
@@ -39913,6 +40964,27 @@ if (typeof module === 'object') {
         if row_dernier >= 0:
             self._purger_separateurs_orphelins()
             self.liste_messages.doItemsLayout()
+        # Mail lu ailleurs (téléphone, webmail) — 27/11/2026 : le chargeur
+        # voyait bien le \Seen ([LU-AUTO]) et l'écrivait dans le cache, mais
+        # cette fonction ne faisait que RETIRER les mails disparus : le mail
+        # restait affiché non lu jusqu'au prochain changement de dossier.
+        # À sens unique (non lu -> lu), comme le chargeur.
+        lus_serveur = {m["uid"] for m in messages if m.get("lu")}
+        nb_passes_lus = 0
+        for i in range(self.liste_messages.count()):
+            item = self.liste_messages.item(i)
+            if item is None or item.data(ROLE_SEPARATEUR):
+                continue
+            uid = item.data(Qt.ItemDataRole.UserRole)
+            if uid in lus_serveur and item.data(Qt.ItemDataRole.UserRole + 4):
+                item.setData(Qt.ItemDataRole.UserRole + 4, False)
+                nb_passes_lus += 1
+        if nb_passes_lus:
+            for m in self.messages:
+                if m.get("uid") in lus_serveur:
+                    m["lu"] = True
+            print(f"[IDLE-VERIF] {nb_passes_lus} mail(s) passé(s) lu(s) depuis un autre client")
+            QTimer.singleShot(300, self._maj_compteurs_non_lus)
         self.liste_messages.viewport().update()
         self._maj_statut()
 
@@ -39953,23 +41025,26 @@ if (typeof module === 'object') {
                 self._item_selectionne = None
                 self._vider_cef()
 
-    def _on_nouveau_mail(self):
-        """Appelé par le thread IDLE quand un nouveau mail arrive."""
+    def _on_nouveau_mail(self, pur=False):
+        """Appelé par le thread IDLE quand un nouveau mail arrive. pur=True
+        (27/11/2026) : le lot ne contenait que des arrivées — après le
+        téléchargement, la liste est mise à jour depuis le disque, sans
+        relire tout le dossier sur le serveur."""
         dossier_idle = self.idle_thread.dossier if self.idle_thread else "INBOX"
         if self.compte_actif:
             moteur_evenement(self.compte_actif["adresse"],
                              "Réception instantanée : le serveur signale un nouveau mail")
         if self._deplacement_en_cours:
-            self._demarrer_idle(dossier_idle)
+            self._relancer_idle_si_arrete(dossier_idle)
             return
         # Le son et le rafraîchissement du compteur se déclenchent une fois
         # le mail réellement téléchargé et visible dans la liste (dans
         # _apres_cache, plus bas) — pas ici, sur la simple notification IDLE
         # brute, pour rester cohérent avec le principe "tout est piloté par
         # le cache local" : un mail ne "compte" que quand il apparaît.
-        self._cacher_nouveaux_mails(dossier_idle)
+        self._cacher_nouveaux_mails(dossier_idle, sans_relecture=pur)
 
-    def _cacher_nouveaux_mails(self, dossier, apres_verification=None):
+    def _cacher_nouveaux_mails(self, dossier, apres_verification=None, sans_relecture=False):
         """Télécharge, pré-lit et met en cache HTML les nouveaux mails,
         puis les fait apparaître dans la liste — seulement quand ils sont
         entièrement prêts (affichage instantané garanti dès le premier clic).
@@ -40141,13 +41216,14 @@ if (typeof module === 'object') {
                 # déclenché par l'afflux de courrier plutôt que par le drag.
                 self._lancer_chargeur_messages(
                     self.compte_actif, self._nom_imap(self.dossier_actif),
-                    apres_affichage=_son_et_compteur, confirmation_silencieuse=True)
+                    apres_affichage=_son_et_compteur, confirmation_silencieuse=True,
+                    sans_reseau=sans_relecture)
             else:
                 # Dossier mis en cache différent de celui affiché à l'écran
                 # (cas rare) : pas de liste à mettre à jour, donc rien à
                 # attendre — on déclenche directement.
                 _son_et_compteur()
-            self._demarrer_idle(dossier)
+            self._relancer_idle_si_arrete(dossier)
         self._cacheur.termine.connect(_apres_cache)
         self._cacheur.start()
 
@@ -40813,7 +41889,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version du 27/11/2026 à 10h52")
+        lbl_version = QLabel("Version du 30/11/2026 à 20h52")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -46597,6 +47673,137 @@ if (typeof module === 'object') {
         self._item_a_afficher = item
         self._afficher_message_selectionne_differe()
 
+    # ── [INVITATION] Réponse aux invitations de réunion (30/11/2026) ──
+
+    def _eml_mail_courant(self):
+        """(chemin du .eml, contenu brut) du mail sélectionné, ou (None, None).
+        Même repérage que _recharger_mail_courant (vues multi-dossiers)."""
+        item = self.liste_messages.currentItem()
+        if not item or item.data(ROLE_SEPARATEUR) or not self.compte_actif:
+            return None, None
+        uid = item.data(Qt.ItemDataRole.UserRole)
+        dossier_item = item.data(Qt.ItemDataRole.UserRole + 6) or self.dossier_actif
+        dossier_imap = item.data(ROLE_NOM_SAFE) or self._nom_imap(dossier_item)
+        chemin = chemin_cache_eml(self.compte_actif, dossier_imap, uid)
+        if not os.path.exists(chemin):
+            return chemin, None
+        with open(chemin, "rb") as f:
+            return chemin, f.read()
+
+    def _html_boutons_invitation(self, style_bouton):
+        """Boutons ACCEPTER / PROVISOIRE / REFUSER pour une invitation reçue
+        (METHOD:REQUEST), "" sinon. La réponse déjà envoyée (fichier .rsvp
+        à côté du .eml) est allumée en or."""
+        import email as _em
+        import html as _h
+        chemin, raw = self._eml_mail_courant()
+        if not raw:
+            return ""
+        # Tri rapide avant d'analyser le mail entier (pièces jointes lourdes).
+        if not re.search(rb"(?i)text/calendar|application/ics|\.ics\b", raw):
+            return ""
+        inv = _lire_invitation(_em.message_from_bytes(raw))
+        if not inv or inv["methode"] not in ("REQUEST", "") \
+                or "ORGANIZER" not in inv["ev"] or "UID" not in inv["ev"]:
+            return ""
+        if inv["ev"].get("STATUS", ("",))[0].upper() == "CANCELLED":
+            return ""
+        deja, date_deja = "", ""
+        try:
+            with open(chemin.replace(".eml", ".rsvp"), encoding="utf-8") as f:
+                deja, _, date_deja = f.read().strip().partition("|")
+        except OSError:
+            pass
+        boutons = []
+        # Libellé à l'infinitif tant que rien n'est parti ; au participe
+        # (ACCEPTÉ, REFUSÉ...) une fois l'envoi confirmé par le serveur —
+        # c'est la preuve visible que la réponse est partie.
+        for code, libelle, libelle_envoye in (
+                ("ACCEPTED", "✓ ACCEPTER", "✓ ACCEPTÉ"),
+                ("TENTATIVE", "? PEUT-ÊTRE", "? RÉPONDU PEUT-ÊTRE"),
+                ("DECLINED", "✗ REFUSER", "✗ REFUSÉ")):
+            style = style_bouton
+            titre = "Répondre à l'organisateur de la réunion"
+            if code == deja:
+                libelle = libelle_envoye
+                style = (style.replace("background:#A52A2A", "background:#DAA520")
+                              .replace("color:white", "color:black")) + "font-weight:bold;"
+                if date_deja:
+                    titre = f"Réponse envoyée le {date_deja}"
+            boutons.append(f'<button data-courrier-action="rsvp" data-reponse="{code}" '
+                           f'style="{style}" title="{_h.escape(titre)}">{libelle}</button>')
+        etiquette = ('<span style="font-family:Verdana;font-size:11px;font-weight:bold;'
+                     'color:#8B6914;margin-right:8px;white-space:nowrap;">RÉUNION :</span>')
+        return etiquette + "".join(boutons)
+
+    def _repondre_invitation(self, partstat):
+        """Envoie la réponse (iTIP REPLY) à l'organisateur, après confirmation."""
+        from PySide6.QtWidgets import QMessageBox
+        from datetime import datetime as _dt
+        chemin, raw = self._eml_mail_courant()
+        if not raw:
+            QMessageBox.information(self, "Invitation", "Mail introuvable sur le disque.")
+            return
+        compte = self.compte_actif
+        try:
+            msg, adresse_orga = construire_reponse_invitation(
+                raw, compte["adresse"], "", partstat)
+        except Exception as e:
+            QMessageBox.warning(self, "Invitation", f"Réponse impossible : {e}")
+            return
+        libelle = _PARTSTAT_LIBELLES[partstat][0]
+        print(f"[INVITATION] {partstat} demandé pour {chemin} → {adresse_orga}")
+        # Le bouton est allumé depuis le clic (action lancée). Il reste allumé
+        # sur OUI ; NON, la croix ou Échap annulent l'action et l'éteignent
+        # (demandé le 30/11/2026). Pour Qt, croix et Échap valent NON.
+        choix = QMessageBox.question(
+                self, "Répondre à l'invitation",
+                f"Envoyer « {libelle} » à l'organisateur ?\n\n{adresse_orga}",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.Yes)
+        print(f"[INVITATION] choix : "
+              f"{'Oui' if choix == QMessageBox.StandardButton.Yes else 'Non / annulé'}")
+        if choix != QMessageBox.StandardButton.Yes:
+            self._reafficher_mail_invitation()   # éteint le bouton allumé au clic
+            return
+        envoyeur = EnvoyeurMail(compte, msg, [adresse_orga])
+        if not hasattr(self, '_envoyeurs_invitation'):
+            self._envoyeurs_invitation = []
+        self._envoyeurs_invitation.append(envoyeur)
+        envoyeur.finished.connect(
+            lambda th=envoyeur: self._envoyeurs_invitation.remove(th)
+            if th in self._envoyeurs_invitation else None)
+
+        def _apres(succes, erreur, ch=chemin, code=partstat, lib=libelle):
+            print(f"[INVITATION] envoi {code} : {'OK' if succes else 'ÉCHEC ' + str(erreur)}")
+            if not succes:
+                QMessageBox.warning(self, "Invitation",
+                                    f"La réponse « {lib} » n'est pas partie :\n{erreur}")
+                return
+            try:
+                with open(ch.replace(".eml", ".rsvp"), "w", encoding="utf-8") as f:
+                    f.write(f"{code}|{_dt.now():%d/%m/%Y à %H:%M}")
+            except OSError as e:
+                print(f"[INVITATION] .rsvp non écrit : {e}")
+            # Réafficher : le bouton passe de ACCEPTER à ACCEPTÉ (envoi confirmé).
+            # Seulement si ce mail est toujours celui affiché.
+            try:
+                if self._eml_mail_courant()[0] == ch:
+                    self._reafficher_mail_invitation()
+            except Exception:
+                pass
+        envoyeur.termine.connect(_apres)
+        envoyeur.start()
+
+    def _reafficher_mail_invitation(self):
+        """Réaffiche le mail courant : les boutons de réponse reprennent
+        l'état enregistré dans le .rsvp."""
+        item = self.liste_messages.currentItem()
+        if item is not None:
+            self._cle_cache_html_affichee = None
+            self._item_a_afficher = item
+            self._afficher_message_selectionne_differe()
+
     def _imprimer_mail_pdf(self, sujet=""):
         """Imprime le mail actuellement affiché dans un fichier PDF, via le
         moteur d'impression de QtWebEngine (printToPdf) : on obtient le
@@ -50503,6 +51710,7 @@ if (typeof module === 'object') {
         self.btn_page_bloquee_url.hide()
         self._bouton_traduction_web(None, "TRADUIRE", None, "")
         self.btn_traduire_url.setVisible(url.startswith(("http://", "https://")))
+        self.btn_partager_url.setVisible(url.startswith(("http://", "https://")))
         if url and not url.startswith("file:///") and url != "about:blank":
             url_affichee = url if len(url) <= 200 else url[:200] + "…"
             self.label_url.setText(f"  {url_affichee}")
@@ -51722,6 +52930,7 @@ if (typeof module === 'object') {
     <button data-courrier-action="recharger" title="Force le retéléchargement complet de ce mail (texte + images distantes) — utile si une image reste cassée suite à un échec réseau ponctuel" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">RECHARGER</button>
     <button id="__btn_pdf__" data-courrier-action="pdf" title="Enregistrer ce mail en PDF" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">PDF</button>
     <button id="__btn_traduire__" data-courrier-action="traduire" title="Traduire ce mail (français ↔ anglais), sur cet ordinateur" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">TRADUIRE</button>
+    <button id="__btn_partager__" data-courrier-action="partager" title="Partager ce mail (WhatsApp, Gmail, Outlook, Partage de proximité... selon ce qui est installé)" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;display:inline-flex;align-items:center;">{SVG_ICONE_PARTAGER}</button>
   </div>
 </div>
 """
@@ -51790,6 +52999,17 @@ if (typeof module === 'object') {
                 bandeau = bandeau.replace('</div>\n</div>\n', f'{bouton_retour}\n  </div>\n</div>\n')
             else:
                 self._retour_apres_ouverture_reponse = None
+
+        # [INVITATION] Boutons de réponse à une invitation de réunion
+        # (30/11/2026) : ACCEPTER / PROVISOIRE / REFUSER, la réponse déjà
+        # envoyée allumée en or (#DAA520).
+        try:
+            boutons_rsvp = self._html_boutons_invitation(STYLE_BOUTON_BANDEAU)
+        except Exception as e:
+            print(f"[INVITATION] boutons : {e}")
+            boutons_rsvp = ""
+        if boutons_rsvp:
+            bandeau = bandeau.replace('</div>\n</div>\n', f'{boutons_rsvp}\n  </div>\n</div>\n', 1)
 
         # Seuls les éléments enregistrés ainsi (script porteur du jeton CSP,
         # donc impossible à imiter depuis le HTML du mail) déclenchent les
@@ -51918,6 +53138,93 @@ if (typeof module === 'object') {
             if bilan and b.isVisible():
                 from PySide6.QtWidgets import QToolTip
                 QToolTip.showText(b.mapToGlobal(b.rect().bottomLeft()), bilan, b, b.rect(), 6000)
+
+    def _ouvrir_partage_windows(self, titre, texte="", lien=""):
+        """[PARTAGER] Panneau Partager de Windows ; si Windows le refuse,
+        le texte (ou le lien) part dans le presse-papiers."""
+        from PySide6.QtWidgets import QMessageBox, QApplication
+        if not hasattr(self, "_partage_windows"):
+            self._partage_windows = PartageWindows()
+        try:
+            self._partage_windows.partager(int(self.window().winId()), titre, texte, lien)
+        except Exception as e:
+            print(f"[PARTAGER] refus de Windows : {e!r}")
+            QApplication.clipboard().setText(lien or texte)
+            QMessageBox.information(
+                self, "Partager",
+                "Le panneau Partager de Windows n'a pas pu s'ouvrir sur cet "
+                "ordinateur.\n\n" + ("Le lien" if lien else "Le texte") +
+                " a été copié : il suffit de le coller où vous voulez.")
+
+    def _partager_whatsapp(self, texte):
+        """[PARTAGER] WhatsApp par sa propre porte (whatsapp://send) : le
+        texte arrive dans la zone de saisie SANS être envoyé, WhatsApp a donc
+        le temps de fabriquer l'aperçu d'un lien (vignette + titre), comme
+        pour un copier-coller. Passé par le panneau de Windows, il envoyait
+        aussitôt, sans aperçu (constaté le 30/11/2026). Sans WhatsApp
+        installé : WhatsApp Web (wa.me) dans le navigateur par défaut."""
+        import urllib.parse
+        import winreg
+        texte = (texte or "")[:4000]
+        try:
+            winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CLASSES_ROOT, "whatsapp"))
+            base = "whatsapp://send?text="
+        except OSError:
+            base = "https://wa.me/?text="
+        try:
+            os.startfile(base + urllib.parse.quote(texte, safe=""))
+        except OSError as e:
+            print(f"[PARTAGER] WhatsApp injoignable : {e!r}")
+            self._ouvrir_partage_windows("Partager", texte, "")
+
+    def _partager(self, titre, texte, defaut=False, bouton=None):
+        """[PARTAGER] Clic : petit menu (WhatsApp avec aperçu en premier,
+        puis les autres applis via le panneau de Windows, puis copier).
+        Clic droit (defaut=True) : l'appli par défaut des partages,
+        WhatsApp, directement (choix de l'utilisateur, 30/11/2026)."""
+        from PySide6.QtWidgets import QMenu, QApplication
+        from PySide6.QtGui import QCursor
+        if defaut:
+            self._partager_whatsapp(texte)
+            return
+        menu = QMenu(self)
+        menu.setStyleSheet(
+            "QMenu { background-color: #A52A2A; color: white; border: 1px solid #6b1a1a; }"
+            "QMenu::item { padding: 6px 20px; background-color: #A52A2A; color: white; }"
+            "QMenu::item:selected { background-color: #c03030; }"
+            "QMenu::separator { height: 1px; background: #6b1a1a; margin: 2px 6px; }"
+        )
+        menu.addAction("WhatsApp (avec aperçu)").triggered.connect(
+            lambda checked=False: self._partager_whatsapp(texte))
+        # Lien ET texte pour le panneau de Windows : Facebook, Twitter, Gmail
+        # (applis web) n'apparaissent que si on leur donne un lien.
+        lien = texte if texte.startswith(("http://", "https://")) and "\n" not in texte else ""
+        menu.addAction("Autres applications…").triggered.connect(
+            lambda checked=False: self._ouvrir_partage_windows(titre, texte, lien))
+        menu.addSeparator()
+        menu.addAction("Copier").triggered.connect(
+            lambda checked=False: QApplication.clipboard().setText(texte))
+        if bouton:
+            menu.exec(bouton.mapToGlobal(bouton.rect().bottomLeft()))
+        else:
+            menu.exec(QCursor.pos())
+
+    def _partager_page_web(self, defaut=False):
+        """[PARTAGER] Bouton de la barre d'adresse : la page affichée."""
+        url = self.webview.url().toString()
+        if url.startswith(("http://", "https://")):
+            titre = self.webview.page().title() or url
+            # Adresse donnée en TEXTE, pas en lien web (30/11/2026) : passe
+            # partout, comme un copier-coller.
+            self._partager(titre, url, defaut, None if defaut else self.btn_partager_url)
+
+    def _partager_mail_depuis_js(self, sujet, texte):
+        """[PARTAGER] Bouton PARTAGER du bandeau du mail : sujet + texte, droit
+        au panneau de Windows. Pas de menu ici (30/11/2026, choix de
+        l'utilisateur) : sans lien, pas d'aperçu WhatsApp à attendre, et
+        COPIER est déjà dans le bandeau."""
+        corps = (sujet + "\n\n" + texte) if sujet and texte else (texte or sujet)
+        self._ouvrir_partage_windows(sujet or "Mail", corps, "")
 
     def _traduire_page_web(self):
         """Clic sur TRADUIRE d'une page web : passages lus dans le monde
@@ -52086,8 +53393,24 @@ if (typeof module === 'object') {
             '<meta charset="utf-8">',
             html, flags=re.IGNORECASE
         )
-        if '<meta charset="utf-8">' not in html_force.lower().replace('"', '"'):
-            html_force = '<meta charset="utf-8">\n' + html_force
+        # Le premier <meta charset> sert d'ancre aux injections qui suivent
+        # (ascenseur, pont QWebChannel) : il doit précéder le <body>, donc le
+        # bandeau. 28/11/2026 : une newsletter sans charset dans son en-tête
+        # mais avec un <meta charset> collé dans son texte recevait le pont
+        # APRÈS le bandeau — COPIER, RECHARGER, PDF et TRADUIRE ne
+        # répondaient plus (bandeau jamais enregistré par __courrierRacine).
+        _pos_meta = html_force.find('<meta charset="utf-8">')
+        _m_body = re.search(r'<body[^>]*>', html_force, re.IGNORECASE)
+        if _pos_meta < 0 or (_m_body and _pos_meta > _m_body.start()):
+            _m_head = re.search(r'<head[^>]*>', html_force, re.IGNORECASE)
+            _m_doc = re.match(r'\s*<!DOCTYPE[^>]*>', html_force, re.IGNORECASE)
+            if _m_head and (not _m_body or _m_head.end() <= _m_body.start()):
+                _pos = _m_head.end()
+            elif _m_doc:
+                _pos = _m_doc.end()
+            else:
+                _pos = 0
+            html_force = html_force[:_pos] + '<meta charset="utf-8">\n' + html_force[_pos:]
         # Ascenseur deux fois plus large que la barre par défaut du
         # navigateur (CEF/Chromium), pour qu'il soit plus facile à saisir
         # à la souris. Le navigateur intégré ne tient pas compte du style
@@ -52151,9 +53474,28 @@ if (typeof module === 'object') {
           setTimeout(function() { el.innerText = 'COPIER'; }, 2000);
       },
       recharger: function() { if (pyBridge) pyBridge.recharger_mail(); },
+      // [INVITATION] Le bouton cliqué s'allume en or tout de suite (action
+      // lancée) ; NON, la croix ou Échap l'éteignent (Python réaffiche le mail).
+      rsvp: function(el) {
+          var freres = document.querySelectorAll('[data-courrier-action="rsvp"]');
+          for (var i = 0; i < freres.length; i++) {
+              freres[i].style.background = '#A52A2A';
+              freres[i].style.color = 'white';
+              freres[i].style.fontWeight = 'normal';
+          }
+          el.style.background = '#DAA520';
+          el.style.color = 'black';
+          el.style.fontWeight = 'bold';
+          if (pyBridge) pyBridge.repondreInvitation(el.dataset.reponse || '');
+      },
       pdf: function() {
           var s = document.getElementById('__bandeau_sujet__');
           if (pyBridge) pyBridge.imprimer_pdf(s ? s.innerText : '');
+      },
+      partager: function() {
+          var s = document.getElementById('__bandeau_sujet__');
+          var c = document.getElementById('__corps_mail__');
+          if (pyBridge) pyBridge.partagerMail(s ? s.innerText : '', c ? c.innerText : document.body.innerText);
       },
       ouvrirMailReponse: function() { ouvrirMailReponse(); },
       retournerOrigine: function() { retournerOrigine(); },
@@ -52173,6 +53515,12 @@ if (typeof module === 'object') {
       if (!Object.prototype.hasOwnProperty.call(_actionsCourrier, nom)) return;
       e.preventDefault();
       _actionsCourrier[nom](el);
+  });
+  // Pas de menu contextuel (PRÉCÉDENT, ACTUALISER...) au clic droit sur nos
+  // boutons (bandeau, PJ, Haut/Bas) : seulement dans le corps (30/11/2026).
+  document.addEventListener('contextmenu', function(e) {
+      var el = e.target.closest ? e.target.closest('[data-courrier-action]') : null;
+      if (el && _estElementCourrier(el)) e.preventDefault();
   });
   new QWebChannel(qt.webChannelTransport, function(channel) {
       pyBridge = channel.objects.pyBridge;
