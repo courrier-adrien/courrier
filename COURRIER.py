@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-11-30 20h52"
+VERSION_BUILD = "2026-12-01 00h02"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -36153,7 +36153,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN — 30/11/2026 20h52")
+        self.setWindowTitle("COURRIER ADRIEN — 01/12/2026 00h02")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -37654,10 +37654,26 @@ class ClientMail(QMainWindow):
         layout_corps.addWidget(self.barre_pj)
 
         # Barre URL
+        # [ADRESSE 2 LIGNES] (30/11/2026, demandé) : boutons sur la 1re
+        # ligne, adresse seule sur toute la largeur de la 2e pour la lire
+        # en entier.
         self.barre_url = QWidget()
-        self.barre_url.setFixedHeight(24)
+        self.barre_url.setFixedHeight(46)
         self.barre_url.setStyleSheet("background-color: #1e1e1e;")
-        layout_url = QHBoxLayout(self.barre_url)
+        _pile_url = QVBoxLayout(self.barre_url)
+        _pile_url.setContentsMargins(0, 0, 0, 0)
+        _pile_url.setSpacing(0)
+        _ligne_boutons_url = QWidget()
+        _ligne_boutons_url.setFixedHeight(24)
+        _ligne_adresse_url = QWidget()
+        _ligne_adresse_url.setFixedHeight(22)
+        _ligne_adresse_url.setStyleSheet("background-color: #2a2a2a;")
+        _pile_url.addWidget(_ligne_boutons_url)
+        _pile_url.addWidget(_ligne_adresse_url)
+        _layout_adresse_url = QHBoxLayout(_ligne_adresse_url)
+        _layout_adresse_url.setContentsMargins(4, 0, 4, 0)
+        _layout_adresse_url.setSpacing(0)
+        layout_url = QHBoxLayout(_ligne_boutons_url)
         layout_url.setContentsMargins(4, 1, 4, 1)
         layout_url.setSpacing(4)
         self.label_url = QLineEdit("")
@@ -37768,8 +37784,12 @@ class ClientMail(QMainWindow):
         layout_url.addWidget(self.btn_corps_url)
         layout_url.addWidget(btn_url_firefox)
         layout_url.addWidget(self.btn_page_bloquee_url)
-        layout_url.addWidget(btn_copier_url)
-        layout_url.addWidget(self.label_url, 1)
+        layout_url.addStretch(1)
+        # COPIER à gauche de l'adresse, sur la 2e ligne (30/11/2026, demandé)
+        btn_copier_url.setFixedHeight(20)
+        _layout_adresse_url.addWidget(btn_copier_url)
+        _layout_adresse_url.addSpacing(4)
+        _layout_adresse_url.addWidget(self.label_url, 1)
 
         # Recherche dans la page (13/11/2026, demandé) : même case que pour
         # les pièces jointes. Entrée = suivant, ▲ ▼ = précédent / suivant.
@@ -41889,7 +41909,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version du 30/11/2026 à 20h52")
+        lbl_version = QLabel("Version du 01/12/2026 à 00h02")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -47734,7 +47754,10 @@ if (typeof module === 'object') {
                            f'style="{style}" title="{_h.escape(titre)}">{libelle}</button>')
         etiquette = ('<span style="font-family:Verdana;font-size:11px;font-weight:bold;'
                      'color:#8B6914;margin-right:8px;white-space:nowrap;">RÉUNION :</span>')
-        return etiquette + "".join(boutons)
+        # Groupe insécable (01/12/2026) : « RÉUNION : » ne reste plus seul en
+        # fin de rangée quand la fenêtre est étroite.
+        return ('<span style="display:inline-flex;align-items:center;flex-wrap:nowrap;">'
+                + etiquette + "".join(boutons) + '</span>')
 
     def _repondre_invitation(self, partstat):
         """Envoie la réponse (iTIP REPLY) à l'organisateur, après confirmation."""
@@ -51712,8 +51735,9 @@ if (typeof module === 'object') {
         self.btn_traduire_url.setVisible(url.startswith(("http://", "https://")))
         self.btn_partager_url.setVisible(url.startswith(("http://", "https://")))
         if url and not url.startswith("file:///") and url != "about:blank":
-            url_affichee = url if len(url) <= 200 else url[:200] + "…"
-            self.label_url.setText(f"  {url_affichee}")
+            self.label_url.setText(f" {url}")
+            self.label_url.setCursorPosition(0)
+            self.label_url.setToolTip(url)
             self.barre_url.show()
             self._url_courante = url
             # Mémorise la navigation externe pour CE mail (clé =
@@ -51968,8 +51992,9 @@ if (typeof module === 'object') {
         if not url:
             return
         self._url_courante = url
-        url_affichee = url if len(url) <= 200 else url[:200] + "…"
-        self.label_url.setText(f"  {url_affichee}")
+        self.label_url.setText(f" {url}")
+        self.label_url.setCursorPosition(0)
+        self.label_url.setToolTip(url)
         self.barre_url.show()
         position = entree_nav.get("position")
         self._position_video_a_restaurer = position if position else None
@@ -52914,10 +52939,16 @@ if (typeof module === 'object') {
         # l'ouverture d'une PJ (__pjAfficherViewer), il recouvrait la
         # visionneuse et la PJ était impossible à voir). Déplafonné à
         # l'impression (règle @media print du bandeau).
+        # Ascenseur fin et clair pour ces lignes (30/11/2026, demandé) : celui
+        # de SCRIPT_ASCENSEUR_WEB (noir, 32 px) faisait un pavé noir près du
+        # sujet. Id triplé pour battre son *:not(#…):not(#…) (2 id).
         STYLE_DEST_BANDEAU = "max-height:5em;overflow-y:auto;"
         bandeau = f"""
 <div id="__bandeau_entete__"style="font-family:Verdana;font-size:13px;background:#f0f0f0;border-bottom:1px solid #ccc;padding:8px 12px;margin-bottom:0;">
-  <style>@media print {{ #__ligne_boutons_bandeau__ {{ display:none !important; }} #__bandeau_entete__ {{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }} .__dest_bandeau__ {{ max-height:none !important; overflow:visible !important; }} }}</style>
+  <style>@media print {{ #__ligne_boutons_bandeau__ {{ display:none !important; }} #__bandeau_entete__ {{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }} .__dest_bandeau__ {{ max-height:none !important; overflow:visible !important; }} }}
+  #__bandeau_entete__#__bandeau_entete__#__bandeau_entete__ .__dest_bandeau__::-webkit-scrollbar {{ width:12px !important; height:12px !important; }}
+  #__bandeau_entete__#__bandeau_entete__#__bandeau_entete__ .__dest_bandeau__::-webkit-scrollbar-track {{ background:#dcdcdc !important; }}
+  #__bandeau_entete__#__bandeau_entete__#__bandeau_entete__ .__dest_bandeau__::-webkit-scrollbar-thumb {{ background:#A52A2A !important; border:2px solid #dcdcdc !important; border-radius:4px !important; }}</style>
   {"<div id='__bandeau_sujet__' style='float:right;max-width:55%;margin:2px 0 6px 16px;font-size:16px;font-weight:bold;color:#333;text-align:right;line-height:1.3;'>" + sujet_esc + "</div>" if sujet_esc else ""}
   <div><b>De :</b> {de_esc}</div>
   {"<div class='__dest_bandeau__' style='" + STYLE_DEST_BANDEAU + "'><b>À :</b> " + a_esc + "</div>" if a_esc else ""}
@@ -52925,7 +52956,7 @@ if (typeof module === 'object') {
   {"<div class='__dest_bandeau__' style='" + STYLE_DEST_BANDEAU + "'><b>Cci :</b> " + cci_esc + "</div>" if cci_esc else ""}
   <div><b>Date :</b> {date_affichee}</div>
   {"<div><b>Taille :</b> " + taille_esc + "</div>" if taille_esc else ""}
-  <div id="__ligne_boutons_bandeau__" style="clear:both;margin-top:4px;display:flex;align-items:center;flex-wrap:wrap;">
+  <div id="__ligne_boutons_bandeau__" style="clear:both;margin-top:4px;display:flex;align-items:center;flex-wrap:wrap;row-gap:6px;">
     <button data-courrier-action="copier" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">COPIER</button>
     <button data-courrier-action="recharger" title="Force le retéléchargement complet de ce mail (texte + images distantes) — utile si une image reste cassée suite à un échec réseau ponctuel" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">RECHARGER</button>
     <button id="__btn_pdf__" data-courrier-action="pdf" title="Enregistrer ce mail en PDF" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">PDF</button>
