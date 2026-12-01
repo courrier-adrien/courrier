@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-01 13h27"
+VERSION_BUILD = "2026-12-01 19h03"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -36411,7 +36411,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN — 01/12/2026 13h27")
+        self.setWindowTitle("COURRIER ADRIEN — 01/12/2026 19h03")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -37082,6 +37082,16 @@ class ClientMail(QMainWindow):
         layout_principal = QVBoxLayout(central)
         layout_principal.setContentsMargins(0, 0, 0, 0)
         layout_principal.setSpacing(0)
+        # Largeur minimale fixe (01/12/2026, demandé) : Qt la calculait
+        # d'après le contenu, et elle montait jusqu'à 1807 px fenêtre agrandie
+        # (debug_largeur.txt, win_min). Windows + flèche gauche ne pouvait donc
+        # pas ranger COURRIER dans la moitié d'un écran 34" (1624 px avec
+        # un outil ancré à gauche) : il fallait la retailler à la main à chaque fois.
+        # Import local : init_ui importe aussi QLayout plus bas, ce qui en
+        # fait une variable locale de toute la fonction (plantage au lancement)
+        from PySide6.QtWidgets import QLayout
+        layout_principal.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        central.setMinimumWidth(1200)
 
         # Barre du haut
         frame_haut = QFrame()
@@ -38105,10 +38115,11 @@ class ClientMail(QMainWindow):
                 super().enterEvent(event)
                 self.setFocus()
 
-            def leaveEvent(self, event):
-                """Retire le focus quand la souris quitte la zone."""
-                super().leaveEvent(event)
-                self.clearFocus()
+            # leaveEvent ne retire plus le focus (01/12/2026, demandé) : quand
+            # la souris allait cliquer dans un outil de saisie automatique (qui tape les mots
+            # de passe), le champ de saisie de la page se désactivait et
+            # l'outil tapait dans le vide. La liste des mails reprend de toute
+            # façon le focus à son survol (eventFilter, QEvent.Enter).
 
             def contextMenuEvent(self, event):
                 """Menu contextuel (clic droit) : Copier/Coller/etc. Style
@@ -42322,7 +42333,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version du 01/12/2026 à 13h27")
+        lbl_version = QLabel("Version du 01/12/2026 à 19h03")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -47171,7 +47182,21 @@ if (typeof module === 'object') {
         if event.type() == QEvent.Type.Enter:
             if obj == self.liste_messages.viewport():
                 self._survol_liste = True
-                self.liste_messages.setFocus()
+                # Pas quand le panneau de lecture a le focus (01/12/2026,
+                # demandé) : en allant cliquer dans un outil de saisie (bord gauche
+                # de l'écran), la souris traverse la liste, qui volait le
+                # focus au champ mot de passe de la page — l'outil tapait alors
+                # dans le vide. Seulement en mode navigateur (page web
+                # ouverte, bandeau d'adresse visible) : en lecture d'un mail,
+                # la liste reprend le focus au survol comme avant. La molette
+                # marche sans focus ; un clic dans la liste la reprend.
+                fw = QApplication.focusWidget()
+                webview = getattr(self, 'webview', None)
+                barre_url = getattr(self, 'barre_url', None)
+                mode_navigateur = barre_url is not None and barre_url.isVisible()
+                if not (mode_navigateur and webview is not None and fw is not None
+                        and (fw is webview or webview.isAncestorOf(fw))):
+                    self.liste_messages.setFocus()
             elif obj == self.cef_widget:
                 self._survol_cef = True
         elif event.type() == QEvent.Type.Leave:
@@ -53933,8 +53958,14 @@ if (typeof module === 'object') {
           ta.value = document.body.innerText;
           document.body.appendChild(ta); ta.select(); document.execCommand('copy');
           document.body.removeChild(ta);
-          el.innerText = '✓ Copié';
-          setTimeout(function() { el.innerText = 'COPIER'; }, 2000);
+          // Doré, « ✓ COPIÉ » en gras, et ça reste ainsi pour ce mail
+          // (01/12/2026, demandé : le bouton restait rouge, puis repassait
+          // à COPIER au bout de 2 s). Un autre mail affiché = page
+          // rechargée, le bouton y repart en rouge.
+          el.innerText = '✓ COPIÉ';
+          el.style.background = '#DAA520';
+          el.style.color = 'black';
+          el.style.fontWeight = 'bold';
       },
       recharger: function() { if (pyBridge) pyBridge.recharger_mail(); },
       // [INVITATION] Le bouton cliqué s'allume en or tout de suite (action
