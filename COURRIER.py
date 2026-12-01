@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-01 01h33"
+VERSION_BUILD = "2026-12-01 13h27"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -1541,7 +1541,87 @@ def sauvegarder_intervalle_compte(adresse, minutes):
     intervalles[adresse] = minutes
     sauvegarder_intervalles_releve(intervalles)
 
-FICHIER_COMPTES = os.path.join(DOSSIER_APP, "comptes.json")
+
+# Rythme des AUTRES DOSSIERS (01/12/2026, demandé, comme COURRIER A) : réglage
+# à part de celui de la boîte de réception, affiché sur un 2e bouton de la
+# barre du compte. 10 min par défaut et au minimum. Si la boîte de réception
+# est « À la demande », les dossiers le sont aussi. Voir VerificateurDossiers.
+FICHIER_CONFIG_RELEVE_DOSSIERS = os.path.join(DOSSIER_APP, "config_releve_dossiers.json")
+INTERVALLE_DOSSIERS_DEFAUT = 10
+OPTIONS_INTERVALLE_DOSSIERS = [(0, "À la demande"), (10, "10 minutes"), (20, "20 minutes"),
+                               (30, "30 minutes"), (60, "1 heure"), (480, "8 heures")]
+
+
+def charger_intervalle_dossiers_reglage(adresse):
+    """Rythme choisi pour les autres dossiers (0 = à la demande)."""
+    try:
+        with open(FICHIER_CONFIG_RELEVE_DOSSIERS, encoding="utf-8") as f:
+            valeur = json.load(f).get(adresse)
+        if isinstance(valeur, int) and valeur >= 0:
+            return valeur if valeur == 0 else max(valeur, INTERVALLE_DOSSIERS_DEFAUT)
+    except (OSError, ValueError, AttributeError):
+        pass
+    return INTERVALLE_DOSSIERS_DEFAUT
+
+
+def sauvegarder_intervalle_dossiers(adresse, minutes):
+    try:
+        with open(FICHIER_CONFIG_RELEVE_DOSSIERS, encoding="utf-8") as f:
+            donnees = json.load(f)
+        if not isinstance(donnees, dict):
+            donnees = {}
+    except (OSError, ValueError):
+        donnees = {}
+    donnees[adresse] = minutes
+    try:
+        with open(FICHIER_CONFIG_RELEVE_DOSSIERS, "w", encoding="utf-8") as f:
+            json.dump(donnees, f, ensure_ascii=False, indent=2)
+    except OSError:
+        pass
+
+
+def boite_reception_a_la_demande(adresse):
+    return charger_intervalle_compte(adresse) == 0 and adresse not in charger_comptes_idle_permanent()
+
+
+def charger_intervalle_dossiers_compte(adresse):
+    """Rythme EFFECTIF des autres dossiers : 0 si la boîte de réception est
+    « À la demande » (le compte n'est alors jamais relevé tout seul)."""
+    if boite_reception_a_la_demande(adresse):
+        return 0
+    return charger_intervalle_dossiers_reglage(adresse)
+
+
+def appliquer_releve_par_defaut(compte):
+    """Réglage de relève d'un compte qu'on vient d'ajouter (01/12/2026,
+    demandé) : push (IDLE permanent) tant que moins de 2 comptes du même
+    serveur y sont déjà — au-delà, un serveur risque de refuser les
+    connexions (« trop de connexions », o2switch) — sinon toutes les 10 min.
+    Pas de push pour Outlook (Graph) : toutes les minutes (une passe Graph
+    sur la seule boîte de réception, ne renvoie que ce qui a changé) ;
+    POP3 : toutes les 10 min."""
+    adresse = compte.get("adresse", "")
+    if not adresse:
+        return
+    if compte.get("protocole") == "graph":
+        sauvegarder_intervalle_compte(adresse, 1)
+        return
+    if compte.get("protocole") == "pop3":
+        sauvegarder_intervalle_compte(adresse, 10)
+        return
+    hote = (compte.get("imap_host") or "").lower()
+    en_push = charger_comptes_idle_permanent()
+    nb_meme_serveur = sum(1 for c in COMPTES
+                          if c.get("adresse") in en_push and c.get("adresse") != adresse
+                          and (c.get("imap_host") or "").lower() == hote)
+    if nb_meme_serveur < 2:
+        sauvegarder_intervalle_compte(adresse, 0)
+        if adresse not in en_push:
+            sauvegarder_comptes_idle_permanent(en_push + [adresse])
+    else:
+        sauvegarder_intervalle_compte(adresse, 10)
+
+FICHIER_COMPTES =os.path.join(DOSSIER_APP, "comptes.json")
 
 # Adresse du compte factice « A CONFIGURER » que la version diffusée crée au
 # tout premier lancement (voir BUILD_DIFFUSION\patch.py) : il est retiré
@@ -3416,10 +3496,13 @@ class SynchroniseurGraph(QThread):
     nouveaux_inbox = Signal(str)  # adresse
     termine = Signal()
 
-    def __init__(self, comptes_graph, dossiers_par_compte=None):
+    def __init__(self, comptes_graph, dossiers_par_compte=None, exclure_ids=None):
         super().__init__()
         self.comptes_graph = comptes_graph
         self.dossiers_par_compte = dossiers_par_compte or {}
+        # Dossiers à sauter (01/12/2026) : la boîte de réception, relevée à
+        # part au rythme de son propre bouton
+        self.exclure_ids = set(exclure_ids or ())
         self._actif = True
 
     def arreter(self):
@@ -3444,6 +3527,8 @@ class SynchroniseurGraph(QThread):
                     dossiers = [(nom, ident) for nom, ident in resultat.get("t", [])]
                 else:
                     dossiers = dossiers  # déjà des tuples (nom, id_dossier)
+                if self.exclure_ids:
+                    dossiers = [(n, i) for n, i in dossiers if i not in self.exclure_ids]
 
                 nb_dossiers_total = len(dossiers)
                 for i_dossier, (nom_dossier, id_dossier) in enumerate(dossiers):
@@ -3682,48 +3767,58 @@ class SynchroniseurGraph(QThread):
 
 
 class MinuteurPollingGraph(QObject):
-    """Déclenche un SynchroniseurGraph à intervalle régulier pour UN
-    compte Graph, avec un décalage de démarrage (stagger) pour ne jamais
-    faire partir plusieurs comptes Graph en même temps (voir discussion du
-    02/09/2026 sur la saturation à plusieurs comptes — le volume reste très
-    en dessous des quotas Graph, mais lisser les pics de requêtes reste une
-    bonne pratique). Intervalle par défaut : 60s, conforme à la décision
-    prise avec l'utilisateur (ratio réactivité/sobriété, "une attente qu'on
-    ignore n'est pas une attente")."""
+    """Lance les passes SynchroniseurGraph d'UN compte Graph.
+
+    01/12/2026 (demandé) : plus de minuteur caché de 60 s qui relevait tous
+    les dossiers sans tenir compte du réglage du compte. Les passes suivent
+    maintenant les deux boutons de la barre du compte, comme un compte IMAP :
+    lancer_reception() au rythme du bouton Boîte de réception (choix « 1
+    minute » propre à Outlook, qui n'a pas de push), lancer_dossiers() au
+    rythme du bouton Dossiers. Une passe par sorte à la fois (réception et
+    dossiers touchent des dossiers différents, elles peuvent se croiser) :
+    une passe demandée pendant que la même tourne encore est sautée, le
+    prochain tour la rattrape."""
     progression = Signal(str, int, int)
     nouveaux_mails = Signal(str, str)  # (adresse, id_dossier) — relayé depuis SynchroniseurGraph
     nouveaux_inbox = Signal(str)       # adresse — relayé depuis SynchroniseurGraph (son)
 
-    def __init__(self, compte, intervalle_s=60, decalage_s=0, parent=None):
+    def __init__(self, compte, parent=None):
         super().__init__(parent)
         self.compte = compte
-        self.intervalle_ms = int(intervalle_s * 1000)
-        self._synchroniseur = None
-        self._timer = QTimer(self)
-        self._timer.setSingleShot(False)
-        self._timer.timeout.connect(self._lancer_passe)
-        QTimer.singleShot(int(decalage_s * 1000), self._demarrer)
+        self._passes = {}   # "reception" / "dossiers" -> SynchroniseurGraph
 
-    def _demarrer(self):
-        self._lancer_passe()
-        self._timer.start(self.intervalle_ms)
+    def _lancer(self, sorte, dossiers=None, exclure_ids=None):
+        en_cours = self._passes.get(sorte)
+        if en_cours is not None and en_cours.isRunning():
+            return False
+        s = SynchroniseurGraph(
+            [self.compte], {self.compte["adresse"]: dossiers} if dossiers else None, exclure_ids)
+        s.progression.connect(self.progression)
+        s.nouveaux_mails.connect(self.nouveaux_mails)
+        s.nouveaux_inbox.connect(self.nouveaux_inbox)
+        self._passes[sorte] = s
+        s.start()
+        return True
 
-    def _lancer_passe(self):
-        if self._synchroniseur is not None and self._synchroniseur.isRunning():
-            # Une passe précédente tourne encore (dossier volumineux,
-            # lenteur réseau...) — on ne superpose jamais deux passes sur
-            # le même compte, on attend le prochain tick.
-            return
-        self._synchroniseur = SynchroniseurGraph([self.compte])
-        self._synchroniseur.progression.connect(self.progression)
-        self._synchroniseur.nouveaux_mails.connect(self.nouveaux_mails)
-        self._synchroniseur.nouveaux_inbox.connect(self.nouveaux_inbox)
-        self._synchroniseur.start()
+    def lancer_reception(self):
+        """Boîte de réception seule ; tout le compte tant qu'elle n'a jamais
+        été repérée (tout premier passage)."""
+        id_inbox, nom = _lire_marqueur_inbox_graph(self.compte)
+        if not id_inbox:
+            return self._lancer("dossiers")
+        return self._lancer("reception", dossiers=[(nom or "Boîte de réception", id_inbox)])
+
+    def lancer_dossiers(self):
+        """Tous les dossiers sauf la boîte de réception."""
+        id_inbox = _lire_marqueur_inbox_graph(self.compte)[0]
+        return self._lancer("dossiers", exclure_ids=[id_inbox] if id_inbox else None)
+
+    def en_cours(self):
+        return [s for s in self._passes.values() if s.isRunning()]
 
     def arreter(self):
-        self._timer.stop()
-        if self._synchroniseur is not None:
-            self._synchroniseur.arreter()
+        for s in self._passes.values():
+            s.arreter()
 
 
 # ---------------------------------------------------------------------------
@@ -15737,6 +15832,24 @@ PAS_REESSAI_COMPLETUDE_SEC = 30      # phase 1 : un essai toutes les 30 s ...
 DELAI_MAX_COMPLETUDE_SEC = 300       # ... pendant 5 min, puis le mail est listé avec défaut
 DELAI_REESSAI_INCOMPLET_SEC = 300    # phase 2 : un essai toutes les 5 min ...
 DUREE_REESSAI_INCOMPLET_SEC = 3600   # ... pendant 60 min, puis "chargement échoué"
+# Vieux mails (01/12/2026, demandé — rattrapage de milliers de mails anciens
+# par la relève de tous les dossiers) : leurs photos introuvables ne
+# reviendront pas. Un seul essai : listé tout de suite avec défaut et classé
+# directement « Photos introuvables » (RECHARGER permet de retenter).
+AGE_MAIL_ANCIEN_PHOTOS_JOURS = 30
+
+
+def _mail_ancien_photos(raw):
+    """Vrai si l'en-tête Date du mail a plus de AGE_MAIL_ANCIEN_PHOTOS_JOURS."""
+    try:
+        import email.utils as _eu, time as _t
+        m = re.search(rb"(?im)^Date:[ \t]*(.+(?:\r?\n[ \t].+)*)", raw[:32768])
+        if not m:
+            return False
+        dt = _eu.parsedate_to_datetime(m.group(1).decode("latin-1").strip())
+        return _t.time() - dt.timestamp() > AGE_MAIL_ANCIEN_PHOTOS_JOURS * 86400
+    except Exception:
+        return False
 
 def lire_etat_incomplet(chemin_eml):
     """État de complétude d'un mail LISTÉ avec défaut, d'après son marqueur
@@ -17215,6 +17328,137 @@ class SynchroniseurCache(QThread):
                 fermer_connexion_imap(conn)
                 moteur_fin(compte["adresse"], "synchro")
         self.termine.emit()
+
+
+# Relève de TOUS les dossiers en arrière-plan (01/12/2026, demandé) : jusqu'ici
+# seule la boîte de réception était relevée au rythme du compte ; un mail rangé
+# ailleurs (filtre du serveur, envoyé depuis le téléphone, classé depuis
+# COURRIER A) restait absent du disque — donc de la liste ET de la recherche
+# globale — jusqu'à l'ouverture du dossier ou un changement de compte.
+# Version légère, pour ne pas retomber dans l'avalanche de vérifications du
+# 10/08/2026 (un compte d'une centaine de dossiers) :
+# une seule connexion, un LIST puis un STATUS par dossier (quelques octets,
+# rien de téléchargé), comparés au passage précédent ; seuls les dossiers qui
+# ont bougé passent ensuite par la synchro habituelle (SynchroniseurCache).
+# Journal : [RELEVE-DOSSIERS].
+FICHIER_ETAT_DOSSIERS_RELEVE = os.path.join(DOSSIER_APP, "etat_dossiers_releve.json")
+_VERROU_ETAT_DOSSIERS_RELEVE = _threading.Lock()
+# Drapeaux SPECIAL-USE des dossiers laissés de côté : corbeille, indésirables,
+# et les dossiers virtuels de Gmail qui reprennent les autres en double.
+_DRAPEAUX_DOSSIERS_IGNORES = ("\\noselect", "\\nonexistent", "\\trash", "\\junk",
+                              "\\all", "\\flagged", "\\important")
+
+
+def _dossier_ignore_releve(nom, ligne_list):
+    drapeaux = ligne_list.split(")", 1)[0].lower()
+    if any(d in drapeaux for d in _DRAPEAUX_DOSSIERS_IGNORES):
+        return True
+    if nom.upper() == "INBOX":
+        return True   # relevée à part (ReleveArrierePlan / IDLE)
+    n = nom.lower()
+    return _est_corbeille(nom) or any(m in n for m in (
+        "spam", "junk", "pourriel", "ind&aok-sirable", "indésirable"))
+
+
+def _charger_etat_dossiers_releve():
+    try:
+        with open(FICHIER_ETAT_DOSSIERS_RELEVE, encoding="utf-8") as f:
+            donnees = json.load(f)
+        return donnees if isinstance(donnees, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _enregistrer_etat_dossiers_releve(adresse, etat_compte):
+    with _VERROU_ETAT_DOSSIERS_RELEVE:
+        donnees = _charger_etat_dossiers_releve()
+        donnees[adresse] = etat_compte
+        try:
+            tmp = FICHIER_ETAT_DOSSIERS_RELEVE + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(donnees, f, ensure_ascii=False)
+            os.replace(tmp, FICHIER_ETAT_DOSSIERS_RELEVE)
+        except OSError as e:
+            print(f"[RELEVE-DOSSIERS] {adresse} : état non enregistré ({e})")
+
+
+class VerificateurDossiers(SynchroniseurCache):
+    """Contrôle léger de tous les dossiers d'un compte (hors boîte de
+    réception), puis synchro des seuls dossiers qui ont changé."""
+
+    def __init__(self, compte):
+        super().__init__([compte], {})
+        self.compte = compte
+
+    def _etat_serveur(self):
+        """{dossier: [MESSAGES, UIDNEXT, UIDVALIDITY]} des dossiers suivis."""
+        etat = {}
+        conn = None
+        try:
+            conn = connexion_imap(self.compte)
+            conn = _authentifier_connexion_imap(conn, self.compte)
+            st, lignes = conn.list()
+            if st != "OK":
+                raise RuntimeError(f"LIST refusé ({st})")
+            for ligne in lignes or []:
+                if not self._actif:
+                    return None
+                if isinstance(ligne, bytes):
+                    ligne = ligne.decode("utf-8", errors="replace")
+                if not isinstance(ligne, str):
+                    continue
+                nom = parser_nom_dossier_imap(ligne)
+                if not nom or _dossier_ignore_releve(nom, ligne):
+                    continue
+                try:
+                    st2, rep = conn.status(f'"{nom}"', "(MESSAGES UIDNEXT UIDVALIDITY)")
+                except Exception:
+                    continue
+                if st2 != "OK" or not rep or not rep[0]:
+                    continue
+                texte = rep[0].decode("utf-8", errors="replace") if isinstance(rep[0], bytes) else str(rep[0])
+                valeurs = {k.upper(): int(v) for k, v in
+                           re.findall(r"(MESSAGES|UIDNEXT|UIDVALIDITY)\s+(\d+)", texte, re.I)}
+                etat[nom] = [valeurs.get("MESSAGES"), valeurs.get("UIDNEXT"), valeurs.get("UIDVALIDITY")]
+            return etat
+        finally:
+            fermer_connexion_imap(conn)
+
+    def run(self):
+        adresse = self.compte.get("adresse", "?")
+        try:
+            etat = self._etat_serveur()
+        except Exception as e:
+            print(f"[RELEVE-DOSSIERS] {adresse} : contrôle impossible ({type(e).__name__}: {e})")
+            self.termine.emit()
+            return
+        if etat is None:
+            self.termine.emit()
+            return
+        precedent = _charger_etat_dossiers_releve().get(adresse) or {}
+        changes = []
+        for nom, valeurs in etat.items():
+            avant = precedent.get(nom)
+            if avant is not None:
+                if list(avant) != valeurs:
+                    changes.append(nom)
+                continue
+            # Tout premier contrôle de ce dossier : on compare au disque
+            # (sinon tous les dossiers seraient resynchronisés d'un coup).
+            if valeurs[0] is None:
+                continue
+            locaux = uids_en_cache(self.compte, nom) | uids_entetes_seuls(self.compte, nom)
+            if len(locaux) != valeurs[0]:
+                changes.append(nom)
+        print(f"[RELEVE-DOSSIERS] {adresse} : {len(etat)} dossier(s) contrôlé(s), "
+              f"{len(changes)} à synchroniser{' : ' + ', '.join(changes) if changes else ''}")
+        if changes and self._actif:
+            self.dossiers_par_compte = {adresse: changes}
+            super().run()   # émet termine
+        else:
+            self.termine.emit()
+        if self._actif:
+            _enregistrer_etat_dossiers_releve(adresse, etat)
 
 EXTENSIONS_PJ = {
     ".pdf", ".doc", ".docx", ".odt", ".rtf",
@@ -21729,13 +21973,27 @@ class ServiceCompletudeHtml(QThread):
                 raw = f.read()
         except OSError:
             return tache, "erreur"
+        ancien = _mail_ancien_photos(raw)
         forcer = (not deja_liste
-                  and maintenant - etat["premiere"] >= DELAI_MAX_COMPLETUDE_SEC)
+                  and (ancien or maintenant - etat["premiere"] >= DELAI_MAX_COMPLETUDE_SEC))
         try:
             ok = generer_html_cache_eml(compte, dossier_safe, uid_str, raw, forcer=forcer)
         except Exception as e:
             print(f"[SERVICE-HTML] {compte.get('adresse','?')} {dossier_safe} UID={uid_str} : {e}")
             ok = False
+        if ancien and (ok or deja_liste):
+            # Vieux mail : un seul essai, pas de réessais (voir
+            # AGE_MAIL_ANCIEN_PHOTOS_JOURS). « depuis » reculé d'une heure
+            # pour que l'heure d'arrêt affichée soit maintenant.
+            marqueur = lire_etat_incomplet(chemin_eml)
+            if marqueur is not None and not marqueur["echec"]:
+                ecrire_etat_incomplet(chemin_eml, marqueur["urls"],
+                                      maintenant - DUREE_REESSAI_INCOMPLET_SEC, echec=True)
+                self._etat.pop(chemin_eml, None)
+                print(f"[SERVICE-HTML-ANCIEN] {compte.get('adresse','?')} {dossier_safe} "
+                      f"UID={uid_str} : {len(marqueur['urls'])} image(s) introuvable(s) sur un mail "
+                      f"de plus de {AGE_MAIL_ANCIEN_PHOTOS_JOURS} jours — pas de réessai")
+                return tache, ("echec" if deja_liste else "ok")
         if ok:
             if os.path.exists(chemin_eml.replace(".eml", ".incomplet")):
                 # listé avec défaut (photos manquantes) : phase 2, un essai
@@ -36153,7 +36411,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN — 01/12/2026 01h33")
+        self.setWindowTitle("COURRIER ADRIEN — 01/12/2026 13h27")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -37348,7 +37606,7 @@ class ClientMail(QMainWindow):
                 font-family: Verdana; font-size: 11px; font-weight: bold;
                 text-align: left;
             }
-            QPushButton:hover { background-color: #c03030; }
+            QPushButton:hover { background-color: #DAA520; color: black; }
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 7px; }
         """)
         self.btn_compte.setFixedHeight(28)
@@ -37366,10 +37624,10 @@ class ClientMail(QMainWindow):
                 border: none; border-bottom: 3px solid #6b1a1a;
                 font-family: Verdana; font-size: 13px; font-weight: bold;
             }
-            QPushButton:hover { background-color: #c03030; }
+            QPushButton:hover { background-color: #DAA520; color: black; }
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
-        self.btn_nouveau_dossier_imap.setFixedSize(28, 28)
+        self.btn_nouveau_dossier_imap.setFixedSize(22, 28)
         self.btn_nouveau_dossier_imap.setToolTip("Créer un nouveau dossier IMAP pour ce compte")
         self.btn_nouveau_dossier_imap.clicked.connect(self.creer_dossier_imap)
 
@@ -37382,10 +37640,10 @@ class ClientMail(QMainWindow):
                 border: none; border-bottom: 3px solid #6b1a1a;
                 font-family: Verdana; font-size: 13px; font-weight: bold;
             }
-            QPushButton:hover { background-color: #c03030; }
+            QPushButton:hover { background-color: #DAA520; color: black; }
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
-        self.btn_supprimer_dossier_imap.setFixedSize(28, 28)
+        self.btn_supprimer_dossier_imap.setFixedSize(22, 28)
         self.btn_supprimer_dossier_imap.setToolTip("Supprimer un dossier IMAP de ce compte")
         self.btn_supprimer_dossier_imap.clicked.connect(self.supprimer_dossier_imap)
 
@@ -37398,10 +37656,10 @@ class ClientMail(QMainWindow):
                 border: none; border-bottom: 3px solid #6b1a1a;
                 font-family: Verdana; font-size: 13px; font-weight: bold;
             }
-            QPushButton:hover { background-color: #c03030; }
+            QPushButton:hover { background-color: #DAA520; color: black; }
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
-        self.btn_renommer_dossier_imap.setFixedSize(28, 28)
+        self.btn_renommer_dossier_imap.setFixedSize(22, 28)
         self.btn_renommer_dossier_imap.setToolTip("Renommer un dossier IMAP de ce compte")
         self.btn_renommer_dossier_imap.clicked.connect(self.renommer_dossier_imap)
 
@@ -37415,10 +37673,10 @@ class ClientMail(QMainWindow):
                 border: none; border-bottom: 3px solid #6b1a1a;
                 font-family: Verdana; font-size: 13px; font-weight: bold;
             }
-            QPushButton:hover { background-color: #c03030; }
+            QPushButton:hover { background-color: #DAA520; color: black; }
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
-        self.btn_inserer_separateur.setFixedSize(28, 28)
+        self.btn_inserer_separateur.setFixedSize(22, 28)
         self.btn_inserer_separateur.setToolTip(
             "Insérer une ligne de séparation avant le dossier sélectionné")
         self.btn_inserer_separateur.clicked.connect(self.inserer_separateur)
@@ -37431,10 +37689,10 @@ class ClientMail(QMainWindow):
                 border: none; border-bottom: 3px solid #6b1a1a;
                 font-family: Verdana; font-size: 13px; font-weight: bold;
             }
-            QPushButton:hover { background-color: #c03030; }
+            QPushButton:hover { background-color: #DAA520; color: black; }
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
-        self.btn_tri_alpha.setFixedSize(28, 28)
+        self.btn_tri_alpha.setFixedSize(22, 28)
         self.btn_tri_alpha.setToolTip("Trier alphabétiquement les sous-dossiers du dossier sélectionné")
         self.btn_tri_alpha.clicked.connect(self.basculer_tri_alpha)
 
@@ -37450,10 +37708,10 @@ class ClientMail(QMainWindow):
                     border: none; border-bottom: 3px solid #6b1a1a;
                     font-family: Verdana; font-size: 11px; font-weight: bold;
                 }
-                QPushButton:hover { background-color: #c03030; }
+                QPushButton:hover { background-color: #DAA520; color: black; }
                 QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
             """)
-            b.setFixedSize(20, 28)
+            b.setFixedSize(16, 28)
         self.btn_dossier_monter.setToolTip("Monter le dossier sélectionné")
         self.btn_dossier_descendre.setToolTip("Descendre le dossier sélectionné")
         self.btn_dossier_monter.clicked.connect(lambda: self._deplacer_dossier_actuel(-1))
@@ -37470,14 +37728,21 @@ class ClientMail(QMainWindow):
                 border: none; border-bottom: 3px solid #6b1a1a;
                 font-family: Verdana; font-size: 11px; font-weight: bold;
             }
-            QPushButton:hover { background-color: #c03030; }
+            QPushButton:hover { background-color: #DAA520; color: black; }
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
         self.btn_timing.setFixedSize(52, 28)
-        self.btn_timing.setToolTip("Intervalle de relevé de ce compte — cliquez pour changer")
+        self.btn_timing.setToolTip("Relève de la boîte de réception de ce compte — cliquez pour changer")
         self.btn_timing.clicked.connect(self._ouvrir_menu_timing)
         if self.compte_actif:
             self._btns_timing[self.compte_actif["adresse"]] = self.btn_timing
+        # 2e bouton (01/12/2026, demandé) : rythme des autres dossiers
+        self.btn_timing_dossiers = QPushButton("")
+        self.btn_timing_dossiers.setStyleSheet(self.btn_timing.styleSheet()
+                                               + "QPushButton:disabled { color: #CD853F; }")
+        self.btn_timing_dossiers.setFixedSize(52, 28)
+        self.btn_timing_dossiers.clicked.connect(self._ouvrir_menu_timing_dossiers)
+        self._maj_boutons_timing(_adresse_init)
 
         conteneur_btn_compte = QWidget()
         layout_btn_compte = QHBoxLayout(conteneur_btn_compte)
@@ -37485,6 +37750,7 @@ class ClientMail(QMainWindow):
         layout_btn_compte.setSpacing(0)
         layout_btn_compte.addWidget(self.btn_compte, 1)
         layout_btn_compte.addWidget(self.btn_timing, 0)
+        layout_btn_compte.addWidget(self.btn_timing_dossiers, 0)
         layout_btn_compte.addWidget(self.btn_nouveau_dossier_imap, 0)
         layout_btn_compte.addWidget(self.btn_supprimer_dossier_imap, 0)
         layout_btn_compte.addWidget(self.btn_renommer_dossier_imap, 0)
@@ -39833,10 +40099,16 @@ if (typeof module === 'object') {
             QMenu::item { padding: 6px 20px; }
             QMenu::item:selected { background-color: #A52A2A; }
             QMenu::item:checked { color: #ffcc00; }
+            QMenu::item:disabled { color: #aaaaaa; font-weight: bold; }
         """)
         adresse = self.compte_actif["adresse"] if self.compte_actif else ""
         minutes_actuel = charger_intervalle_compte(adresse)
         idle_permanent_actif = adresse in charger_comptes_idle_permanent()
+        # Titre (01/12/2026, demandé : 2 boutons, réception puis dossiers)
+        titre = QAction("Boîte de réception", self)
+        titre.setEnabled(False)
+        menu.addAction(titre)
+        menu.addSeparator()
 
         OPTIONS = [
             (0,   "À la demande"),
@@ -39847,6 +40119,13 @@ if (typeof module === 'object') {
             (60,  "1 heure"),
             (480, "8 heures"),
         ]
+        # Outlook (01/12/2026, demandé) : pas de push, donc pas d'IDLE ; à la
+        # place un choix « 1 minute » (l'ancienne relève cachée de 60 s)
+        est_outlook = bool(self.compte_actif) and self.compte_actif.get("protocole") == "graph"
+        if est_outlook:
+            OPTIONS.insert(1, (1, "1 minute"))
+        # POP3 non plus n'a pas de push : pas d'IDLE (01/12/2026, demandé)
+        sans_push = est_outlook or est_compte_pop3(self.compte_actif)
         for minutes, libelle in OPTIONS:
             action = QAction(libelle, self)
             action.setCheckable(True)
@@ -39859,18 +40138,84 @@ if (typeof module === 'object') {
             )
             menu.addAction(action)
 
-        menu.addSeparator()
-        action_idle = QAction("IDLE permanent (réception immédiate)", self)
-        action_idle.setCheckable(True)
-        action_idle.setChecked(idle_permanent_actif)
-        action_idle.triggered.connect(
-            lambda checked, a=adresse: self._toggler_idle_permanent(a, checked)
-        )
-        menu.addAction(action_idle)
+        if not sans_push:
+            menu.addSeparator()
+            action_idle = QAction("IDLE permanent (réception immédiate)", self)
+            action_idle.setCheckable(True)
+            action_idle.setChecked(idle_permanent_actif)
+            action_idle.triggered.connect(
+                lambda checked, a=adresse: self._toggler_idle_permanent(a, checked)
+            )
+            menu.addAction(action_idle)
 
         # Afficher sous le bouton
         btn = self.btn_timing
         menu.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
+
+    def _maj_boutons_timing(self, adresse):
+        """Libellés des 2 boutons de rythme du compte affiché : boîte de
+        réception, puis autres dossiers (01/12/2026). Pas de bouton Dossiers
+        pour POP3 (pas de dossiers sur le serveur) ; grisé quand la boîte de
+        réception est « À la demande » (les dossiers le sont alors aussi)."""
+        def _ajuster(bouton, texte):
+            # Largeur au plus juste du texte (01/12/2026, demandé : boutons
+            # trop espacés avec une largeur fixe de 52 px)
+            # Police de la feuille de style (Verdana 11 px gras) : celle du
+            # widget n'est pas encore appliquée tant qu'il n'est pas affiché
+            from PySide6.QtGui import QFont, QFontMetrics
+            police = QFont("Verdana")
+            police.setPixelSize(11)
+            police.setBold(True)
+            bouton.setText(texte)
+            bouton.setFixedWidth(max(QFontMetrics(police).horizontalAdvance(texte) + 6, 24))
+        if hasattr(self, 'btn_timing'):
+            _ajuster(self.btn_timing, self._label_bouton_timing(adresse))
+        b = getattr(self, 'btn_timing_dossiers', None)
+        if b is None:
+            return
+        compte = next((c for c in COMPTES if c.get("adresse") == adresse), None)
+        b.setVisible(bool(compte) and not est_compte_pop3(compte))
+        a_la_demande = boite_reception_a_la_demande(adresse)
+        b.setEnabled(not a_la_demande)
+        _ajuster(b, self._label_intervalle(charger_intervalle_dossiers_compte(adresse)))
+        b.setToolTip("Dossiers : « À la demande » comme la boîte de réception" if a_la_demande
+                     else "Relève des autres dossiers de ce compte — cliquez pour changer")
+
+    def _ouvrir_menu_timing_dossiers(self):
+        """Menu du 2e bouton : rythme des autres dossiers (10 min minimum)."""
+        from PySide6.QtWidgets import QMenu
+        if not self.compte_actif:
+            return
+        adresse = self.compte_actif["adresse"]
+        menu = QMenu(self)
+        menu.setStyleSheet("""
+            QMenu { background-color: #2a2a2a; color: white;
+                    font-family: Verdana; font-size: 11px; border: 1px solid #5a5a5a; }
+            QMenu::item { padding: 6px 20px; }
+            QMenu::item:selected { background-color: #A52A2A; }
+            QMenu::item:checked { color: #ffcc00; }
+            QMenu::item:disabled { color: #aaaaaa; font-weight: bold; }
+        """)
+        titre = QAction("Dossiers", self)
+        titre.setEnabled(False)
+        menu.addAction(titre)
+        menu.addSeparator()
+        actuel = charger_intervalle_dossiers_reglage(adresse)
+        for minutes, libelle in OPTIONS_INTERVALLE_DOSSIERS:
+            action = QAction(libelle, self)
+            action.setCheckable(True)
+            action.setChecked(minutes == actuel)
+            action.triggered.connect(
+                lambda checked, m=minutes, a=adresse: self._changer_intervalle_dossiers(a, m))
+            menu.addAction(action)
+        btn = self.btn_timing_dossiers
+        menu.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
+
+    def _changer_intervalle_dossiers(self, adresse, minutes):
+        sauvegarder_intervalle_dossiers(adresse, minutes)
+        self._programmer_timers_compte(adresse)
+        if self.compte_actif and self.compte_actif.get("adresse") == adresse:
+            self._maj_boutons_timing(adresse)
 
     def _selectionner_intervalle_compte(self, adresse, minutes):
         """Choisir un intervalle de relevé manuel (y compris "À la demande")
@@ -39896,11 +40241,12 @@ if (typeof module === 'object') {
             # Redondant avec un relevé périodique : on repasse "à la demande"
             # pour que le menu n'affiche plus les deux cases cochées.
             self._changer_intervalle_compte(adresse, 0)
-        elif adresse in self._btns_timing:
-            # Décoché directement (pas via un choix d'intervalle) : le
-            # libellé du bouton doit revenir à l'intervalle réel.
-            self._btns_timing[adresse].setText(
-                f" {self._label_bouton_timing(adresse)} ")
+        else:
+            # Décoché directement (pas via un choix d'intervalle) : minuteurs
+            # et libellés reviennent à l'intervalle réel.
+            self._programmer_timers_compte(adresse)
+            if self.compte_actif and self.compte_actif.get("adresse") == adresse:
+                self._maj_boutons_timing(adresse)
 
         if adresse == self.compte_actif.get("adresse", ""):
             return  # déjà en IDLE plein, rien à faire immédiatement
@@ -39930,17 +40276,14 @@ if (typeof module === 'object') {
                           liberer_sons_demarrage)
         for i, compte in enumerate(COMPTES):
             adresse = compte["adresse"]
-            minutes = charger_intervalle_compte(adresse)
-            t = QTimer(self)
-            t.timeout.connect(lambda a=adresse: self._relever_compte_par_adresse(a))
-            self._timers_releve[adresse] = t
-            if minutes > 0:
-                t.start(minutes * 60 * 1000)
-            else:
-                # À la demande : timer de notification uniquement (5mn)
-                # — détecte les nouveaux mails pour le son/compteur sans
-                # les afficher dans la liste
-                t.start(5 * 60 * 1000)
+            # 01/12/2026 (demandé) : plus de relève cachée. Un compte « À la
+            # demande » n'a plus de minuteur du tout (avant : contrôle caché
+            # toutes les 5 min pour le son et le compteur) ; il n'est relevé
+            # que par le rond devant son nom. Le rythme des autres dossiers a
+            # son propre minuteur (voir _programmer_timers_compte).
+            self._programmer_timers_compte(adresse)
+            if boite_reception_a_la_demande(adresse):
+                continue
             # Garde-fou (06/08/2026, bug remonté : mails déjà sur le serveur
             # au lancement de COURRIER, absents pendant toute la durée de
             # l'intervalle configuré — jusqu'à 30mn+ selon le compte) :
@@ -39964,7 +40307,47 @@ if (typeof module === 'object') {
             # certitude que ce soit la cause exacte des plantages.
             QTimer.singleShot(2000 + i * 3500,
                                lambda a=adresse: self._relever_compte_par_adresse(a))
+            # Premier contrôle des autres dossiers, après les relèves du
+            # lancement (une connexion à la fois par compte)
+            QTimer.singleShot(60000 + i * 3500,
+                               lambda a=adresse: self._verifier_dossiers_compte(a))
         self._demarrer_chien_de_garde_timers()
+
+    def _periode_reception_min(self, adresse):
+        """Minutes entre deux relèves de la boîte de réception (0 = aucun
+        minuteur). En push (IDLE permanent), la réception est aussi relue au
+        rythme des autres dossiers : c'est l'ancien filet caché de 20 min,
+        désormais réglé par le bouton Dossiers."""
+        minutes = charger_intervalle_compte(adresse)
+        if minutes > 0:
+            return minutes
+        if adresse in charger_comptes_idle_permanent():
+            return charger_intervalle_dossiers_reglage(adresse)
+        return 0
+
+    def _programmer_timers_compte(self, adresse):
+        """(Re)démarre les deux minuteurs d'un compte : boîte de réception
+        (_timers_releve) et autres dossiers (_timers_dossiers)."""
+        if not hasattr(self, '_timers_dossiers'):
+            self._timers_dossiers = {}
+        t = self._timers_releve.get(adresse)
+        if t is None:
+            t = QTimer(self)
+            t.timeout.connect(lambda a=adresse: self._relever_compte_par_adresse(a))
+            self._timers_releve[adresse] = t
+        t.stop()
+        minutes = self._periode_reception_min(adresse)
+        if minutes > 0:
+            t.start(minutes * 60 * 1000)
+        td = self._timers_dossiers.get(adresse)
+        if td is None:
+            td = QTimer(self)
+            td.timeout.connect(lambda a=adresse: self._verifier_dossiers_compte(a))
+            self._timers_dossiers[adresse] = td
+        td.stop()
+        minutes_d = charger_intervalle_dossiers_compte(adresse)
+        if minutes_d > 0:
+            td.start(minutes_d * 60 * 1000)
 
     def _demarrer_chien_de_garde_timers(self):
         """Vérifie périodiquement que chaque QTimer de relève a bien
@@ -40014,20 +40397,22 @@ if (typeof module === 'object') {
                   f"redémarrage de la relève pour tous les comptes")
             for i, compte in enumerate(COMPTES):
                 adresse = compte["adresse"]
-                minutes = charger_intervalle_compte(adresse)
-                t = self._timers_releve.get(adresse)
-                if t is not None:
-                    t.stop()
-                    t.start((minutes if minutes > 0 else 5) * 60 * 1000)
+                self._programmer_timers_compte(adresse)
+                if boite_reception_a_la_demande(adresse):
+                    continue   # jamais relevé tout seul (01/12/2026)
                 QTimer.singleShot(3000 + i * 3500,
                                    lambda a=adresse: self._relever_compte_par_adresse(a))
+                QTimer.singleShot(60000 + i * 3500,
+                                   lambda a=adresse: self._verifier_dossiers_compte(a))
             self._dernier_passage_chien_de_garde = maintenant
             return
         self._dernier_passage_chien_de_garde = maintenant
         derniers = getattr(self, '_dernier_tick_releve', {})
         for compte in COMPTES:
             adresse = compte["adresse"]
-            minutes = charger_intervalle_compte(adresse) or 5
+            minutes = self._periode_reception_min(adresse)
+            if minutes <= 0:
+                continue   # « À la demande » : pas de minuteur à surveiller
             seuil = max(minutes * 2, 10) * 60
             dernier = derniers.get(adresse)
             if dernier is not None and maintenant - dernier <= seuil:
@@ -40035,10 +40420,7 @@ if (typeof module === 'object') {
             print(f"[CHIEN-DE-GARDE-RELEVE] {adresse} : dernier passage il y a "
                   f"{'jamais' if dernier is None else f'{int(maintenant - dernier)}s'} "
                   f"(seuil {seuil}s) — relance forcée")
-            t = self._timers_releve.get(adresse)
-            if t is not None:
-                t.stop()
-                t.start((minutes if minutes > 0 else 5) * 60 * 1000)
+            self._programmer_timers_compte(adresse)
             self._relever_compte_par_adresse(adresse)
 
     def _relever_compte_par_adresse(self, adresse):
@@ -40057,11 +40439,12 @@ if (typeof module === 'object') {
             self._dernier_tick_releve = {}
         self._dernier_tick_releve[adresse] = _time_idle_filet.time()
         if compte.get("protocole") == "graph":
-            # 26/09/2026 : un compte Graph est relevé par son propre
-            # MinuteurPollingGraph (toutes les 60s). Tout ce qui suit passe
-            # par IMAP, bloqué exprès pour Graph (voir
-            # _authentifier_connexion_imap) : ces tentatives échouaient en
-            # silence à chaque tick, sans jamais rien relever ni sonner.
+            # Compte Outlook (Graph) : tout ce qui suit passe par IMAP, bloqué
+            # exprès pour Graph. Depuis le 01/12/2026, sa boîte de réception
+            # est relevée ici, au rythme de son bouton (plus de minute cachée).
+            poller = self._poller_graph(compte)
+            if poller is not None:
+                poller.lancer_reception()
             return
         # Filet de sécurité (05/08/2026, bug remonté : mails d'un compte invisibles
         # pendant des heures alors que la relève 10mn tournait normalement
@@ -40075,10 +40458,14 @@ if (typeof module === 'object') {
         # si l'IDLE semble active — un compromis entre le risque de
         # collision de connexions (29/07) et celui, pire, de ne plus jamais
         # détecter un nouveau mail en silence.
+        # 01/12/2026 (demandé) : ce filet n'est plus caché ni fixe (20 min) —
+        # il suit le rythme du bouton Dossiers (marge de 30 s : le minuteur
+        # n'est pas à la seconde).
         if not hasattr(self, '_derniere_verif_reelle'):
             self._derniere_verif_reelle = {}
+        _filet_min = charger_intervalle_dossiers_reglage(adresse) or 20
         trop_longtemps_sans_verif = (
-            _time_idle_filet.time() - self._derniere_verif_reelle.get(adresse, 0) > 1200
+            _time_idle_filet.time() - self._derniere_verif_reelle.get(adresse, 0) > _filet_min * 60 - 30
         )
         if adresse == self.compte_actif.get("adresse", ""):
             # Garde-fou (29/07/2026, enquête bug Free — mails disparaissant
@@ -40157,14 +40544,41 @@ if (typeof module === 'object') {
             )
             if idle_deja_actif:
                 pass
-            elif minutes > 0:
-                # Relevé complet arrière-plan
+            elif minutes > 0 or adresse in charger_comptes_idle_permanent():
+                # Relevé complet arrière-plan (aussi pour un compte en push
+                # dont l'IDLE est à revérifier : avant, il n'avait droit qu'à
+                # une simple notification, sans téléchargement)
                 self._relever_compte_arriere_plan(compte)
                 self._derniere_verif_reelle[adresse] = _time_idle_filet.time()
-            else:
-                # À la demande : notification seulement
-                self._notifier_compte_arriere_plan(compte)
-                self._derniere_verif_reelle[adresse] = _time_idle_filet.time()
+            # « À la demande » : rien (01/12/2026, plus de notification cachée)
+
+    def _verifier_dossiers_compte(self, adresse, manuel=False):
+        """Relève des autres dossiers que la boîte de réception (voir
+        VerificateurDossiers), au rythme du bouton Dossiers du compte
+        (minuteur _timers_dossiers) ; manuel=True (rond devant le compte) :
+        même si ce rythme est « À la demande ». Pas pour POP3 et Graph ; une
+        seule à la fois par compte. Outlook (Graph) : passe « dossiers » de
+        son MinuteurPollingGraph (01/12/2026)."""
+        compte = next((c for c in COMPTES if c.get("adresse") == adresse), None)
+        if not compte or est_compte_pop3(compte):
+            return
+        if not manuel and charger_intervalle_dossiers_compte(adresse) == 0:
+            return
+        if compte.get("protocole") == "graph":
+            poller = self._poller_graph(compte)
+            if poller is not None:
+                poller.lancer_dossiers()
+            return
+        if not hasattr(self, '_verificateurs_dossiers'):
+            self._verificateurs_dossiers = {}
+        en_cours = self._verificateurs_dossiers.get(adresse)
+        if en_cours is not None and en_cours.isRunning():
+            return
+        t = VerificateurDossiers(compte)
+        self._verificateurs_dossiers[adresse] = t
+        t.finished.connect(lambda a=adresse, th=t: self._verificateurs_dossiers.pop(a, None)
+                           if self._verificateurs_dossiers.get(a) is th else None)
+        t.start()
 
     def _notifier_compte_arriere_plan(self, compte):
         """Vérifie silencieusement les nouveaux mails d'un compte et joue
@@ -40218,14 +40632,12 @@ if (typeof module === 'object') {
     def _changer_intervalle_compte(self, adresse, minutes):
         """Change l'intervalle de relevé d'un compte et redémarre son timer."""
         sauvegarder_intervalle_compte(adresse, minutes)
-        if adresse in self._timers_releve:
-            self._timers_releve[adresse].stop()
-            if minutes > 0:
-                self._timers_releve[adresse].start(minutes * 60 * 1000)
-        # Mettre à jour le libellé du bouton dans la barre
-        if adresse in self._btns_timing:
-            self._btns_timing[adresse].setText(
-                f" {self._label_bouton_timing(adresse)} ")
+        # Les deux minuteurs : passer la réception en « À la demande » coupe
+        # aussi les dossiers (01/12/2026)
+        self._programmer_timers_compte(adresse)
+        # Mettre à jour les libellés des boutons dans la barre
+        if self.compte_actif and self.compte_actif.get("adresse") == adresse:
+            self._maj_boutons_timing(adresse)
 
     @staticmethod
     def _label_intervalle(minutes):
@@ -40752,25 +41164,26 @@ if (typeof module === 'object') {
         "protocole": "graph" qui n'en a pas déjà un — appelé au premier
         chargement des dossiers puis à chaque changement de compte
         (idempotent : ne recrée rien pour un compte déjà en cours).
-        Intervalle 60s + décalage de démarrage par compte (02/09/2026,
-        décidé avec l'utilisateur pour ne jamais faire partir plusieurs
-        comptes Graph en même temps — voir discussion sur la saturation)."""
-        import random
-        delai_s = 0.0
+        Depuis le 01/12/2026, plus de relève propre toutes les 60 s : les
+        passes suivent les minuteurs du compte (voir MinuteurPollingGraph)."""
         for compte in COMPTES:
-            if compte.get("protocole") != "graph":
-                continue
-            adresse = compte.get("adresse", "")
-            if not adresse or adresse in self.pollers_graph:
-                continue
-            poller = MinuteurPollingGraph(compte, intervalle_s=60, decalage_s=delai_s, parent=self)
+            if compte.get("protocole") == "graph":
+                self._poller_graph(compte)
+
+    def _poller_graph(self, compte):
+        adresse = compte.get("adresse", "")
+        if not adresse:
+            return None
+        poller = self.pollers_graph.get(adresse)
+        if poller is None:
+            poller = MinuteurPollingGraph(compte, parent=self)
             poller.progression.connect(self._on_progression_polling_graph)
             poller.nouveaux_mails.connect(self._on_nouveaux_mails_graph)
             # Son (26/09/2026) : les comptes Graph ne sonnaient jamais —
             # rien n'appelait jouer_son_nouveau_mail sur ce chemin.
             poller.nouveaux_inbox.connect(jouer_son_nouveau_mail)
             self.pollers_graph[adresse] = poller
-            delai_s += random.uniform(3.0, 8.0)
+        return poller
 
     def _on_nouveaux_mails_graph(self, adresse, id_dossier):
         """Rafraîchit la liste affichée si de nouveaux mails viennent
@@ -41909,7 +42322,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version du 01/12/2026 à 01h33")
+        lbl_version = QLabel("Version du 01/12/2026 à 13h27")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -42405,6 +42818,9 @@ if (typeof module === 'object') {
         import time
         item.setIcon(QIcon(self._pixmap_rond("#c0392b")))
         t_debut = time.time()
+        # Les autres dossiers aussi (01/12/2026), juste après la boîte de
+        # réception pour ne pas ouvrir deux connexions en même temps
+        QTimer.singleShot(15000, lambda a=compte["adresse"]: self._verifier_dossiers_compte(a, manuel=True))
         DUREE_MIN_AFFICHAGE = 1.0  # secondes
         # Compte POP3 : un clic relève toujours, même juste après une relève
         # automatique (sinon ignorée moins de 20 s après la précédente)
@@ -42416,6 +42832,18 @@ if (typeof module === 'object') {
             QTimer.singleShot(int(delai_restant * 1000),
                                lambda: item.setIcon(QIcon(self._pixmap_rond("#666666"))))
 
+        if compte.get("protocole") == "graph":
+            # Outlook (01/12/2026) : passe Graph de la boîte de réception
+            # (les autres dossiers suivent, voir plus haut)
+            poller = self._poller_graph(compte)
+            passe = None
+            if poller is not None and poller.lancer_reception():
+                passe = poller._passes.get("reception") or poller._passes.get("dossiers")
+            if passe is not None:
+                passe.finished.connect(_revenir_gris)
+            else:
+                _revenir_gris()
+            return
         if compte["adresse"] == self.compte_actif.get("adresse", "") and self.dossier_actif:
             # Compte déjà affiché à l'écran : relevé + rafraîchissement
             # visuel direct de la liste déjà ouverte.
@@ -42480,8 +42908,8 @@ if (typeof module === 'object') {
             # Mettre à jour le bouton timing avec l'intervalle du nouveau compte
             if hasattr(self, 'btn_timing') and self.compte_actif:
                 adresse = self.compte_actif["adresse"]
-                self.btn_timing.setText(f" {self._label_bouton_timing(adresse)} ")
                 self._btns_timing[adresse] = self.btn_timing
+                self._maj_boutons_timing(adresse)
         self.dossier_actif = dossier
         self._maj_label_dossier()
         self._item_selectionne = None
@@ -55883,6 +56311,7 @@ __JS_TRADUCTION__
             preparer_cache_pour_type(c)
             COMPTES.append(c)
             sauvegarder_comptes(COMPTES)
+            appliquer_releve_par_defaut(c)
             liste.addItem(QListWidgetItem(f"  {c['nom']}  —  {c['adresse']}"))
             self._maj_liste_comptes()
             champ_nom.clear(); champ_adresse.clear(); champ_mdp.clear()
@@ -55906,6 +56335,8 @@ __JS_TRADUCTION__
                     preparer_cache_pour_type(nouveau)
                 COMPTES.extend(nouveaux)
                 sauvegarder_comptes(COMPTES)
+                for nouveau in nouveaux:
+                    appliquer_releve_par_defaut(nouveau)
                 _remplir_liste()
                 self._maj_liste_comptes()
                 if factice_actif and self.liste_comptes.count() > 0:
@@ -56808,8 +57239,8 @@ __JS_TRADUCTION__
         # on laisse le thread finir de lui-même en arrière-plan (zombie).
         for adresse, poller in list(getattr(self, 'pollers_graph', {}).items()):
             poller.arreter()
-            synchro = getattr(poller, '_synchroniseur', None)
-            self._abandonner_synchroniseur(synchro)
+            for synchro in poller.en_cours():
+                self._abandonner_synchroniseur(synchro)
 
         # Fermeture propre de TOUTES les listes de threads en arrière-plan qui
         # n'avaient pas encore de gestion dédiée à la fermeture (24/08/2026,
@@ -56860,6 +57291,12 @@ __JS_TRADUCTION__
             if t.isRunning():
                 if not t.wait(800):
                     t.terminate()
+        # Relève des autres dossiers (01/12/2026) : même principe que la
+        # synchronisation ci-dessous, arrêt demandé puis courte attente
+        for t in list(getattr(self, '_verificateurs_dossiers', {}).values()):
+            if t.isRunning():
+                t.arreter()
+                t.wait(2000)
         # Arrêter la synchronisation du cache en arrière-plan si elle tourne encore
         if hasattr(self, '_synchroniseur') and self._synchroniseur.isRunning():
             self._synchroniseur.arreter()
