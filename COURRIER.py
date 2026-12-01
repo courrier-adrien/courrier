@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-01 00h02"
+VERSION_BUILD = "2026-12-01 01h33"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -36153,7 +36153,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN — 01/12/2026 00h02")
+        self.setWindowTitle("COURRIER ADRIEN — 01/12/2026 01h33")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -41909,7 +41909,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version du 01/12/2026 à 00h02")
+        lbl_version = QLabel("Version du 01/12/2026 à 01h33")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -45184,12 +45184,15 @@ if (typeof module === 'object') {
 
         # Champs de recherche
         cb_expediteur = QCheckBox("Dans l'expéditeur")
+        # Destinataires (01/12/2026, oubliés) : colonne « a » de l'index (À et Cc)
+        cb_destinataire = QCheckBox("Dans les destinataires")
         cb_sujet = QCheckBox("Dans le sujet")
         # Corps et pièces jointes (24/11/2026) : passent par l'index de la
         # recherche globale (ServiceIndexRecherche)
         cb_corps = QCheckBox("Dans le corps du mail")
         cb_pj = QCheckBox("Dans les pièces jointes (PDF, Word, Excel, LibreOffice…)")
         layout.addWidget(cb_expediteur)
+        layout.addWidget(cb_destinataire)
         layout.addWidget(cb_sujet)
         layout.addWidget(cb_corps)
         layout.addWidget(cb_pj)
@@ -45301,7 +45304,7 @@ if (typeof module === 'object') {
             terme = champ.text().strip()
             if not terme:
                 return
-            champs = [ch for ch, cb in (("de", cb_expediteur), ("sujet", cb_sujet),
+            champs = [ch for ch, cb in (("de", cb_expediteur), ("a", cb_destinataire), ("sujet", cb_sujet),
                                         ("corps", cb_corps), ("pj", cb_pj)) if cb.isChecked()]
             if not champs:
                 self._lbl_recherche_progress.setText("Cochez au moins un endroit où chercher.")
@@ -45342,11 +45345,12 @@ if (typeof module === 'object') {
                 # ancienne recherche sur le disque, compte affiché seulement
                 # (18/09/2026 : jamais le serveur, jamais un mail pas prêt).
                 terme_min = terme.lower()
-                resultats = [r for r in self._recherche_cache_globale(terme, "de" in champs, "sujet" in champs)
+                resultats = [r for r in self._recherche_cache_globale(terme, "de" in champs, "sujet" in champs,
+                                                                      dans_destinataire="a" in champs)
                              if dossier is None or r["nom_safe"] == dossier]
                 for r in resultats:
                     r.update(adresse=compte["adresse"], id=None,
-                             trouve_dans=[c for c in ("de", "sujet") if terme_min in (r.get(c) or "").lower()])
+                             trouve_dans=[c for c in ("de", "a", "sujet") if terme_min in (r.get(c) or "").lower()])
             dlg.accept()
             self._ouvrir_resultats_recherche(terme, champs, resultats, titre)
 
@@ -45444,7 +45448,7 @@ if (typeof module === 'object') {
         # Où le mot a été trouvé, quand ce n'est ni l'expéditeur ni le sujet
         # (visibles dans la liste) : « texte » ou « PJ devis.pdf »
         for r in uniques[:300]:
-            if not ({"de", "sujet"} & set(r["trouve_dans"])):
+            if not ({"de", "a", "sujet"} & set(r["trouve_dans"])):
                 ex = extrait_resultat_recherche(r["id"], saisie, r["trouve_dans"])
                 if ex:
                     r["trouve_libelle"] = "texte" if ex[0] == "Texte du mail" else ex[0]
