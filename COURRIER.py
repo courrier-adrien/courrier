@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-01 19h03"
+VERSION_BUILD = "2026-12-02 20h35"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -6874,6 +6874,23 @@ def _repondre_synchro(client):
             if not ligne.strip():
                 return   # connexion vide (voir _ecouter_synchro_spam) : rien à dire, rien à noter
             secret = _lire_synchro_telephone().get("secret")
+            # 02/12/2026 (audit de sécurité Android) : le téléphone envoie d'abord un défi ; on prouve
+            # connaître le secret, et seulement alors il envoie sa vraie demande, sur la même connexion.
+            # (Sinon une autre appli du téléphone, à l'écoute du port quand le PC n'est pas branché,
+            # recevait carnet, TODO, modèles…) Les demandes sans défi (téléphone ancien) restent acceptées.
+            try:
+                premiere = json.loads(ligne)
+            except ValueError:
+                premiere = None
+            if isinstance(premiere, dict) and premiere.get("format") == "courrier-adrien-defi-1":
+                defi = premiere.get("defi")
+                if not secret or not isinstance(defi, str) or not defi:
+                    client.sendall(b"REFUS\n")
+                    return
+                client.sendall((json.dumps({"preuve": _sceau_synchro(secret, defi, "preuve-pc")}) + "\n").encode("utf-8"))
+                ligne = lecture.readline(30_000_000).decode("utf-8", "replace")
+                if not ligne.strip():
+                    return
             # 15/11/2026 : deux sortes de demandes, la liste de spam et la synchro automatique
             if not secret:
                 reponse = None
@@ -6894,6 +6911,8 @@ def _repondre_synchro(client):
                     reponse = _traiter_synchro_macros(json.loads(ligne), secret)
                 elif sorte == "courrier-adrien-synchro-rss-1":
                     reponse = _traiter_synchro_rss(json.loads(ligne), secret)
+                elif sorte == "courrier-adrien-synchro-apercu-1":   # 02/12/2026 : synchros à faire, sans rien enregistrer
+                    reponse = _traiter_synchro_apercu(json.loads(ligne), secret)
                 else:
                     reponse = _traiter_synchro_spam(ligne, secret)
             client.sendall(((reponse or "REFUS") + "\n").encode("utf-8"))
@@ -7020,7 +7039,8 @@ def _synchro_spam_telephone(serie):
     """Bouton de la fenêtre SPAM : demande au téléphone d'appeler, attend qu'il l'ait fait. Rend le bilan à afficher."""
     _preparer_synchro_telephone(serie)
     _synchro_spam_faite.clear()
-    _adb_bloquant("-s", serie, "shell", "am", "start", "-n", "fr.courrieradrien.android/.MainActivity",
+    # 02/12/2026 : porte .ImportPc, réservée à adb (le téléphone n'écoute plus synchro_pc venu d'ailleurs)
+    _adb_bloquant("-s", serie, "shell", "am", "start", "-n", "fr.courrieradrien.android/.ImportPc",
                   "--ez", "synchro_pc", "true")
     if not _synchro_spam_faite.wait(20):
         # application réinstallée (secret perdu) ou téléphone verrouillé : le prochain clic repasse par la copie
@@ -7565,6 +7585,77 @@ def _traiter_synchro_carnet(d, secret):
     return json.dumps({"contenu": contenu, "sceau": _sceau_synchro(secret, nonce, "reponse",
                        hashlib.sha256(contenu.encode("utf-8")).hexdigest())}, ensure_ascii=False)
 
+def _apercu_synchro(cle, tel):
+    """Fusion « à blanc » d'une synchro : rend (vers_pc, vers_tel), le nombre de changements qui
+    iraient du téléphone vers le PC et du PC vers le téléphone. Mêmes fusions que les vraies
+    synchros (et mêmes comptes que leur état APRÈS), mais rien n'est enregistré ni signalé."""
+    def _n(bilan, *cles):
+        return sum(len(bilan.get(k) or []) for k in cles)
+    if cle == "todo":
+        _r, _s, venus, partis = fusionner_agendas(
+            charger_rappels(), charger_rappels_supprimes(),
+            tel.get("rappels") if isinstance(tel.get("rappels"), list) else [],
+            tel.get("supprimes") if isinstance(tel.get("supprimes"), dict) else {})
+        return venus, partis
+    if cle == "macros":
+        _m, b = fusionner_macros(charger_macros().get("macros", []), tel.get("macros", []), _lire_base(FICHIER_BASE_MACROS))
+        return (_n(b, "venues_tel", "modifiees_tel", "supprimees_pc", "conflits"),
+                _n(b, "venues_pc", "modifiees_pc", "supprimees_tel"))
+    if cle == "rss":
+        _f, _p, b = fusionner_flux_rss(charger_abonnements_rss().get("flux", []), tel.get("flux", []), _lire_base(FICHIER_BASE_RSS))
+        return _n(b, "venus_tel", "modifies_tel", "supprimes_pc"), _n(b, "venus_pc", "modifies_pc", "supprimes_tel")
+    if cle == "adresses":
+        base = _lire_base_carnet()
+        if base is None:
+            return 0, 0   # jamais synchronisé : « Recevoir de COURRIER » d'abord, rien à proposer ici
+        _f, _s, b = fusionner_carnets(charger_carnet(), tel, base)
+        noms = b.get("noms", {})
+        return (_n(noms, "venues_tel", "modifiees_tel", "supprimees_pc"),
+                _n(noms, "venues_pc", "modifiees_pc", "supprimees_tel", "dossiers_supprimes"))
+    if cle == "modeles":
+        pc, dates = charger_modeles(), charger_dates_modeles()
+        vers_pc = vers_tel = 0
+        for a in set(tel) | set(pc):
+            t = tel.get(a) if isinstance(tel.get(a), dict) else {}
+            for em in ("nouveau", "reponse"):
+                dt, dp = t.get("date_" + em) or 0, dates.get(a, {}).get(em) or 0
+                ht, hp = t.get(em) or "", pc.get(a, {}).get(em) or ""
+                if a in tel and dt > dp and ht != hp:
+                    vers_pc += 1
+                elif ht != _image_locale_en_donnees(hp):
+                    vers_tel += 1
+        return vers_pc, vers_tel
+    if cle == "spam":
+        pc = {a.lower() for a in charger_expediteurs_spam()}
+        ajouts = {a.lower() for a in tel.get("spam_ajouts", []) if isinstance(a, str)}
+        retraits = {a.lower() for a in tel.get("spam_retraits", []) if isinstance(a, str)}
+        liste_tel = {a.lower() for a in tel.get("spam_liste", []) if isinstance(a, str)}
+        apres = (pc | ajouts) - retraits
+        return len(ajouts - pc) + len(retraits & pc), len(apres ^ liste_tel)
+    return 0, 0
+
+def _traiter_synchro_apercu(d, secret):
+    """Synchros à faire (02/12/2026, demandé) : à son ouverture, le téléphone envoie ce qu'il enverrait
+    pour chaque synchro cochée ; on rend, pour chacune, combien de changements iraient dans chaque
+    sens. RIEN n'est enregistré : l'utilisateur valide ensuite sur le téléphone, qui lance les
+    vraies synchros. Demande et réponse scellées par le secret partagé."""
+    lu = _verifier_demande(d, secret, "donnees")
+    if lu is None or not isinstance(lu[1], dict):
+        return None
+    nonce, donnees = lu
+    resultats, erreurs = {}, {}
+    for cle, texte in donnees.items():
+        try:
+            tel = json.loads(texte)
+            if not isinstance(tel, dict):
+                raise ValueError("pas un objet")
+            vers_pc, vers_tel = _apercu_synchro(cle, tel)
+            resultats[cle] = {"vers_pc": vers_pc, "vers_tel": vers_tel}
+        except Exception as e:   # une synchro illisible n'empêche pas les autres
+            erreurs[cle] = str(e)[:200]
+    print(f"[SYNCHRO APERÇU] {resultats}" + (f" ; erreurs : {erreurs}" if erreurs else ""))
+    return _reponse_scellee(secret, nonce, {"resultats": resultats, "erreurs": erreurs})
+
 def _traiter_synchro_auto(ligne, secret):
     """Synchro automatique (15/11/2026) : le téléphone, prévenu qu'il vient d'être relié, demande
     ce que l'utilisateur a coché dans ses Réglages (macros, modèles, sons, RSS). Demande scellée par le
@@ -7645,7 +7736,8 @@ def _envoyer_comptes_android(serie, comptes, avec_mdp, macros=False, sons=False,
         _preparer_synchro_telephone(serie)
     contenu.update(_contenu_pour_telephone(rss=rss))
     paquet_json = json.dumps(contenu, ensure_ascii=False).encode("utf-8") + b"\n"
-    _adb_bloquant("-s", serie, "shell", "am", "start", "-n", f"{paquet}/.MainActivity",
+    # 02/12/2026 : porte .ImportPc, réservée à adb (une autre appli ne peut plus simuler une copie du PC)
+    _adb_bloquant("-s", serie, "shell", "am", "start", "-n", f"{paquet}/.ImportPc",
                   "--ei", "port_comptes", str(port_tel), "--es", "jeton_comptes", jeton)
     sortie = _adb_bloquant("-s", serie, "forward", "tcp:0", f"tcp:{port_tel}", erreurs=False).strip()
     if not sortie.isdigit():
@@ -36411,7 +36503,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN — 01/12/2026 19h03")
+        self.setWindowTitle("COURRIER ADRIEN — 02/12/2026 20h35")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -42333,7 +42425,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version du 01/12/2026 à 19h03")
+        lbl_version = QLabel("Version du 02/12/2026 à 20h35")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -42455,6 +42547,11 @@ if (typeof module === 'object') {
         # ci-dessous (pas ici) pour que le pop-up montre encore la date
         # d'origine du déclenchement, pas déjà la prochaine échéance.
         a_reprogrammer = []
+        # 02/12/2026 (signalé : fenêtre de rappel vide) : un rappel d'un jour passé redevenu « non
+        # signalé » (modifié, ou ramené par une synchro du téléphone) se déclenchait, mais la fenêtre
+        # ne montre que ceux du jour : elle s'ouvrait vide, avec le son. On retient ceux qui viennent
+        # de se déclencher pour les montrer quelle que soit leur date.
+        juste_declenches = []
         for r in rappels:
             if r.get("declenche"):
                 continue
@@ -42466,6 +42563,7 @@ if (typeof module === 'object') {
                 r["declenche"] = True
                 nouveau_declenchement = True
                 modifie = True
+                juste_declenches.append(r)
                 if r.get("periodicite", "aucune") != "aucune":
                     a_reprogrammer.append(r)
         if not nouveau_declenchement:
@@ -42490,19 +42588,23 @@ if (typeof module === 'object') {
             # fenêtre suivante d'afficher aussi les tâches précédentes").
             if dt.date() == aujourdhui and dt <= maintenant and not r.get("vu"):
                 du_jour_echus.append(r)
+            elif any(r is j for j in juste_declenches) and not r.get("vu"):
+                du_jour_echus.append(r)   # jour passé, mais il vient de se déclencher : montré avec sa date
         du_jour_echus.sort(key=lambda r: r["date_heure"])
 
-        # Remplacer toute fenêtre de rappel encore ouverte (au lieu d'en
-        # empiler une seconde) par la liste à jour de la journée.
-        if hasattr(self, '_popups_agenda'):
-            for ancienne in list(self._popups_agenda):
-                try:
-                    ancienne.close()
-                except Exception:
-                    pass
-            self._popups_agenda = []
+        # Liste vide (rappels déjà vus) : ni fenêtre ni son. Une fenêtre encore ouverte reste telle quelle.
+        if du_jour_echus:
+            # Remplacer toute fenêtre de rappel encore ouverte (au lieu d'en
+            # empiler une seconde) par la liste à jour de la journée.
+            if hasattr(self, '_popups_agenda'):
+                for ancienne in list(self._popups_agenda):
+                    try:
+                        ancienne.close()
+                    except Exception:
+                        pass
+                self._popups_agenda = []
 
-        self._afficher_popup_rappels(du_jour_echus)
+            self._afficher_popup_rappels(du_jour_echus)
 
         # Réarmement des rappels récurrents : avance maintenant vers la
         # prochaine échéance et relance le cycle (declenche=False), au lieu
