@@ -168,7 +168,7 @@
   Il n'a <b>aucun menu déroulant</b> : chaque fonction est un bouton visible, accessible en un ou deux clics.</p>
   <p>En plus de la messagerie, il réunit dans une seule fenêtre : un navigateur intégré, un logiciel de mailing, un lecteur de flux RSS qui les envoie en mails, des macros, des modèles, des rappels (TODO), un carnet d'adresses, l'envoi de SMS et l'affichage de l'écran d'un téléphone Android.</p>
   <p>Nécessite Windows 10 ou 11, 64 bits.</p>
-  <p><b>Version pour téléphone :</b> COURRIER ADRIEN pour Android sera bientôt en ligne, mais ne l'est pas encore.</p>
+  <p><b>Version pour téléphone :</b> COURRIER ADRIEN pour Android est disponible gratuitement sur Google Play : <a href="https://play.google.com/store/apps/details?id=fr.courrieradrien.android">installer COURRIER ADRIEN pour Android</a>.</p>
   <p>Tout est stocké sur votre ordinateur. Rien n'est envoyé ailleurs qu'à votre fournisseur de messagerie, sauf si vous choisissez vous-même la correction ou la traduction en ligne par Claude (voir <a href="#langue">section 12</a>).</p>
   <p>Licence : <b>PolyForm Noncommercial 1.0.0</b>, usage non commercial. Le texte complet est dans le bouton <span class="btn">À PROPOS</span>.</p>
 </section>
@@ -557,23 +557,23 @@
 
 <section id="carnet">
   <h2>14. Carnet d'adresses</h2>
-  <p>Bouton <span class="btn">ADRESSES</span>. Les contacts sont rangés dans des dossiers (<b>Nouveau</b>, <b>Renommer</b>, <b>Supprimer</b> ; <kbd>F2</kbd> pour renommer).</p>
+  <p>Bouton <span class="btn">ADRESSES</span>. Les contacts sont rangés dans des groupes (<b>Nouveau</b>, <b>Renommer</b>, <b>Supprimer</b> ; <kbd>F2</kbd> pour renommer).</p>
   <ul>
     <li>Chaque contact peut avoir une adresse mail, un numéro de téléphone, ou les deux. Fiche : nom, mail, téléphone fixe, téléphone portable, <b>autres téléphones</b> (séparés par « ; ») et <b>notes</b>.</li>
     <li>La recherche fonctionne sur le nom, l'adresse, le numéro (par exemple « 06 12 ») ou les notes.</li>
     <li><span class="btn">Écrire</span> : nouveau mail aux contacts sélectionnés. <span class="btn">SMS</span> : SMS aux contacts sélectionnés, par le téléphone relié.</li>
-    <li><span class="btn">Copier vers…</span> copie des contacts dans un autre dossier. Vous pouvez aussi les faire glisser vers ce dossier en tenant la touche <kbd>Ctrl</kbd>.</li>
+    <li><span class="btn">Copier vers…</span> copie des contacts dans un autre groupe. Vous pouvez aussi les faire glisser vers ce groupe en tenant la touche <kbd>Ctrl</kbd>.</li>
     <li><b>Import / export CSV</b> : les colonnes Téléphone, Mobile ou Portable sont reconnues. Réimporter un fichier complète les contacts déjà présents.</li>
-    <li><b>Import / export Excel</b> : un onglet par dossier (créé automatiquement s'il n'existe pas), plus un onglet avec tous les contacts à l'export.</li>
+    <li><b>Import / export Excel</b> : un onglet par groupe (créé automatiquement s'il n'existe pas), plus un onglet avec tous les contacts à l'export.</li>
     <li><span class="btn">Synchronisation des carnets d'adresses COURRIER ADRIEN Windows et Android</span> (en haut de la fenêtre) : rend ce carnet et celui de COURRIER ADRIEN ANDROID identiques (téléphone relié) : les contacts ajoutés, modifiés ou supprimés d'un côté le sont aussi de l'autre ; une fiche modifiée des deux côtés garde la modification la plus récente. À côté, <span class="btn">Restaurer le carnet d'adresses COURRIER ADRIEN Windows</span> revient à un état précédent de ce carnet. Les boutons du bas importent et exportent ; <span class="btn">Importer contacts tél.</span> et <span class="btn">Envoyer aux contacts tél.</span> concernent, eux, les contacts d'Android (l'appli Contacts du téléphone), pas le carnet de COURRIER ADRIEN ANDROID.</li>
-    <li><span class="btn">Importer contacts tél.</span> : récupère les contacts d'Android du téléphone relié (voir <a href="#tel">la liaison avec le téléphone</a>). Les groupes du téléphone deviennent des dossiers ; les contacts sans groupe vont dans le dossier « Téléphone ». Avant tout enregistrement, un récapitulatif indique combien de contacts seront ajoutés ou complétés : un contact déjà présent n'est pas ajouté une deuxième fois, seuls ses numéros, mail ou notes manquants sont complétés. Rien n'est effacé ni remplacé dans le carnet, et rien n'est modifié sur le téléphone. Vous pouvez recommencer l'import plus tard pour récupérer les nouveaux contacts.</li>
+    <li><span class="btn">Importer contacts tél.</span> : récupère les contacts d'Android du téléphone relié (voir <a href="#tel">la liaison avec le téléphone</a>). Les groupes du téléphone deviennent des groupes du carnet ; les contacts sans groupe vont dans le groupe « Téléphone ». Avant tout enregistrement, un récapitulatif indique combien de contacts seront ajoutés ou complétés : un contact déjà présent n'est pas ajouté une deuxième fois, seuls ses numéros, mail ou notes manquants sont complétés. Rien n'est effacé ni remplacé dans le carnet, et rien n'est modifié sur le téléphone. Vous pouvez recommencer l'import plus tard pour récupérer les nouveaux contacts.</li>
     <li><span class="btn">Envoyer aux contacts tél.</span> : fait l'inverse pour les contacts venus du téléphone. Chacun reste lié à sa fiche du téléphone par une clé invisible : Courrier Adrien y ajoute les numéros, le mail et la note que vous avez saisis dans le carnet et qui manquent sur le téléphone. Rien n'y est remplacé ni supprimé. Si des contacts sont sélectionnés, vous pouvez n'envoyer qu'eux. Un récapitulatif est affiché avant l'envoi ; une sauvegarde de tous les contacts du téléphone est faite dans Courrier Adrien juste avant, et à la fin <b>Défaire ces changements</b> annule la modification que vous venez d'effectuer (après confirmation).</li>
     <li><b>Contacts supprimés</b> : un contact venu du téléphone et supprimé ensuite d'un côté peut l'être aussi de l'autre, toujours sur votre accord :
       <ul>
         <li><b>supprimé du téléphone</b> : au prochain <span class="btn">Importer contacts tél.</span>, Courrier Adrien le signale et propose de le supprimer aussi du carnet (ou de l'y garder) ;</li>
         <li><b>supprimé du carnet</b> : il n'est plus réimporté. Au prochain <span class="btn">Envoyer aux contacts tél.</span>, Courrier Adrien propose de le supprimer aussi du téléphone, de l'y garder, ou de décider plus tard. Une sauvegarde des contacts du téléphone est faite avant, et <b>Défaire ces changements</b> recrée les contacts supprimés.</li>
       </ul>
-      Un contact copié dans plusieurs dossiers n'est considéré comme supprimé que lorsque sa dernière copie l'est.</li>
+      Un contact copié dans plusieurs groupes n'est considéré comme supprimé que lorsque sa dernière copie l'est.</li>
     <li><span class="btn">Restaurer</span> propose de restaurer :
       <ul>
         <li><b>le carnet d'adresses</b> : retour à un état précédent du carnet. Une sauvegarde est faite automatiquement avant chaque modification ;</li>
@@ -698,7 +698,7 @@
 
 <section id="mailing">
   <h2>20. MAILING</h2>
-  <p>Le bouton <span class="btn">MAILING</span> ouvre un logiciel d'envoi groupé (newsletters, annonces). Chaque destinataire reçoit son propre mail. La liste peut venir d'un dossier du carnet d'adresses, d'un fichier CSV ou d'un fichier Excel.</p>
+  <p>Le bouton <span class="btn">MAILING</span> ouvre un logiciel d'envoi groupé (newsletters, annonces). Chaque destinataire reçoit son propre mail. La liste peut venir d'un groupe du carnet d'adresses, d'un fichier CSV ou d'un fichier Excel.</p>
   <div class="note"><b>Conseil :</b> c'est <b>vous</b> qui déterminez la fréquence d'envoi (par exemple, 1 mail toutes les 30 secondes). Renseignez-vous auprès de votre fournisseur de messagerie sur les fréquences qu'il autorise. Les hébergeurs surveillent les envois en nombre : gardez un rythme raisonnable, et envoyez de préférence depuis votre connexion habituelle : un envoi en masse depuis une connexion inconnue (4G, chez un ami…) peut être bloqué par l'hébergeur.</div>
 </section>
 
@@ -778,7 +778,7 @@
   <h2>22. Utilisation des SMS</h2>
   <p><span class="btn">SMS</span> envoie des SMS par votre téléphone, avec votre forfait, un par un. Le téléphone doit d'abord être relié à Courrier Adrien (<a href="#tel">section 21</a>).</p>
   <ul>
-    <li>Choisissez les destinataires : dans le carnet (dossier entier ou contacts sélectionnés), ou depuis un fichier CSV ou Excel. Vous pouvez joindre des photos.</li>
+    <li>Choisissez les destinataires : dans le carnet (groupe entier ou contacts sélectionnés), ou depuis un fichier CSV ou Excel. Vous pouvez joindre des photos.</li>
     <li>Réglez l'intervalle entre deux SMS (20 secondes minimum). Les opérateurs bloquent une ligne qui envoie en rafale, c'est pourquoi Courrier Adrien est réglé par défaut sur <b>30 secondes</b> (45 secondes quand des photos sont jointes, car les MMS sont plus lents).</li>
     <li>Lancez l'envoi avec l'un des deux boutons de « Envoyer avec le tél : » : <span class="btn">ARRIÈRE-PLAN</span> (le téléphone reste libre, voir plus bas) ou <span class="btn">AVANT-PLAN</span> (Courrier Adrien affiche l'écran du téléphone et envoie chaque SMS à votre place). Ensuite <span class="btn">PAUSE</span>, <span class="btn">ARRÊTER</span> si besoin.</li>
     <li>En avant-plan, laissez le téléphone <b>allumé et déverrouillé</b> pendant l'envoi. S'il se verrouille ou si un envoi échoue, l'envoi se met en pause sans sauter de destinataire. Déverrouillez, puis cliquez sur <span class="btn">REPRENDRE</span>. Après une fermeture de la fenêtre, REPRENDRE repart au bon endroit, avec la même liste et le même message. <span class="btn">ABANDONNER</span> oublie l'envoi interrompu.</li>
@@ -833,7 +833,7 @@
     <tr><td><kbd>Échap</kbd></td><td>Quitter le plein écran d'un PDF</td></tr>
     <tr><th colspan="2">Ailleurs</th></tr>
     <tr><td><kbd>Espace</kbd></td><td>Lecture / pause d'une vidéo</td></tr>
-    <tr><td><kbd>F2</kbd></td><td>Renommer (compte, dossier, flux RSS, dossier du carnet)</td></tr>
+    <tr><td><kbd>F2</kbd></td><td>Renommer (compte, dossier, flux RSS, groupe du carnet)</td></tr>
     <tr><td><kbd>Suppr</kbd></td><td>Supprimer la sélection (fenêtres de liste)</td></tr>
   </table>
 </section>

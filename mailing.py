@@ -292,9 +292,9 @@ class FenetreMailing(QMainWindow):
 
         # Destinataires pris dans un dossier du carnet d'adresses (07/10/2026)
         h_carnet = QHBoxLayout()
-        self.lbl_carnet = QLabel("Aucun dossier d'adresses chargé")
+        self.lbl_carnet = QLabel("Aucun groupe d'adresses chargé")
         self.lbl_carnet.setStyleSheet("color: #888;")
-        btn_carnet = QPushButton("CHARGER DOSSIER ADRESSES")
+        btn_carnet = QPushButton("CHARGER GROUPE ADRESSES")
         btn_carnet.clicked.connect(self._charger_dossier_carnet)
         h_carnet.addWidget(btn_carnet)
         h_carnet.addWidget(self.lbl_carnet, 1)
@@ -530,7 +530,7 @@ class FenetreMailing(QMainWindow):
         Excel) : la dernière chargée remplace les autres, dont l'étiquette
         revient à "Aucun … chargé"."""
         for lbl, texte in ((self.lbl_csv, "Aucun fichier CSV chargé"),
-                           (self.lbl_carnet, "Aucun dossier d'adresses chargé"),
+                           (self.lbl_carnet, "Aucun groupe d'adresses chargé"),
                            (self.lbl_excel, "Aucun classeur Excel chargé")):
             if lbl is not sauf:
                 lbl.setText(texte)
@@ -601,11 +601,11 @@ class FenetreMailing(QMainWindow):
                           key=str.casefold)
         if not dossiers:
             QMessageBox.warning(self, "Attention",
-                "Aucun dossier contenant des adresses dans le carnet.")
+                "Aucun groupe contenant des adresses dans le carnet.")
             return
         libelles = [f"{d}  ({nb_par_dossier[d]})" for d in dossiers]
         choix, ok = QInputDialog.getItem(
-            self, "Dossier d'adresses", "Envoyer le mailing au dossier :",
+            self, "Groupe d'adresses", "Envoyer le mailing au groupe :",
             libelles, 0, False)
         if not ok:
             return
@@ -622,10 +622,10 @@ class FenetreMailing(QMainWindow):
                 emails.append(email)
         if not emails:
             QMessageBox.warning(self, "Attention",
-                f"Le dossier « {dossier} » ne contient aucune adresse valide.")
+                f"Le groupe « {dossier} » ne contient aucune adresse valide.")
             return
         self.destinataires = emails
-        self.lbl_carnet.setText(f"{len(emails)} adresses chargées — dossier « {dossier} »")
+        self.lbl_carnet.setText(f"{len(emails)} adresses chargées — groupe « {dossier} »")
         self.lbl_carnet.setStyleSheet("color: #80c080;")
         self.progress.setMaximum(len(emails))
         self._reinitialiser_sources(sauf=self.lbl_carnet)
@@ -667,7 +667,7 @@ class FenetreMailing(QMainWindow):
     def _lancer(self):
         if not self.destinataires:
             QMessageBox.warning(self, "Attention",
-                "Chargez d'abord un fichier CSV, un dossier d'adresses ou un classeur Excel.")
+                "Chargez d'abord un fichier CSV, un groupe d'adresses ou un classeur Excel.")
             return
         if not self.corps_html:
             QMessageBox.warning(self, "Attention", "Chargez d'abord un fichier HTML.")
@@ -691,7 +691,7 @@ class FenetreMailing(QMainWindow):
         index = prog.get("index", 0)
         if not self.destinataires:
             QMessageBox.warning(self, "Attention",
-                "Rechargez la même liste (CSV, dossier d'adresses ou classeur Excel) pour reprendre.")
+                "Rechargez la même liste (CSV, groupe d'adresses ou classeur Excel) pour reprendre.")
             return
         if not self.corps_html:
             QMessageBox.warning(self, "Attention",

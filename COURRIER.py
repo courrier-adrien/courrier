@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-03 11h58"
+VERSION_BUILD = "2026-12-03 16h27"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -10896,7 +10896,7 @@ class DialogueSMS(QDialog):
         layout.addWidget(sep)
 
         h_charger = QHBoxLayout()
-        btn_dossier = QPushButton("CHARGER DOSSIER ADRESSES")
+        btn_dossier = QPushButton("CHARGER GROUPE ADRESSES")
         btn_dossier.clicked.connect(self._charger_dossier_carnet)
         btn_csv = QPushButton("CHARGER CSV")
         btn_csv.clicked.connect(self._charger_csv)
@@ -11181,11 +11181,11 @@ class DialogueSMS(QDialog):
                 par_dossier.setdefault(c.get("dossier", ""), []).append(c)
         dossiers = sorted((d for d in par_dossier if d), key=cle_tri_alpha)
         if not dossiers:
-            QMessageBox.warning(self, "SMS", "Aucun dossier du carnet ne contient de téléphone portable.")
+            QMessageBox.warning(self, "SMS", "Aucun groupe du carnet ne contient de téléphone portable.")
             return
         libelles = [f"{d}  ({len(par_dossier[d])})" for d in dossiers]
-        choix, ok = QInputDialog.getItem(self, "Dossier d'adresses",
-                                         "Envoyer le SMS au dossier :", libelles, 0, False)
+        choix, ok = QInputDialog.getItem(self, "Groupe d'adresses",
+                                         "Envoyer le SMS au groupe :", libelles, 0, False)
         if not ok:
             return
         dossier = dossiers[libelles.index(choix)]
@@ -11969,7 +11969,7 @@ COLONNES_EMAIL = ("email", "e-mail", "adresse courriel", "courriel",
 # 2e adresse mail d'un contact (16/11/2026, demandé : certaines personnes en ont deux)
 COLONNES_EMAIL2 = ("email 2", "e-mail 2", "mail 2", "email2", "courriel 2", "adresse email 2",
                    "adresse e-mail 2", "deuxième email", "deuxieme email", "autre email")
-COLONNES_DOSSIER = ("dossier", "catégorie", "categorie", "folder")
+COLONNES_DOSSIER = ("groupe", "dossier", "catégorie", "categorie", "folder")
 COLONNES_PORTABLE = ("téléphone portable", "telephone portable", "portable",
                      "mobile", "téléphone mobile", "telephone mobile", "mobile phone",
                      "tél portable", "tel portable", "tél. portable",
@@ -12127,7 +12127,7 @@ def exporter_csv_carnet(chemin, contacts):
     détecte correctement l'encodage."""
     with open(chemin, "w", encoding="utf-8-sig", newline="") as f:
         ecrivain = csv.writer(f)
-        ecrivain.writerow(["Nom", "Email", "Email 2", "Dossier", "Téléphone fixe", "Téléphone portable",
+        ecrivain.writerow(["Nom", "Email", "Email 2", "Groupe", "Téléphone fixe", "Téléphone portable",
                            "Autres téléphones", "Notes"])
         for c in contacts:
             ecrivain.writerow([c.get("nom", ""), c.get("email", ""), c.get("email2", ""), c.get("dossier", ""),
@@ -12159,7 +12159,7 @@ def exporter_excel_carnet(chemin, carnet):
 
     def _onglet(nom, liste, avec_dossier):
         colonnes = (["Nom", "Email", "Email 2", "Téléphone fixe", "Téléphone portable", "Autres téléphones", "Notes"]
-                    + (["Dossier"] if avec_dossier else []))
+                    + (["Groupe"] if avec_dossier else []))
         lignes = [[c.get("nom", ""), c.get("email", ""), c.get("email2", ""), c.get("fixe", ""), c.get("portable", ""),
                    c.get("autres_tel", ""), c.get("notes", "")]
                   + ([c.get("dossier", "")] if avec_dossier else []) for c in liste]
@@ -12173,7 +12173,7 @@ def exporter_excel_carnet(chemin, carnet):
     dossiers = sorted(set(carnet.get("dossiers", [])) | set(par_dossier), key=cle_tri_alpha)
     for d in dossiers:
         if par_dossier.get(d):  # dossier vide : pas d'onglet
-            onglets.append(_onglet(d.upper() if d else "SANS DOSSIER", par_dossier[d], False))
+            onglets.append(_onglet(d.upper() if d else "SANS GROUPE", par_dossier[d], False))
 
     if chemin.lower().endswith(".xls"):
         import xlwt
@@ -12428,7 +12428,7 @@ def importer_excel_carnet(chemin):
         if i_email is None and i_port is None and i_fixe is None and i_autres is None:
             continue  # onglet sans colonne exploitable
         titre = titre.strip()
-        dossier_onglet = "" if titre.upper() == "SANS DOSSIER" else titre
+        dossier_onglet = "" if titre.upper() in ("SANS GROUPE", "SANS DOSSIER") else titre
         for ligne in lignes:
             def _v(i, conv=_texte):
                 return conv(ligne[i]) if i is not None and i < len(ligne) else ""
@@ -25896,7 +25896,7 @@ class DialogueCarnetAdresses(QDialog):
         # Exporter Excel… (07/10/2026) : un onglet par dossier
         btn_exporter_excel = QPushButton("Exporter Excel")
         btn_exporter_excel.setStyleSheet(STYLE_BOUTON)
-        btn_exporter_excel.setToolTip("Classeur Excel : un onglet par dossier,\n"
+        btn_exporter_excel.setToolTip("Classeur Excel : un onglet par groupe,\n"
                                       "plus un onglet avec tous les contacts")
         btn_exporter_excel.clicked.connect(self._exporter_excel)
         # Restaurer… (07/10/2026) : revenir à une sauvegarde automatique
@@ -25909,14 +25909,14 @@ class DialogueCarnetAdresses(QDialog):
         # Importer Excel… (07/10/2026) : un onglet = un dossier, créé au besoin
         btn_importer_excel = QPushButton("Importer Excel")
         btn_importer_excel.setStyleSheet(STYLE_BOUTON)
-        btn_importer_excel.setToolTip("Classeur Excel : chaque onglet devient un dossier\n"
+        btn_importer_excel.setToolTip("Classeur Excel : chaque onglet devient un groupe\n"
                                       "(créé automatiquement s'il n'existe pas)")
         btn_importer_excel.clicked.connect(self._importer_excel)
         # Importer du téléphone… (17/10/2026) : contacts du téléphone relié
         btn_importer_tel = QPushButton("Importer contacts tél.")   # 16/11/2026 : contacts d'Android, pas le carnet de l'appli
         btn_importer_tel.setStyleSheet(STYLE_BOUTON)
         btn_importer_tel.setToolTip("Contacts du téléphone relié (appli Contacts d'Android, Wi-Fi ou USB) :\n"
-                                    "ses groupes deviennent des dossiers, les autres contacts\n"
+                                    "ses groupes deviennent des groupes du carnet, les autres contacts\n"
                                     "vont dans « Téléphone ». Rien n'est modifié sur le téléphone.\n"
                                     "Le carnet de COURRIER ADRIEN ANDROID n'est pas concerné (bouton Synchronisation, en haut).")
         btn_importer_tel.clicked.connect(self._importer_telephone)
@@ -25960,7 +25960,7 @@ class DialogueCarnetAdresses(QDialog):
         corps = QHBoxLayout()
 
         colonne_dossiers = QVBoxLayout()
-        colonne_dossiers.addWidget(QLabel("Dossiers :"))
+        colonne_dossiers.addWidget(QLabel("Groupes :"))
         self.liste_dossiers = QListWidget()
         self.liste_dossiers.setMaximumWidth(220)
         self.liste_dossiers.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -26036,7 +26036,7 @@ class DialogueCarnetAdresses(QDialog):
             libelle_a_tous = "Écrire à tous"
         btn_ecrire_tous = QPushButton(f"  {libelle_a_tous}  ")
         btn_ecrire_tous.setStyleSheet(STYLE_BOUTON)
-        btn_ecrire_tous.setToolTip("Tous les contacts du dossier affiché\n"
+        btn_ecrire_tous.setToolTip("Tous les contacts du groupe affiché\n"
                                    "(seulement ceux trouvés si une recherche est en cours)")
         btn_ecrire_tous.clicked.connect(self._ecrire_a_tous)
         # SMS (07/10/2026) : fenêtre SMS avec les contacts sélectionnés
@@ -26056,8 +26056,8 @@ class DialogueCarnetAdresses(QDialog):
         # dossiers. Même effet : glisser vers un dossier avec Ctrl enfoncé.
         btn_copier_contact = QPushButton("  Copier vers…  ")
         btn_copier_contact.setStyleSheet(STYLE_BOUTON)
-        btn_copier_contact.setToolTip("Copie le(s) contact(s) sélectionné(s) dans un autre dossier\n"
-                                      "(ou glisser vers un dossier en tenant Ctrl)")
+        btn_copier_contact.setToolTip("Copie le(s) contact(s) sélectionné(s) dans un autre groupe\n"
+                                      "(ou glisser vers un groupe en tenant Ctrl)")
         btn_copier_contact.clicked.connect(self._copier_vers)
         btn_modifier_contact = QPushButton("  Modifier  ")
         btn_modifier_contact.setStyleSheet(STYLE_BOUTON)
@@ -26368,7 +26368,7 @@ class DialogueCarnetAdresses(QDialog):
                for i in range(self.liste_contacts.count())]
         if not ids:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Aucun contact dans ce dossier.")
+            self.lbl_statut.setText("Aucun contact dans ce groupe.")
             return
         # Vue « Tous les contacts » sans recherche : tout le carnet, on demande
         if self._dossier_selectionne() is None and not self.champ_recherche.text().strip():
@@ -26392,7 +26392,7 @@ class DialogueCarnetAdresses(QDialog):
             destinataires.append(f"{nom} <{email}>" if nom else email)
         if not destinataires:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Aucun contact de ce dossier n'a d'adresse mail.")
+            self.lbl_statut.setText("Aucun contact de ce groupe n'a d'adresse mail.")
             return
         principal = self._parent_courrier
         if principal is None or not hasattr(principal, "_ouvrir_redaction"):
@@ -26879,7 +26879,7 @@ class DialogueCarnetAdresses(QDialog):
             date = f"{n[8:10]}/{n[5:7]}/{n[0:4]}  {n[11:13]}:{n[14:16]}:{n[17:19]}"
             sauvegardes.append((chemin, donnees,
                                 f"{date}   —   {len(donnees.get('contacts', []))} contacts, "
-                                f"{len(donnees.get('dossiers', []))} dossiers"))
+                                f"{len(donnees.get('dossiers', []))} groupes"))
         if not sauvegardes:
             QMessageBox.information(self, "Restaurer",
                                     "Aucune sauvegarde pour l'instant.\n\nUne sauvegarde est faite "
@@ -26893,7 +26893,7 @@ class DialogueCarnetAdresses(QDialog):
         lay = QVBoxLayout(dlg)
         actuel = charger_carnet()
         lay.addWidget(QLabel(f"Carnet actuel : {len(actuel.get('contacts', []))} contacts, "
-                             f"{len(actuel.get('dossiers', []))} dossiers.\n"
+                             f"{len(actuel.get('dossiers', []))} groupes.\n"
                              "Choisissez l'état à retrouver (état AVANT la modification faite à cette heure-là) :"))
         liste = QListWidget()
         for _chemin, _donnees, libelle in sauvegardes:
@@ -26945,7 +26945,7 @@ class DialogueCarnetAdresses(QDialog):
                     if d != dossier_actuel]
         if not dossiers:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Aucun autre dossier : créez-en un d'abord.")
+            self.lbl_statut.setText("Aucun autre groupe : créez-en un d'abord.")
             return
         dlg = QDialog(self)
         dlg.setWindowTitle("Copier vers…")
@@ -26956,7 +26956,7 @@ class DialogueCarnetAdresses(QDialog):
             QListWidget { background-color: #1e1e1e; color: white; border: 1px solid #5a5a5a; }
         """)
         lay = QVBoxLayout(dlg)
-        lay.addWidget(QLabel(f"Copier {len(ids)} contact(s) dans les dossiers cochés :"))
+        lay.addWidget(QLabel(f"Copier {len(ids)} contact(s) dans les groupes cochés :"))
         liste = QListWidget()
         for d in dossiers:
             item = QListWidgetItem(d.upper())
@@ -27016,7 +27016,7 @@ class DialogueCarnetAdresses(QDialog):
                         if liste.item(i).checkState() == Qt.CheckState.Checked]
         if not destinations:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Rien n'a été copié (aucun dossier coché).")
+            self.lbl_statut.setText("Rien n'a été copié (aucun groupe coché).")
             return
         total = sum(self._copier_contacts_vers_dossier(ids, d) or 0 for d in destinations)
         if len(destinations) > 1:
@@ -27096,7 +27096,7 @@ class DialogueCarnetAdresses(QDialog):
             # contact copié dans plusieurs dossiers apparaît une fois par
             # dossier) — voir DelegueContactCarnet
             if dossier is None:
-                item.setData(ROLE_DOSSIER_CONTACT, (c.get("dossier", "") or "(sans dossier)").upper())
+                item.setData(ROLE_DOSSIER_CONTACT, (c.get("dossier", "") or "(sans groupe)").upper())
             self.liste_contacts.addItem(item)
         nb = len(contacts_filtres)
         nom_dossier = dossier if dossier else "tous les contacts"
@@ -27104,7 +27104,7 @@ class DialogueCarnetAdresses(QDialog):
 
     def _nouveau_dossier(self):
         from PySide6.QtWidgets import QInputDialog
-        nom, ok = QInputDialog.getText(self, "Nouveau dossier", "Nom du dossier :")
+        nom, ok = QInputDialog.getText(self, "Nouveau groupe", "Nom du groupe :")
         nom = nom.strip()
         if not ok or not nom:
             return
@@ -27119,10 +27119,10 @@ class DialogueCarnetAdresses(QDialog):
         ancien_nom = self._dossier_selectionne()
         if ancien_nom is None:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un dossier à renommer (pas « Tous les contacts »).")
+            self.lbl_statut.setText("Sélectionnez un groupe à renommer (pas « Tous les contacts »).")
             return
         nouveau_nom, ok = QInputDialog.getText(
-            self, "Renommer le dossier", "Nouveau nom :", text=ancien_nom
+            self, "Renommer le groupe", "Nouveau nom :", text=ancien_nom
         )
         nouveau_nom = nouveau_nom.strip()
         if not ok or not nouveau_nom or nouveau_nom == ancien_nom:
@@ -27131,7 +27131,7 @@ class DialogueCarnetAdresses(QDialog):
         dossiers = carnet.get("dossiers", [])
         if nouveau_nom in dossiers:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Le dossier « {nouveau_nom} » existe déjà.")
+            self.lbl_statut.setText(f"Le groupe « {nouveau_nom} » existe déjà.")
             return
         carnet["dossiers"] = [nouveau_nom if d == ancien_nom else d for d in dossiers]
         for c in carnet.get("contacts", []):
@@ -27146,23 +27146,23 @@ class DialogueCarnetAdresses(QDialog):
                 self.liste_dossiers.setCurrentRow(i)
                 break
         self.lbl_statut.setStyleSheet("color: #90c090;")
-        self.lbl_statut.setText(f"Dossier renommé en « {nouveau_nom} ».")
+        self.lbl_statut.setText(f"Groupe renommé en « {nouveau_nom} ».")
 
     def _supprimer_dossier(self):
         from PySide6.QtWidgets import QMessageBox
         dossier = self._dossier_selectionne()
         if dossier is None:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un dossier à supprimer (pas « Tous les contacts »).")
+            self.lbl_statut.setText("Sélectionnez un groupe à supprimer (pas « Tous les contacts »).")
             return
         carnet = charger_carnet()
         nb_contacts = sum(1 for c in carnet.get("contacts", []) if c.get("dossier", "") == dossier)
         if nb_contacts:
             reponse = QMessageBox.question(
-                self, "Supprimer le dossier",
-                f"Ce dossier contient {nb_contacts} contact(s).\n\n"
-                "Oui : supprimer le dossier et ses contacts.\n"
-                "Non : supprimer juste le dossier, les contacts deviennent sans dossier.",
+                self, "Supprimer le groupe",
+                f"Ce groupe contient {nb_contacts} contact(s).\n\n"
+                "Oui : supprimer le groupe et ses contacts.\n"
+                "Non : supprimer juste le groupe, les contacts deviennent sans groupe.",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel
             )
             if reponse == QMessageBox.StandardButton.Cancel:
@@ -27302,7 +27302,7 @@ class DialogueCarnetAdresses(QDialog):
             return _html.escape(t or "").replace("\n", "<br>")
 
         lignes = [f"<span style='font-size:16px; font-weight:bold;'>{_e(c.get('nom')) or '(sans nom)'}</span>"]
-        for libelle, champ in (("Dossier", "dossier"), ("Mail", "email"), ("Mail 2", "email2"), ("Portable", "portable"),
+        for libelle, champ in (("Groupe", "dossier"), ("Mail", "email"), ("Mail 2", "email2"), ("Portable", "portable"),
                                ("Fixe", "fixe"), ("Autres téléphones", "autres_tel")):
             if c.get(champ):
                 lignes.append(f"<span style='color:#aaaaaa;'>{libelle} :</span> {_e(c[champ])}")
@@ -27884,7 +27884,7 @@ class DialogueCarnetAdresses(QDialog):
             lignes += _liste_noms(stats["nouveaux_noms"])
             if stats["dossiers"]:
                 lignes.append(f"      (rangés dans {stats['dossiers']} "
-                              f"{_s(stats['dossiers'], 'nouveau dossier', 'nouveaux dossiers')} : les groupes "
+                              f"{_s(stats['dossiers'], 'nouveau groupe', 'nouveaux groupes')} : les groupes "
                               f"du téléphone, et « {DOSSIER_CONTACTS_TELEPHONE} » pour les autres)")
         else:
             lignes.append("•  Aucun nouveau contact à ajouter.")
@@ -28005,7 +28005,7 @@ class DialogueCarnetAdresses(QDialog):
             self.lbl_statut.setText(erreur)
         else:
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText(f"{nb} contact(s) importé(s), {nb_dossiers} dossier(s) créé(s).")
+            self.lbl_statut.setText(f"{nb} contact(s) importé(s), {nb_dossiers} groupe(s) créé(s).")
         self._charger_dossiers()
 
     def _importer_csv(self):
@@ -34818,6 +34818,13 @@ class GestionnaireModeles(QDialog):
         btn_image.clicked.connect(self._inserer_image)
         barre_forme.addWidget(btn_image)
 
+        # Bouton Lien (03/12/2026, demandé : un lien collé restait en texte
+        # brut dans le modèle, le collage étant normalisé en texte simple).
+        btn_lien = QPushButton(" Lien ")
+        btn_lien.setStyleSheet(STYLE_BOUTON)
+        btn_lien.clicked.connect(self._inserer_lien)
+        barre_forme.addWidget(btn_lien)
+
         btn_separateur = QPushButton(" Séparateur ")
         btn_separateur.setStyleSheet(STYLE_BOUTON)
         btn_separateur.clicked.connect(self._inserer_separateur)
@@ -34845,6 +34852,7 @@ class GestionnaireModeles(QDialog):
 
         self.lbl_statut = QLabel(
             "Le bouton Image insère une image (avec un lien optionnel). "
+            "Le bouton Lien rend cliquable le texte sélectionné. "
             "Le bouton Curseur marque où placer le curseur à l'ouverture d'un message basé sur ce modèle."
         )
         self.lbl_statut.setWordWrap(True)
@@ -35097,6 +35105,56 @@ class GestionnaireModeles(QDialog):
         self.webview.page().runJavaScript(js)
         self.webview.setFocus()  # même correctif que _inserer_curseur (10/08/2026)
 
+    def _inserer_lien(self):
+        """Bouton Lien (03/12/2026). Mémorise la sélection de la zone
+        d'édition AVANT la boîte de saisie (qui prend le focus), puis la
+        restaure pour poser le lien dessus. Sélection vide : l'adresse est
+        insérée comme texte du lien. Si la sélection ressemble déjà à une
+        adresse, elle est proposée d'office dans la boîte."""
+        if not self._chargement_termine:
+            return
+        js_memoriser = (
+            "(function(){var s=window.getSelection();"
+            "var z=document.getElementById('zone-edition');"
+            "window._plageLien=null;"
+            "if(s.rangeCount&&z.contains(s.getRangeAt(0).commonAncestorContainer)){"
+            "window._plageLien=s.getRangeAt(0).cloneRange();return s.toString();}"
+            "return '';})()"
+        )
+        self.webview.page().runJavaScript(js_memoriser, 0, self._inserer_lien_suite)
+
+    def _inserer_lien_suite(self, texte_selection):
+        from PySide6.QtWidgets import QInputDialog
+        selection = (texte_selection or "").strip()
+        proposition = ""
+        if re.match(r'(?i)^(https?://|www\.|mailto:)\S+$', selection):
+            proposition = selection
+        adresse, ok = QInputDialog.getText(
+            self, "Lien",
+            "Adresse du lien (https://…) :" + (
+                "" if selection else "\n(aucun texte sélectionné : l'adresse sera insérée telle quelle)"),
+            text=proposition,
+        )
+        adresse = (adresse or "").strip()
+        if not ok or not adresse:
+            self.webview.setFocus()
+            return
+        if re.match(r'(?i)^www\.', adresse):
+            adresse = "https://" + adresse
+        import html as _html
+        html_lien = (f'<a href="{_html.escape(adresse, quote=True)}">'
+                     f'{_html.escape(adresse, quote=False)}</a>&nbsp;')
+        js = (
+            "(function(){var z=document.getElementById('zone-edition');z.focus();"
+            "var s=window.getSelection();"
+            "if(window._plageLien){s.removeAllRanges();s.addRange(window._plageLien);}"
+            f"if(!s.isCollapsed){{document.execCommand('createLink',false,{json.dumps(adresse)});}}"
+            f"else{{document.execCommand('insertHTML',false,{json.dumps(html_lien)});}}"
+            "window._plageLien=null;})()"
+        )
+        self.webview.page().runJavaScript(js)
+        self.webview.setFocus()  # même correctif que _inserer_curseur (10/08/2026)
+
     def _inserer_separateur(self):
         if not self._chargement_termine:
             return
@@ -35338,6 +35396,7 @@ class GestionnaireModeles(QDialog):
         self.lbl_statut.setStyleSheet("color: #aaaaaa; font-family: Verdana; font-size: 11px;")
         self.lbl_statut.setText(
             "Le bouton Image insère une image (avec un lien optionnel). "
+            "Le bouton Lien rend cliquable le texte sélectionné. "
             "Le bouton Curseur marque où placer le curseur à l'ouverture d'un message basé sur ce modèle."
         )
 
@@ -36544,7 +36603,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN — 03/12/2026 11h58")
+        self.setWindowTitle("COURRIER ADRIEN 1.95")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -42494,7 +42553,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version du 03/12/2026 à 11h58")
+        lbl_version = QLabel("Version 1.95 du 03/12/2026 à 16h27")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
