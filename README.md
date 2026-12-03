@@ -15,6 +15,8 @@ modèles, flux RSS et liste de spam.
 
 **[Mode d'emploi de la version Android](https://courrier-adrien.github.io/courrier/mode-emploi-android.html)** (le même que dans l'appli : Réglages > Mode d'emploi).
 
+**English:** [Android user guide](https://courrier-adrien.github.io/courrier/mode-emploi-android-en.html) · [Privacy policy](https://courrier-adrien.github.io/courrier/confidentialite-android-en.html). The Android app is available in English and French; COURRIER ADRIEN for Windows is in French only.
+
 ## Fonctionnalités
 
 - Plusieurs comptes mail dans la même fenêtre (IMAP, Outlook via Microsoft Graph).

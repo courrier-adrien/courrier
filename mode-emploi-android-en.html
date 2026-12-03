@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>COURRIER ADRIEN for Android: user guide</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 0; padding: 12px 14px 32px; font-family: sans-serif; font-size: 16px; line-height: 1.45; }
+  body.clair { background: #ECECEC; color: #2B1A12; }
+  body.sombre { background: #2A2A2A; color: #FFFFFF; }
+  h2 { background: #A52A2A; color: #FFFFFF; font-size: 17px; margin: 22px -14px 10px; padding: 7px 14px; }
+  h3 { font-size: 16px; margin: 14px 0 4px; }
+  body.clair h3 { color: #7E1F1F; }
+  body.sombre h3 { color: #E07A6E; }
+  p { margin: 6px 0; }
+  ul { margin: 6px 0; padding-left: 20px; }
+  li { margin: 4px 0; }
+  a { font-weight: bold; }
+  body.clair a { color: #7E1F1F; }
+  body.sombre a { color: #DAA520; }
+  .bouton { font-weight: bold; }
+</style>
+</head>
+<body class="clair">
+
+<p>COURRIER ADRIEN brings all your email accounts together in a single app. This guide follows the order in which you will need it.</p>
+
+<p>
+<a href="#comptes">Adding your accounts</a><br>
+<a href="#accueil">The home screen</a><br>
+<a href="#listes">Email lists</a><br>
+<a href="#lire">Reading an email</a><br>
+<a href="#ecrire">Writing an email</a><br>
+<a href="#todo">The TODO (reminders)</a><br>
+<a href="#spam">Spam</a><br>
+<a href="#rss">RSS to Email</a><br>
+<a href="#mailing">MAILING (bulk sending)</a><br>
+<a href="#sms">Group text messages (SMS)</a><br>
+<a href="#notifications">Notifications</a><br>
+<a href="#reglages">Settings</a><br>
+<a href="#windows">With COURRIER ADRIEN for Windows</a><br>
+<a href="#probleme">If something goes wrong</a>
+</p>
+
+<h2 id="comptes">Adding your accounts</h2>
+<p>The very first time you start it, the app opens the new account page straight away. After that, tap <span class="bouton">Accounts</span> in the bottom bar, then <span class="bouton">Add an account</span>. The <span class="bouton">Choose your email provider</span> button fills in the server settings of the most common providers (Gmail, Outlook, Yahoo, iCloud, AOL…). All that is left is to type your address and your password.</p>
+<ul>
+  <li><b>Name shown to recipients</b>: type, for example, “John Smith”. The people you write to will see this name, not just your address. If you leave it empty, only the address is sent. This name also comes from COURRIER ADRIEN for Windows when accounts are copied, if it is filled in there.</li>
+  <li><b>Test settings</b> tries the connection without saving or sending anything.</li>
+  <li><b>Gmail, Yahoo and AOL</b> require an app password, which is different from your usual password. The account page tells you where to create it. Other providers (Fastmail, Zoho, AT&amp;T…) may ask for one too if your usual password is refused.</li>
+  <li><b>Outlook</b>: tap <span class="bouton">Sign in with Microsoft</span>: Microsoft's page opens. Choose the account, accept, and you come back to the app by yourself.</li>
+  <li>If your provider is not in the list, choose <b>Other (manual)</b> and type the server names it gives you.</li>
+</ul>
+<p>Your passwords stay on the phone, encrypted.</p>
+<h3>IMAP or POP3?</h3>
+<p>On the page of a new account: <span class="bouton">IMAP (recommended)</span> or <span class="bouton">POP3</span>. Choose IMAP whenever your provider offers it: your emails and folders stay on the server and can be seen everywhere, on the phone, on the computer and in webmail.</p>
+<p>With POP3 (older accounts), emails are downloaded to the phone. Sent, Drafts, Trash, Spam and your folders only exist on the phone: they cannot be seen in webmail or on the computer. The <b>“After receiving, keep a copy on the server”</b> setting decides when emails are deleted from the server: <span class="bouton">Forever</span>, or after a <span class="bouton">Number of days</span> (0 = as soon as they are received). If you also collect this account on the computer, keep a copy on the server long enough for the computer to download it. Outlook and iCloud do not offer POP3. An account's type cannot be changed afterwards: to switch from IMAP to POP3 (or the other way round), add a new account.</p>
+
+<h2 id="accueil">The home screen</h2>
+<p>The inboxes are at the top, the accounts and their folders below. The counters show the unread emails; they go down as soon as an email is read, and are read again when you come back to the app after more than a minute elsewhere. Tap a folder's triangle to fold or unfold its subfolders.</p>
+<p>On an account's page (its folders), swipe left or right to go to the next or previous account, in the order of the home screen.</p>
+<p><b>Sort/Show</b> chooses the order of the inboxes, accounts and folders, and what is shown: tap a line, then move it with ▲ and ▼. From an account, the same screen creates, renames or deletes a folder.</p>
+<p>To check for new emails, pull the screen down.</p>
+
+<h2 id="listes">Email lists</h2>
+<ul>
+  <li><b>Sorting</b>: the button at the top right switches from CHRONO to SENDER, and also to DELETED in the trash. The choice is remembered for each list.</li>
+  <li><b>Number of emails</b>: it is shown next to the folder's name. Swipe to go from a folder to its neighbour, as between inboxes.</li>
+  <li><b>Search</b>: the magnifying glass 🔍 (at the top of a list, or of the home screen for all accounts) opens the <b>Search</b> window, as in COURRIER ADRIEN (Windows). Type one or more words, tick where to search (the sender, the recipients (To and Cc), the subject, the body of the email, PDF, Word, Excel, LibreOffice, PowerPoint and text attachments) and choose the scope: the current folder, all the account's folders or all accounts.<br>The search happens in two stages. <b>First on the phone</b>: instant, even without a network, attachment contents included. <b>Then on the server</b>, only for accounts whose emails are not all on the phone (time span shorter than “the whole mailbox”, download not finished, or phone not updated for more than an hour): its results are added after the others, marked “on the server”. The server searches the sender, the recipients, the subject and the body of the email, but not the contents of attachments: for a complete search, keep the whole mailbox on the phone (Settings › Mailbox on the phone). The <b>Search</b> window shows which accounts are concerned. On the results list, tapping the “word” button at the top left reopens the search with that word, cursor at the end to correct it; the magnifying glass opens a blank search, all boxes unticked (tick where to search and the scope). With “All accounts”, each account has its own box: untick those that should not be searched. An email or attachment opened from the results shows the searched word highlighted, with a slight zoom if the page is shown reduced; in any email, the magnifying glass in the top bar searches for a word (▲ ▼ to go from one place to the next).<br>On the phone, accents and capital letters are ignored, each word is searched at the start of words (“invoic” finds “invoice”), all the words must be present, and text in quotation marks is searched exactly as typed. With several words, the results are arranged in three groups: the exact phrase first, then the emails where all the words are close together, then those where they are far apart; all the words are highlighted in the passage shown. At the top of the results: how many there are, on the phone and on the server. Under each result: the account, the folder, where the word was found and the passage found, highlighted. If the word is in an attachment, the <b>Open the attachment at this place</b> button opens the email then the attachment, with the word already searched and highlighted (PDF, Word, Excel, text, web page); Back returns to the email. Spam is left out; scanned PDFs (images) and old .doc and .xls files are not read. Just after installation, the phone first reads all its emails (several minutes, app open): results are partial in the meantime, and the <b>Search</b> window shows how many emails are left to read, with a progress bar.</li>
+  <li><b>Several emails at once</b>: a long press on an email brings up the tick boxes, and the Tick all, Read, Unread, Spam, Move and Delete buttons. In the spam folder, <b>Spam</b> becomes <b>Not spam</b>: tick the emails that are not spam to put them all back in the inbox at once.</li>
+  <li><b>“Replied on…”</b>: this line under the subject shows that you have already replied. Tap it to see your reply.</li>
+</ul>
+
+<h3>The mailbox on the phone</h3>
+<p>An email already opened, prepared in advance or received during background checking (even at night) is kept on the phone: it reopens instantly, even offline, attachments included. Each list is also shown straight away with what it contained last time, then updated from the server.</p>
+<p>After each account is created, the app asks <b>how far back</b> its emails should be kept on the phone (each account has its own: for example 1 year for the work account, 3 years for the personal one): <b>the whole mailbox</b> (recommended), <b>3 months</b>, <b>6 months</b>, <b>1 year</b>, <b>3 years</b>, or a number of days (<b>Other</b>, for example 240 days). The whole mailbox is offered by default when it fits easily on the phone (less than half of the free space): the search then also looks inside all attachments, and everything opens offline. Otherwise, the app offers the longest period that fits, and says why. Next to each choice are shown the number of the account's emails and the space they take; below, the total of all your accounts on the phone and the free space. The emails of that period are then downloaded by themselves, attachments included. Note: the search can only look inside an attachment if it is on the phone.</p>
+<p><b>Settings &gt; Mailbox on the phone</b> lets you change your mind at any time, and go further:</p>
+<ul>
+  <li><b>Estimate</b>: the app asks the server for the total disk space used by your mailbox, without downloading anything.</li>
+  <li><b>How far back for each account</b>: one line per account, with its figures; tap it to change how far back it goes (also on the account page, Settings &gt; Accounts). The total of all accounts is shown below. A shorter period removes older emails from the phone; a longer one downloads those that are missing. No email or attachment is lost: they stay on the server. An email older than the period that you open anyway stays on the phone for a few days.</li>
+  <li><b>Network for downloading</b>: all networks (Wi-Fi and mobile data), chosen by default so that new emails arrive everywhere, or Wi-Fi only to save your mobile data.</li>
+  <li><b>Start the download</b>: it runs in the background, even with the app closed, with a progress bar, a notification and a <b>Pause</b> button, and resumes where it left off.</li>
+</ul>
+<p>Emails that are not downloaded remain on your provider's server: they open normally, just after a short loading time. An email deleted elsewhere (PC, webmail) also disappears from the phone at the account's next check. New emails are added by themselves, <b>in all folders</b>: the inbox, but also Sent and your folders, including emails sent or moved from another device (PC, webmail). At each check of the account, the app asks the server which folders have changed, without downloading anything, and reads only those: it is fast and light, even with many folders. An email deleted or moved elsewhere from another device likewise leaves its old folder on the phone, and the search, at the next check. Trash and Junk are left out. Emails older than the chosen period leave the phone, never the server. POP accounts are already entirely on the phone. For Outlook accounts, the first download is slower: Microsoft limits the pace of requests. For Gmail accounts, a very large mailbox arrives over several days. <b>This pause is imposed by Gmail</b>, not by the app: Google limits downloading to about 2.5 GB per day per account, and blocks access to the account for up to 24 hours if you go over. So that your account is never blocked, the app stops by itself at 2 GB and resumes by itself 24 hours later, even if the phone was switched off in the meantime.</p>
+
+<h3>Phone storage</h3>
+<p><b>Settings &gt; Phone storage</b> keeps an eye on the phone's free space. Choose the warning threshold (<b>1 GB</b>, <b>1.5 GB</b> suggested, <b>2 GB</b>, <b>5 GB</b> or <b>Other</b>), then what the app does when the free space drops below it:</p>
+<ul>
+  <li><b>Automatic</b> (recommended): the oldest emails leave the phone until enough space is free again. A notification tells you up to which date they were removed; you have nothing to watch.</li>
+  <li><b>Suggest shortening the time span</b>: a notification warns you and opens the choice of how far back to keep emails.</li>
+  <li><b>Just warn me</b>: you free up the space yourself; in the meantime, no new email is kept on the phone.</li>
+</ul>
+<p>You are only warned once while space is short. In every case, no email is lost: everything stays on the server.</p>
+
+<h3>Keeping the latest emails (Trash, Sent)</h3>
+<p>At the top of each account's Trash and Sent, as in COURRIER ADRIEN for Windows: <b>Keep: All</b> (the starting choice) or <b>The latest…</b>, with a number from 50 to 5000. Emails beyond that number, the oldest ones, are then permanently deleted from the server, straight away and then each time the folder is opened. You are asked to confirm first. The current choice is in gold.</p>
+
+<h2 id="lire">Reading an email</h2>
+<ul>
+  <li>Swipe to go to the next or previous email.</li>
+  <li>The <b>star</b>, to the right of the header (From, To, Date), flags the email to follow up. You will find it in the Flagged line. If you hide the header (General settings, Reading emails section, <b>Show the header</b>), the star becomes a round button at the top right of the email.</li>
+  <li><b>Reply</b>, <b>Reply all</b>, <b>Forward</b> and <b>Resend</b> are at the bottom, with, on the second line, <b>Home</b>, <b>Write</b>, <b>Spam</b>, <b>Move</b> and <b>Delete</b>. <b>Spam</b> is deliberately placed far from <b>Delete</b>, so you do not tap it by mistake.</li>
+  <li><b>Forward</b> and <b>Resend</b> always include the email's attachments. To <b>reply and keep the attachments</b>, tap the <b>📎 Add the original attachments</b> button on the reply page (it turns gold; tap it again to remove them). Shortcut: a long press on <b>Reply</b> or <b>Reply all</b> directly offers <b>With the attachments</b>, like the right-click in COURRIER ADRIEN on Windows.</li>
+  <li><b>The title</b> is shown on 2 lines at most. In General settings, Reading emails section, <b>Email title</b> puts it on a single line, to save space, or shows it in full. A title cut off with “…” is shown in full when you tap it. The same setting applies to the black strip of web pages and attachments.</li>
+  <li><b>Images</b>: images coming from the Internet are hidden, as in standard email apps: the sender cannot know when you open their email. The <b>Show images</b> button, at the top of the email, shows them for that email. To always see them, tick <b>Show images</b> in General settings, Reading emails section. Images attached to the email are still shown.</li>
+  <li><b>Attached photos</b>: a photo sent as an attachment is shown below the text of the email; tap it to open it full size. To stop seeing them below the text, untick <b>Show attached photos below the text</b> in General settings, Reading emails section. They always stay in the list of attachments.</li>
+  <li>Tap an underlined address to open the contact's card, or create it.</li>
+  <li>Tap a <b>link</b> to open the page in the app (see below).</li>
+  <li><b>Reading without the buttons</b>: the small round button at the bottom right hides everything except the email itself (top bar, header, bottom buttons), in landscape as in portrait. It turns gold: tap it again to bring everything back. The app remembers your choice for the following emails. It also works in web pages, photos, PDFs, Word and Excel documents and videos.</li>
+  <li><b>Round buttons wherever you like</b>: General settings, Reading emails section, “Star and full-screen buttons” (the choice is in gold). <b>Fixed</b>, the starting choice: the star and the “without the buttons” button always stay in their corner. <b>Movable</b>: put your finger on them and drag them wherever you like; they keep that place, even after the app is closed. A simple tap still activates them. Going back to Fixed returns them to their corner.</li>
+</ul>
+<h3>Attachments</h3>
+<p>They open directly in the app, without going through another app:</p>
+<ul>
+  <li><b>Photos</b>: swipe to go from one photo to the next. To zoom, spread two fingers or double-tap the spot you want, then move the photo with one finger. Double-tap again to return to the whole photo.</li>
+  <li><b>PDF</b>, page after page. To zoom, spread two fingers or tap <b>+</b> and <b>−</b> at the top; the spot under your fingers stays in place.</li>
+  <li><b>Word</b> (.docx) and <b>Excel</b> (.xlsx), with their tables and images, as well as text files (.txt, .csv).</li>
+  <li><b>Attached web pages</b> (.htm, .html), in the app's browser, whether in an email you received or in the one you are writing. As in emails, their programs (JavaScript) are not run; a link tapped in the page opens the site normally. The <b>Browser</b> button hands them over to the phone's browser.</li>
+  <li><b>Videos</b> and <b>sounds</b>: tap the picture to pause or play again, and drag the slider to move forward. The <b>⛶</b> button shows the video full screen, in landscape if it is wider than it is tall. <b>Shrink</b> or the Back key leaves full screen.</li>
+</ul>
+<p>At the top, a black strip shows the email's subject, then the file name or the page title, each on its own line. Tap a title that is cut off to read it in full. At the bottom, the email's buttons are still available: <b>Reply</b>, <b>Delete</b>… act on the email you came from.</p>
+<p>If a file cannot be read, <b>Open with</b> hands it over to another app on the phone. Old Word and Excel formats (.doc, .xls) open in the phone app meant for them. The attachments panel saves any attachment in the folder of your choice.</p>
+<p><b>Sharing an email</b>: in an open email, the red share button, to the left of the magnifying glass, opens the phone's share menu (WhatsApp, SMS, Gmail, Drive, Notes…). With no attachment ticked, it shares the text of the email: subject, sender, date and message. To share attachments, first tick them in the attachments panel, then tap this button: only the ticked attachments are sent, without the text. WhatsApp does not accept photos and documents (PDF, Word…) in the same message: if you tick both, a <b>Warning: WhatsApp</b> window tells you. <b>Change the selection</b> unticks the attachment you have just ticked, so you can share in two goes; <b>Continue</b> keeps the selection, for another app such as Gmail or Drive.</p>
+<p><b>Searching for a word</b> in a PDF, a Word or Excel document or a text file: tap the magnifying glass 🔍 next to <b>Open with</b> and type the word. The places found are highlighted, the current one in orange, and ▲ ▼ go from one to the next. The magnifying glass stays gold while the search is open; tap it again, or the Back key, to close it. When the buttons are hidden, a round magnifying glass at the top right does the same thing. In a PDF, searching requires Android 15, or Android 12 and later with Google Play system updates up to date.</p>
+<h3>The built-in browser</h3>
+<p>A link tapped in an email opens in the app. The phone's Back key returns to the previous page, then to the email. A file offered by the page (PDF, Word, Excel…) is downloaded and then also opened in the app. A photo downloaded from a page (Pinterest…) is saved in the attachments folder.</p>
+<ul>
+  <li><b>PUB</b> crossed out: the page's ads are blocked, and the button shows how many (for example <s>PUB 12</s>). Tap it to reload the page with its ads (<b>PUB</b> not crossed out), if a site refuses to show without them. On YouTube, this button does not appear: its terms of use forbid removing its ads. Likewise, a YouTube video placed in another site keeps its ads.</li>
+  <li><b>Videos in pages</b> (YouTube…): the player's two arrows show the video full screen, in landscape. The same arrows or the Back key leave full screen.</li>
+  <li><b>Browser</b> opens the same page in the phone's usual browser (Chrome, Samsung Internet…), never in another app.</li>
+  <li><b>Page address</b>: it is shown at the top, on a black strip. <b>Copy</b> puts it on the clipboard, to paste it in an email or a message; the copied address is then highlighted in red, in white letters, until the next page.</li>
+  <li><b>Search in the built-in browser</b>: tap the magnifying glass 🔍 and type a word; the search happens with each letter, and ▲ ▼ go from one place found to the next. Tap the magnifying glass again to close it.</li>
+  <li><b>Share the page</b>: the red share button, next to the magnifying glass, sends the page's title and address through the phone's share menu (WhatsApp, SMS, Gmail…), as for an email. It does not appear for an attachment.</li>
+  <li>In SIMPLE mode, the address, Copy and the magnifying glass are hidden, here as in attachments; in CUSTOM mode, “Copy the address” and “Search in the built-in browser” are ticked separately.</li>
+</ul>
+<p>General settings, Reading emails section: <b>Open links in the app</b> and <b>Block ads on web pages</b>. Untick the first box so that links open in your usual browser.</p>
+
+<h2 id="ecrire">Writing an email</h2>
+<ul>
+  <li>Tap <span class="bouton">Write</span>. Addresses are suggested as you type, from the phone's contacts. At the end of the To, Cc and Bcc lines, the <b>single silhouette</b> icon lets you choose from your contacts.</li>
+  <li><b>Writing to one or more groups</b>, as in COURRIER ADRIEN for Windows: the <b>two silhouettes</b> icon, at the end of the line, opens the <b>Groups</b> page (the address book's folders), with a box in front of each one. Choose at the top where to add the addresses (<b>Add to</b>: To, Cc or Bcc), tick one or more groups, then <b>Write to all</b>. To take only some of them, <b>Choose members</b> shows the members of the ticked groups, all ticked to start with: untick those to leave out, then <b>Write to all</b>. You then return to the email, with the addresses added. When only one group is ticked, swipe left or right on the list of members to go to the next or previous group, as from one email to another (<b>Swipe for the next or previous email</b> setting).</li>
+  <li><b>+ Cc</b> and <b>+ Bcc</b> add recipients. <b>Read receipt</b> asks the recipient for a confirmation, which they are free not to give.</li>
+  <li><b>Macro</b> inserts ready-made text. You prepare it in General settings, Macros section. With the <b>None</b> trigger, the text is inserted at the cursor.</li>
+  <li>A web address typed in the email (www…, https://…) becomes a clickable link for the recipient.</li>
+  <li><b>Draft</b> keeps the email for later. In the Drafts folder, <b>Edit this draft</b> picks it up again.</li>
+</ul>
+<h3>Delayed sending</h3>
+<p>In General settings, Sending section, you can delay sending or choose a departure time. The email then waits in the <b>Outbox</b>, where you can still edit or delete it. A long press on <span class="bouton">Send</span> sends it straight away. The time left before departure is shown to the second, in the Outbox and on the home screen.</p>
+<h3>Without a network</h3>
+<p>The email waits in the Outbox and leaves by itself when the connection returns. It is only removed from it once it has really been sent.</p>
+
+<h2 id="modeles">Email templates</h2>
+<p>General settings, <b>Email templates</b> section: like the MODÈLES window of COURRIER ADRIEN for Windows. Each account has two templates: <b>New message</b> and <b>Reply / Forward</b>. The template is shown as it will be sent; type directly into it.</p>
+<ul>
+  <li><b>Bold</b>, <b>Italic</b>, <b>Underline</b>, <b>Strikethrough</b> and <b>Colour</b> format the selected text. <b>Separator</b> adds a red line.</li>
+  <li><b>Image</b> adds a photo from the phone (reduced to stay light) or an image already online, whose link you give. A second, optional link makes the image clickable (a logo that opens your website, for example).</li>
+  <li><b>Cursor</b> places the red dot where you will start typing when the template opens.</li>
+  <li><b>Copy the “new” one</b> copies the New message template into Reply / Forward. <b>Copy to…</b> copies both templates to another account. <b>Save</b> keeps your changes.</li>
+  <li><b>Sync with the PC</b>: templates changed on one side are also changed on the other; for the same template changed on both sides, the most recent one wins. The <b>Email templates</b> box in the Windows sync section does it at each TÉL connection.</li>
+</ul>
+<h2 id="adresses">The address book</h2>
+<p>The <span class="bouton">Addresses</span> button on the home screen opens the app's address book, the same as the one in COURRIER ADRIEN for Windows: same contacts, same folders. It belongs to the app: changing Google account or SIM card does not make it lose anything. The phone's contacts are kept separate.</p>
+<ul>
+  <li><b>Receive from COURRIER</b> copies the PC's address book to the phone for the first time (the phone must be connected with the TÉL button).</li>
+  <li>After that, <b>Sync with the PC</b> makes the two address books identical: what was added, changed or deleted on one side is also added, changed or deleted on the other. A card changed on both sides keeps the most recent change, field by field; for notes, both texts are kept. A card deleted on one side but changed on the other is kept. A folder deleted or renamed on one side is also deleted or renamed on the other, unless it still contains a contact on the other side. To have it done by itself at each TÉL connection, tick <b>Addresses</b> in General settings, Windows sync section.</li>
+  <li>From the PC, the <b>Synchronisation des carnets d'adresses</b> button, at the top of COURRIER's ADRESSES window, does the same sync, without touching the phone. Each sync started from the phone shows two windows: <b>Before</b> (grey background), what was exchanged; then, after <b>OK</b>, <b>After</b>, a check done again straight away: golden yellow background if everything is identical, salmon if differences remain. Its <b>Importer contacts tél.</b> and <b>Envoyer aux contacts tél.</b> buttons concern Android's contacts, not this address book.</li>
+  <li>Before each copy, sync or change (move, deletion…), the phone's address book is kept as a dated copy (the last 50). <b>Restore the address book</b>, at the top of the screen, opens the list of these copies: date and time, number of contacts and folders. Each line is the state of the address book <b>before</b> the change made at that time. Tap the one you want back, then <b>Restore</b>. The current state is also kept first: so you can go back. On the PC, the <b>Restaurer le carnet d'adresses COURRIER ADRIEN Windows</b> button does the same.</li>
+  <li>At the bottom of the screen, <b>Import: Phone</b> adds the phone's contacts to the address book, without changing them; <b>Import: CSV</b> adds the contacts of a CSV file (the one exported by COURRIER ADRIEN for Windows, or an Excel file saved as CSV). A contact already there (same name and same email, or same number) is not added a second time: only its empty fields are filled in. The address book is kept before each import: <b>Restore the address book</b> undoes it. <b>Export: CSV</b> saves the whole address book in a CSV file, in the same format as COURRIER ADRIEN for Windows, which also opens in Excel.</li>
+  <li>Choose a folder or <b>All contacts</b>, and search for a name, an address, a number or a word in the notes. The <b>✕</b> at the end of the line clears the search in one go.</li>
+  <li>As in the PC's ADRESSES window, tap a contact to <b>select</b> it (wheat background); you can select several, <b>Deselect all</b> releases them. The bottom buttons act on the selection: <b>Show</b> (the card), <b>Copy to…</b>, <b>Move to…</b>, then <b>Call</b>, <b>SMS</b> (opens the SMS page, see below), <b>Edit</b>, <b>Delete</b>. To write to the selected contacts, tap <span class="bouton">Write</span> in the bottom bar. <b>Move to…</b> takes the contact out of its folder into the one chosen; <b>Copy to…</b> also leaves it in its old place, and lets you tick several folders. <b>New contact</b>, at the top, creates a contact.</li>
+  <li><b>Folders</b> opens the list of folders, each with its tick box and its number of contacts. At the top: <b>Show</b> shows the contacts of the ticked folders, with a box in front of each and its buttons at the bottom: <b>Show</b>, <b>Edit</b>, <b>Write</b> / <b>Copy to…</b>, <b>Move to…</b> / <b>Call</b>, <b>SMS</b>, <b>Delete</b>; <b>New</b> creates a folder; <b>Rename</b> renames the ticked folder; <b>Delete</b> deletes the ticked folders, <b>with the contacts</b> or <b>keeping the contacts</b>.</li>
+  <li>A card can have two addresses: <b>Email</b> and <b>Email 2</b>, as in COURRIER ADRIEN for Windows. With two addresses, <b>Write</b> asks which one to use, or both. Both are suggested when you write, and follow the sync.</li>
+  <li>An address tapped in an email opens its card, or a new contact already filled in. The addresses suggested when you write come from this address book.</li>
+</ul>
+<h2 id="todo">The TODO (reminders)</h2>
+<p>General settings, <b>TODO</b> section, opens your scheduled reminders, like the TODO window of COURRIER ADRIEN for Windows; the number of upcoming reminders is shown next to it.</p>
+<ul>
+  <li><b>New reminder</b>: the date (tap it for the calendar), the time (type 0920, the colon is added by itself), the text and how often: just once, every day, every week, every month or every year. Tap a reminder in the list to edit or delete it.</li>
+  <li>At the set time, the phone rings, even if the app is closed. <b>OK</b> on the notification marks the reminder as done. Tapping it opens the TODO: tick the reminders to postpone, choose <b>Postpone by</b> (10 minutes, 1 hour, tomorrow, in a week, or a precise date and time), then <b>Postpone</b>. A repeating reminder (every month…) continues its series; postponing makes a one-off copy of it.</li>
+  <li>If the TODO says the phone does not allow reminders to the exact minute, tap <b>Allow</b>: otherwise a reminder may arrive up to 10 minutes late.</li>
+  <li>Likewise, if it says the reminder pop-up is not allowed, tap <b>Allow</b> then turn the permission on: otherwise the reminder only appears as a banner, for about a minute, at the top of the screen.</li>
+  <li><b>A separate TODO icon on the phone's screen:</b> in the TODO, tap <b>Add to home screen</b> and confirm. Another way: long press the COURRIER ADRIEN icon, then tap <b>TODO</b>, or drag it onto the home screen.</li>
+  <li><b>Sync with the PC</b> makes the phone's TODO and that of COURRIER ADRIEN for Windows identical: a reminder added, changed or deleted on one side is also added, changed or deleted on the other; if it was changed on both sides, the most recent change stays. To have it done by itself at each TÉL connection, tick <b>TODO</b> in General settings, Windows sync section.</li>
+</ul>
+
+<h2 id="spam">Spam</h2>
+<p>The <span class="bouton">Spam</span> button moves the email to the account's spam folder and blocks its sender: their next emails will go straight to that folder. From the spam folder, <span class="bouton">Not spam</span> puts the email back in the inbox and unblocks the sender. For several emails at once, long press in the list, tick them, then tap <span class="bouton">Spam</span> or <span class="bouton">Not spam</span>.</p>
+<p>The complete list is in General settings, Spam section, <b>Blocked senders</b>, with the date each address was marked as spam. <b>By date deleted</b> puts the most recent at the top, <b>A → Z</b> sorts them alphabetically. Addresses blocked before 16 October 2026 have no date: they are at the end. Tick one or more addresses, then tap <b>Not spam</b> to unblock them. You can also search for an address there, and sync the list with COURRIER ADRIEN for Windows, dates included.</p>
+
+<h2 id="rss">RSS to Email</h2>
+<p>Receive new articles from your favourite websites as emails, in the account of your choice. It is in General settings, RSS feeds section.</p>
+<ul>
+  <li>Choose the account, tap <b>+ Feed</b>, type the website's address then tap <b>Find the feed</b>.</li>
+  <li>If the site has no feed, <b>Create a feed for this page</b> makes one, when possible. The page is then read again at most once an hour.</li>
+  <li>Only articles published after the feed is added arrive. <b>Retrieve older articles</b>, by tapping the feed in the list, delivers the latest ones published.</li>
+  <li>The box in front of each feed, and the <b>Check this account's feeds on this phone</b> box, pause a feed or a whole account on this phone, without deleting anything. <b>Tick all</b> and <b>Untick all</b> act on all the feeds of the chosen account. When they are turned back on, what was published during the pause is not delivered. This setting belongs to the phone: it changes nothing on the PC.</li>
+  <li><b>Check</b> does not wait for the next check. How often feeds are checked is set on the same screen: Android may shift it a little.</li>
+</ul>
+<p>Outlook accounts cannot receive feeds.</p>
+
+<h2 id="mailing">MAILING (bulk sending)</h2>
+<p>Send the same message, a newsletter for example, to many recipients, one by one, with a pause between two emails, like the MAILING of COURRIER ADRIEN for Windows. It is in General settings, <b>Mailing</b> section (visible in EXPERT mode, or in CUSTOM if the Mailing box is ticked), <b>MAILING</b> line.</p>
+<ul>
+  <li>Choose the <b>Sender account</b>, type the <b>Subject</b>, then <b>LOAD HTML</b>: the .html file that will be the text of the message.</li>
+  <li><b>Recipients</b>: <b>LOAD CSV</b> (one address per line), <b>LOAD ADDRESS FOLDER</b> (a folder of the address book) or <b>LOAD EXCEL</b> (an .xlsx workbook: choose the sheet; the Email column is used if there is one). Duplicates are removed. Old .xls workbooks must be saved as .xlsx.</li>
+  <li><b>Interval between emails</b>: from 10 to 300 seconds. Set it according to your provider's sending limit.</li>
+  <li><b>START SENDING</b> asks for confirmation (subject, number of addresses, account, interval). Progress is shown (for example 120 / 850), with the time before the next email, and a notification stays visible during the whole sending, even with the app closed. The <b>Sending log</b> shows each address sent to.</li>
+  <li><b>PAUSE</b> / <b>CONTINUE</b> suspends sending. <b>STOP</b> interrupts it; <b>RESUME</b> starts again from the next address, even after closing the app or switching off the phone. If the network is cut, the same address is tried again when it returns.</li>
+  <li>For a long sending with the screen off, set the app's battery use to <b>Unrestricted</b>: the <b>OPEN THE APP SETTINGS</b> button takes you there. Since Android 15, the phone suspends this kind of sending after 6 hours in a row: open the app then tap <b>RESUME</b>.</li>
+</ul>
+
+<h2 id="sms">Group text messages (SMS)</h2>
+<p>Like the SMS module of COURRIER ADRIEN for Windows: you write a text message only once in the app, and it prepares it for each recipient, one after the other. The <b>SMS</b> page opens with the <b>SMS</b> button of the address book (with the selected contacts), or with General settings, <b>Mailing</b> section, <b>SMS</b> line.</p>
+<ul>
+  <li><b>Recipients</b>: type numbers, or tap at the end of the line the <b>single silhouette</b> icon (address book contacts who have a mobile number) or the <b>two silhouettes</b> icon (groups, with a choice of members, as for emails). <b>Load CSV</b> reads a file: number in the Portable or Mobile column, name in the Nom column.</li>
+  <li><b>Message</b>: <b>{nom}</b> is replaced by each contact's name. The app shows how many SMS the text takes up and the estimated sending time.</li>
+  <li><b>Interval</b> between two text messages: <b>20 seconds minimum</b>, for safety, because carriers block the line if messages are sent in bursts.</li>
+  <li><b>Send</b>: the phone's Messages app opens on the first recipient, with the text already typed. Tap Send in Messages, then the phone's back arrow. At the end of the interval, Messages reopens by itself on the next recipient, and so on until the last one. It is the phone that sends each text message: Google does not allow an app to do it for you.</li>
+  <li><b>Pause</b> stops the sequence, <b>Resume</b> starts it again; <b>Skip</b> skips the next recipient; <b>Cancel sending</b> stops sending for good. If you leave the page or the app, sending resumes at the right place, with the same list and the same message. The <b>Sending log</b> keeps a record of each recipient.</li>
+</ul>
+
+<h2 id="notifications">Notifications</h2>
+<p>Answer <b>Allow</b> when the app asks, otherwise neither notifications nor badges are shown. Everything is set account by account, on the account page: whether to notify, sound, checking while the app is on screen and in the background.</p>
+<p>General settings, Notifications section, adds quiet hours and the option to hide the email's subject.</p>
+<p>Each account's page has three checking rhythms, all visible and adjustable: nothing is done “behind your back”.</p>
+<p><b>Checking while the app is on screen</b> (the app is displayed):</p>
+<ul>
+  <li><b>Inbox</b>: <b>As soon as an email arrives (push)</b>, offered by default. The server tells the app as soon as an email arrives: it appears by itself, without waiting. The same goes for an email read or deleted on another device. You can choose a rhythm instead, from 5 minutes to 24 hours. Outlook and POP3 accounts, which cannot notify, are checked at the chosen rhythm.</li>
+  <li><b>Other folders</b>: every 2, 5 (offered by default), 10, 15 or 30 minutes. Push only watches the inbox: an email sent, or filed in a folder from another device, appears in the folder, and in the search, at this rhythm. With push, the inbox is also read again at this rhythm, for safety. POP3 accounts do not have this line: their whole mailbox is checked in one go.</li>
+</ul>
+<p><b>Background checking</b> (the app is closed, or hidden behind another one, screen off included): <b>Inbox and folders</b>, from 5 minutes to 24 hours. As soon as you leave the app, listening stops and this rhythm takes over, for the inbox as for the other folders, whether the account can notify or not. When the phone sleeps for a long time without moving, Android may space out these checks: it decides the exact moment. On Samsung, so that they do not stop, put the app among the “never sleeping apps” (Settings › Battery › Background usage limits).</p>
+<p>Opening a folder always updates it immediately, whatever rhythm is chosen; pulling the screen down checks the inbox and the other folders straight away.</p>
+<p>The badge on the icon shows the number of unread emails in the inboxes being watched. It follows the counters immediately: reading, deleting, spam, moving.</p>
+
+<h2 id="reglages">Settings</h2>
+<p><b>General settings</b> applies to all accounts: confirmations, swiping, images, text size, attachments folder, light or dark look. The small arrows ▲ and ▼ at the end of each section's banner move it up or down: arrange the sections in the order that suits you, it is remembered.</p>
+<h3>The app's colours</h3>
+<p>General settings, Appearance section, <b>App colours</b>: choose for yourself the colour of unread, read and selected emails (background and text), of the top and bottom bars, of the banners, of the lit buttons and of the screens' background. Tap a colour: pick a ready-made one, then fine-tune it with <b>Hue</b>, <b>Saturation</b> and <b>Lightness</b>; the preview shows the result before you confirm. Colours are set separately for the light look and for the dark look. <b>Default</b> resets one colour to its original, <b>Reset everything to default</b> resets them all.</p>
+<h3>Themes</h3>
+<ul>
+  <li><b>Save as theme</b> keeps all your current colours under a name (“Midnight blue”…), those of the light look as well as the dark one. The button is gold as long as the colours shown are not saved.</li>
+  <li>The <b>Theme</b> menu lists your themes: choosing one applies it immediately. <b>Original</b>, always at the top, returns to the original colours.</li>
+  <li>For the theme shown: <b>Rename</b>, <b>Delete</b> (the colours on screen do not change), and <b>Share</b>, which sends it as a small file by email, WhatsApp…</li>
+  <li>A theme you received (a file ending in .theme): save it on the phone, then tap <b>Import a theme</b> and choose it. A preview is shown, then <b>Add</b>. The file only contains colours, never an account or an address.</li>
+</ul>
+<p>The <b>account page</b> applies to a single account: signature, notifications, default sending account. Tap the account in the Accounts screen to open it.</p>
+<h3>Display mode</h3>
+<p>At the top of General settings, like the MODE button of COURRIER ADRIEN for Windows: <b>SIMPLE</b> hides the advanced features (Macros, Email templates, Spam, RSS feeds, Mailing, Windows sync, Status), <b>EXPERT</b> shows everything, <b>CUSTOM</b> lets you tick what should appear. The chosen mode is in gold. Only what is shown changes: nothing is deleted, templates still apply and syncs still happen.</p>
+<h3>Secret code</h3>
+<p>In General settings, <b>Secret code</b> section, tick “Ask for a secret code when opening” and choose 4 digits, typed twice. The app then asks for them each time it starts, and when you come back to it after more than a minute elsewhere. Unticking the box (current code required) removes it; “Change the code” replaces it. After 5 mistakes, you must wait 30 seconds. Remember your code well: if you forget it, you must clear the app's data (phone Settings &gt; Apps &gt; COURRIER ADRIEN &gt; Storage) and copy its accounts again from COURRIER ADRIEN for Windows.</p>
+
+<h2 id="windows">With COURRIER ADRIEN for Windows</h2>
+<p>If you also use COURRIER ADRIEN on your PC, the phone and the PC can share your accounts, macros, sounds, templates, TODO, your spam list and your RSS feeds, directly, without any intermediate file. COURRIER ADRIEN for Windows is in French: its buttons and windows are named here as they appear there.</p>
+<ul>
+  <li>Connect the phone with the <b>TÉL</b> button of COURRIER ADRIEN.</li>
+  <li>In the <b>COMPTES</b> window, click <b>Synchro vers COURRIER ADRIEN ANDROID</b> to do everything at once. Each window also has its own <b>Synchro COURRIER ANDROID</b> button: SPAM, SONS, MACROS, MODÈLES, RSS to EMAIL and TODO.</li>
+  <li>There is nothing to touch on the phone: it does the sync by itself, then a summary is shown in the <b>Sync with COURRIER ADRIEN (Windows)</b> window. Tap <b>OK</b> to close it.</li>
+</ul>
+<h3>Sync or copy?</h3>
+<ul>
+  <li><b>Two-way sync</b> for addresses, macros, RSS feeds, templates, the TODO and spam: what is added, changed or deleted on one side is also added, changed or deleted on the other.</li>
+  <li><b>Macros:</b> the <b>Sync with the PC</b> button of the Macros screen does the sync from the phone. A macro changed on both sides is not lost: the PC's version is kept, and the phone's is added with “(Android)” at the end of its name. Then delete the one you do not want.</li>
+  <li><b>Account sounds:</b> they come from the PC, because the phone is only used to choose a sound for each account.</li>
+</ul>
+<h3>Syncing the spam list</h3>
+<p>In the <b>SPAM</b> window of COURRIER ADRIEN, click <b>Synchro COURRIER ANDROID</b>. The first time, tick Liste de spam, click Envoyer au téléphone, then tap <b>Copy</b> on the phone.</p>
+<p>After that, this button is enough. On the phone, the <b>Sync with the PC</b> button of the Blocked senders screen does the same thing. The two lists become identical again, with the senders blocked or unblocked on each side. The phone must be connected with the TÉL button.</p>
+<h3>Syncs to do</h3>
+<p>In General settings, <b>Windows sync</b> section, tick what should be synced with COURRIER ADRIEN: spam, addresses, macros, email templates, account sounds, RSS feeds, TODO. Everything goes both ways, except sounds, which come from the PC. Nothing ticked: no sync.</p>
+<p>When the phone is connected to the PC (<b>TÉL</b> button, by cable or Wi-Fi), the <b>Syncs to do with the PC</b> window opens (straight away if the app is open, otherwise the next time it opens) if there are changes on either side. For each ticked box, it says how many changes will go from the PC to the phone and from the phone to the PC. <b>Confirm</b> does these syncs; <b>Later</b> does nothing.</p>
+<p>Under each ticked box, <b>Confirm each time</b>: <b>Yes</b> (to start with) = the sync goes through this window and waits for your confirmation; <b>No</b> = it happens by itself as soon as the phone is connected, without a window. Account sounds are always copied by themselves. The <b>Sync with the PC</b> button does the ticked syncs without waiting.</p>
+<p>A first sync of the spam list (see above) must be done first: it links the two apps securely.</p>
+<h3>Shared RSS feeds</h3>
+<p>A feed added, deleted or renamed on one device is also added, deleted or renamed on the other at the sync. The <b>Sync with the PC</b> button of the RSS to Email screen does it from the phone, without waiting for the automatic sync. Feeds copied from the PC are checked by the PC: if you do not tick the <b>“Also check the feeds copied from the PC”</b> box of the RSS to Email screen, their articles do not arrive while the PC is off. If you tick it, the phone and the PC both check them, without duplicates: an article that has already arrived (even in the trash or spam) is not delivered again, provided COURRIER ADRIEN for Windows is up to date.</p>
+<p><a href="https://github.com/courrier-adrien/courrier/releases/latest">Download COURRIER ADRIEN for Windows</a></p>
+
+<h2 id="probleme">If something goes wrong</h2>
+<ul>
+  <li>General settings, Status section, <b>Account status</b>: shows for each account the last successful check and the last error.</li>
+  <li><b>“COURRIER Windows must be updated”</b>: since version 1.30, the link with the PC is protected, and the phone only answers an up-to-date COURRIER ADRIEN for Windows. Install its latest version: nothing is lost, and the sync then resumes normally.</li>
+  <li><b>App log</b>: records what the app does. <b>Send the log</b> prepares it as an email attachment for support. The log is written in French.</li>
+</ul>
+<p>For any question: <a href="mailto:adrienmel@gmail.com">adrienmel@gmail.com</a></p>
+
+</body>
+</html>
