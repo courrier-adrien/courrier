@@ -13,6 +13,8 @@ Gratuite, sans publicité ni pisteur. Elle réunit tous vos comptes email dans u
 et peut copier vos comptes depuis COURRIER sur le PC, puis synchroniser carnet d'adresses, TODO, macros,
 modèles, flux RSS et liste de spam.
 
+**[Mode d'emploi de la version Android](https://courrier-adrien.github.io/courrier/mode-emploi-android.html)** (le même que dans l'appli : Réglages > Mode d'emploi).
+
 ## Fonctionnalités
 
 - Plusieurs comptes mail dans la même fenêtre (IMAP, Outlook via Microsoft Graph).
