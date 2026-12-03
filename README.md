@@ -4,6 +4,15 @@ Client mail multi-comptes pour Windows (IMAP / Outlook), écrit en Python avec P
 
 > *English: COURRIER is a free multi-account email client for Windows (IMAP / Outlook), written in Python / Qt. The interface is in French. Free for non-commercial use.*
 
+## Version Android
+
+**COURRIER ADRIEN pour Android** est disponible sur Google Play :
+**[Installer depuis Google Play](https://play.google.com/store/apps/details?id=fr.courrieradrien.android)**
+
+Gratuite, sans publicité ni pisteur. Elle réunit tous vos comptes email dans une appli simple et lisible,
+et peut copier vos comptes depuis COURRIER sur le PC, puis synchroniser carnet d'adresses, TODO, macros,
+modèles, flux RSS et liste de spam.
+
 ## Fonctionnalités
 
 - Plusieurs comptes mail dans la même fenêtre (IMAP, Outlook via Microsoft Graph).
