@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-03 16h27"
+VERSION_BUILD = "2026-12-03 18h20"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -25139,6 +25139,14 @@ class DialogueAbonnementsRSS(QDialog):
         btn_copier_url.clicked.connect(self._copier_url_flux)
         ligne_url_selection.addWidget(self.champ_url_selection, 1)
         ligne_url_selection.addWidget(btn_copier_url)
+        # 03/12/2026 (demandé) : changer l'adresse sans supprimer/recréer le
+        # flux. Par une petite fenêtre comme « Renommer », pas en tapant dans
+        # le champ : c'était l'ambiguïté qui avait fait retirer l'ancien
+        # « Enregistrer l'URL » le 18/08.
+        self.btn_modifier_url = QPushButton("  Modifier l'adresse  ")
+        self.btn_modifier_url.setStyleSheet(STYLE_BOUTON)
+        self.btn_modifier_url.clicked.connect(self._modifier_url_flux)
+        ligne_url_selection.addWidget(self.btn_modifier_url)
         # 04/11/2026 : comme MACROS, SONS, MODÈLES et SPAM (synchro depuis le 18/11/2026)
         btn_copier_tel = QPushButton("  Synchro COURRIER ANDROID  ")
         btn_copier_tel.setStyleSheet(STYLE_BOUTON)
@@ -25199,6 +25207,7 @@ class DialogueAbonnementsRSS(QDialog):
         self.btn_monter.setEnabled(est_un_flux and mode_manuel)
         self.btn_descendre.setEnabled(est_un_flux and mode_manuel)
         self.champ_url_selection.setEnabled(est_un_flux)
+        self.btn_modifier_url.setEnabled(est_un_flux)
 
     def _sur_selection_flux(self):
         """Remplit le champ URL avec l'adresse du flux tout juste
@@ -25222,6 +25231,45 @@ class DialogueAbonnementsRSS(QDialog):
         QApplication.clipboard().setText(texte)
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
         self.lbl_statut.setText("Adresse copiée dans le presse-papier.")
+
+    def _modifier_url_flux(self):
+        """Change l'adresse du flux sélectionné (03/12/2026). Le flux garde
+        son id, son nom, son compte et sa place ; la mémoire liée à l'ancienne
+        adresse est effacée, comme pour un flux neuf : à la prochaine
+        vérification, les articles déjà publiés sont marqués « vus » sans
+        être déposés (pas d'avalanche)."""
+        item = self.liste_flux.currentItem()
+        id_flux = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if not id_flux:
+            return
+        donnees = charger_abonnements_rss()
+        flux = next((f for f in donnees.get("flux", []) if f.get("id") == id_flux), None)
+        if not flux:
+            return
+        from PySide6.QtWidgets import QInputDialog
+        nouvelle_url, ok = QInputDialog.getText(
+            self, "Modifier l'adresse du flux",
+            f"Nouvelle adresse du flux « {flux.get('nom', '')} » :",
+            text=flux.get("url", ""))
+        nouvelle_url = nouvelle_url.strip() if ok else ""
+        if not nouvelle_url or nouvelle_url == flux.get("url", ""):
+            return
+        if any(f.get("url") == nouvelle_url and f.get("id") != id_flux
+               for f in donnees.get("flux", [])):
+            self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
+            self.lbl_statut.setText("Cette adresse est déjà celle d'un autre flux.")
+            return
+        flux["url"] = nouvelle_url
+        for cle in ("items_vus", "etag", "last_modified", "site_lien",
+                    "site_description", "page_derniere_visite"):
+            flux.pop(cle, None)
+        sauvegarder_abonnements_rss(donnees)
+        self._rafraichir_flux_compte(selectionner_id=id_flux)
+        self._sur_selection_flux()
+        self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
+        self.lbl_statut.setText(
+            "Adresse modifiée — seuls les articles publiés à partir de maintenant seront livrés."
+        )
 
     def _basculer_tri(self):
         donnees = charger_abonnements_rss()
@@ -36603,7 +36651,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.95")
+        self.setWindowTitle("COURRIER ADRIEN 1.96")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -42553,7 +42601,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.95 du 03/12/2026 à 16h27")
+        lbl_version = QLabel("Version 1.96 du 03/12/2026 à 18h20")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
