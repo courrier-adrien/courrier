@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-02 20h35"
+VERSION_BUILD = "2026-12-03 11h58"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -5256,6 +5256,8 @@ FICHIER_MODE_AFFICHAGE = os.path.join(DOSSIER_APP, "mode_affichage.json")
 
 # (clé, libellé, explication) — dans l'ordre des barres
 BOUTONS_MODULABLES = [
+    # Barre des applis intégrées, tout en haut (03/12/2026, voir applis_integrees.py)
+    ("applis",   "APPLIS",       "Barre du haut COURRIER | TABLEUR… : les autres logiciels ouverts dans COURRIER"),
     ("controle", "CONTRÔLE",     "Poste de contrôle : ce que fait COURRIER, compte par compte"),
     ("macros",   "MACROS",       "Actions automatiques enregistrées, avec leur bouton en bas"),
     ("modeles",  "MODÈLES",      "Textes tout prêts à reprendre dans un nouveau message"),
@@ -5293,6 +5295,45 @@ def sauver_mode_affichage(config):
             json.dump(config, f, ensure_ascii=False, indent=2)
     except Exception as e:
         print(f"[MODE] Enregistrement impossible : {e}")
+
+
+# ── Défilement de la liste des comptes (03/12/2026, demande d'un
+# utilisateur à 24 comptes : la liste poussait la fenêtre hors de l'écran).
+# Réglage « Défilement des comptes à partir de : N » dans la fenêtre des
+# comptes : les N premiers comptes restent affichés, une barre de
+# défilement donne accès aux suivants (N = dernier compte visible). Case vide par défaut = pas de
+# défilement, tous les comptes affichés ; sinon 4 minimum (1, 2 et 3
+# refusés). Cherche [DEFILEMENT-COMPTES].
+FICHIER_DEFILEMENT_COMPTES = os.path.join(DOSSIER_APP, "defilement_comptes.json")
+DEFILEMENT_COMPTES_MIN = 4
+
+
+def charger_defilement_comptes():
+    """Numéro du compte à partir duquel la liste défile (>= 4), ou None
+    (case vide : pas de défilement)."""
+    try:
+        with open(FICHIER_DEFILEMENT_COMPTES, encoding="utf-8") as f:
+            n = json.load(f).get("a_partir_de")
+        n = int(n)
+        return n if n >= DEFILEMENT_COMPTES_MIN else None
+    except Exception:
+        return None
+
+
+def nb_comptes_affiches(nb_comptes):
+    """Nombre de lignes affichées sans défiler dans la liste des comptes."""
+    n = charger_defilement_comptes()
+    # n = dernier compte visible (03/12/2026, demandé : 9 = 9 comptes vus)
+    return nb_comptes if n is None else min(nb_comptes, n)
+
+
+def sauver_defilement_comptes(n):
+    """n = None (case vide) ou un nombre >= 4."""
+    try:
+        with open(FICHIER_DEFILEMENT_COMPTES, "w", encoding="utf-8") as f:
+            json.dump({"a_partir_de": n}, f)
+    except Exception as e:
+        print(f"[DEFILEMENT-COMPTES] Enregistrement impossible : {e}")
 
 
 def boutons_caches_du_mode(config):
@@ -36503,7 +36544,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN — 02/12/2026 20h35")
+        self.setWindowTitle("COURRIER ADRIEN — 03/12/2026 11h58")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -36610,6 +36651,7 @@ class ClientMail(QMainWindow):
                 pass
         self.setStyleSheet(STYLE_GLOBAL)
         self.init_ui()
+        self._installer_applis_integrees()
         # Installer le filtre global après init_ui (liste_messages doit exister)
         QApplication.instance().installEventFilter(self)
         # Charger les compteurs de non-lus
@@ -37634,10 +37676,17 @@ class ClientMail(QMainWindow):
         # n'était que décoratif, sans rôle fonctionnel.)
 
         self.liste_comptes = QListWidget()
-        self.liste_comptes.setFixedHeight(sum(not est_compte_factice(c) for c in COMPTES) * 32 + 4)
-        self.liste_comptes.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.liste_comptes.setFixedHeight(
+            nb_comptes_affiches(sum(not est_compte_factice(c) for c in COMPTES)) * 32 + 4)
+        # Barre de défilement au-delà du réglage [DEFILEMENT-COMPTES]
+        self.liste_comptes.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
         self.liste_comptes.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.liste_comptes.setStyleSheet("""
+            QScrollBar:vertical { background: #000000; width: 32px; }
+            QScrollBar::handle:vertical { background: #A52A2A; min-height: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }
+            QScrollBar::handle:vertical:hover { background: #c03030; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: #000000; }
             QListWidget {
                 background-color: #1e1e1e; color: white;
                 border: none; outline: none;
@@ -42236,6 +42285,26 @@ if (typeof module === 'object') {
         # nouveau une fois éteint
         self._appliquer_mode_affichage()
 
+    def _installer_applis_integrees(self):
+        """Barre COURRIER | TABLEUR… tout en haut : les autres logiciels
+        ouverts dans COURRIER, en onglet, côte à côte ou en fenêtre
+        (03/12/2026, demandé ; tout est dans applis_integrees.py). Cachée en
+        mode SIMPLE comme les autres boutons modulables (clé "applis")."""
+        self.hote_applis = None
+        try:
+            # COURRIER.exe lance ce fichier par runpy : son dossier n'est pas
+            # dans sys.path (« No module named 'applis_integrees' », 03/12/2026)
+            dossier = os.path.dirname(os.path.abspath(__file__))
+            if dossier not in sys.path:
+                sys.path.append(dossier)
+            from applis_integrees import HoteApplis
+            self.hote_applis = HoteApplis(self)
+        except Exception as e:
+            print(f"[APPLIS] Barre des applis indisponible : {e}")
+            return
+        self._widgets_modulables["applis"] = [self.hote_applis.barre]
+        self._appliquer_mode_affichage()
+
     def ouvrir_mode_affichage(self):
         """Bouton MODE : fenêtre SIMPLE / EXPERT / PERSONNALISÉ."""
         DialogueModeAffichage(self, self._appliquer_mode_affichage).exec()
@@ -42425,7 +42494,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version du 02/12/2026 à 20h35")
+        lbl_version = QLabel("Version du 03/12/2026 à 11h58")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -44763,6 +44832,11 @@ if (typeof module === 'object') {
             self._key_states = {}
 
             def poll_keys():
+                # Frappe dans une appli intégrée (TABLEUR...) : rien pour COURRIER
+                # (Maj+flèches, Ctrl+A, +/− de zoom) — 03/12/2026
+                hote_applis = getattr(self, 'hote_applis', None)
+                if hote_applis is not None and hote_applis.clavier_dans_appli():
+                    return
                 # Zoom : avec QWebEngineView (widget Qt normal), underMouse()
                 # suffit — plus besoin du hack GetCursorPos/WindowFromPoint
                 # qui compensait l'absence d'Enter/Leave Qt sur le HWND CEF natif.
@@ -47229,6 +47303,14 @@ if (typeof module === 'object') {
         # façon, juste transmis plus vite).
         if event.type() == QEvent.Type.MouseMove:
             return super().eventFilter(obj, event)
+        # Applis intégrées (TABLEUR...) : la frappe dans une appli ne passe par
+        # aucune interception de COURRIER (Suppr y supprimerait le mail
+        # sélectionné, Ctrl+A sélectionnerait toute la liste) — 03/12/2026
+        hote_applis = getattr(self, 'hote_applis', None)
+        clavier_appli = hote_applis is not None and hote_applis.clavier_dans_appli()
+        if clavier_appli and event.type() in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease,
+                                              QEvent.Type.ShortcutOverride):
+            return super().eventFilter(obj, event)
         # Roulette sur le panneau CEF → scroll via JS
         if event.type() == QEvent.Type.Wheel:
             if obj == self.cef_widget or obj == getattr(self, '_pdf_nav', None):
@@ -47296,8 +47378,10 @@ if (typeof module === 'object') {
                 webview = getattr(self, 'webview', None)
                 barre_url = getattr(self, 'barre_url', None)
                 mode_navigateur = barre_url is not None and barre_url.isVisible()
+                # Ni quand on tape dans une appli côte à côte (03/12/2026) : la
+                # souris qui traverse la liste des mails ne lui vole pas le clavier.
                 if not (mode_navigateur and webview is not None and fw is not None
-                        and (fw is webview or webview.isAncestorOf(fw))):
+                        and (fw is webview or webview.isAncestorOf(fw))) and not clavier_appli:
                     self.liste_messages.setFocus()
             elif obj == self.cef_widget:
                 self._survol_cef = True
@@ -56337,6 +56421,55 @@ __JS_TRADUCTION__
             btn_import.clicked.connect(lambda _c=False, l=logiciel: self._importer_comptes(dlg, l, _ajouter_comptes_importes))
             ligne_import.addWidget(btn_import)
         layout.addLayout(ligne_import)
+        # Défilement de la liste des comptes (03/12/2026, demandé) : entre
+        # l'import et la synchro [DEFILEMENT-COMPTES]
+        # Case vide par défaut (demandé) = pas de défilement ; 1, 2 et 3
+        # refusés.
+        from PySide6.QtGui import QIntValidator
+        ligne_defilement = QHBoxLayout()
+        ligne_defilement.setSpacing(6)
+        ligne_defilement.addWidget(QLabel("Défilement des comptes à partir de :"))
+        champ_defilement = QLineEdit()
+        champ_defilement.setValidator(QIntValidator(0, 999, champ_defilement))
+        n_defilement = charger_defilement_comptes()
+        champ_defilement.setText("" if n_defilement is None else str(n_defilement))
+        champ_defilement.setFixedWidth(80)
+        champ_defilement.setToolTip(
+            "Vide : tous les comptes sont affichés à gauche, sans défilement.\n"
+            "Un nombre (4 au minimum) : autant de comptes restent affichés,\n"
+            "et une barre de défilement permet de voir les suivants.")
+        ligne_defilement.addWidget(champ_defilement)
+        ligne_defilement.addStretch(1)
+
+        def _changer_defilement():
+            texte = champ_defilement.text().strip()
+            if not texte:
+                n = None
+            else:
+                n = int(texte)
+                if n < DEFILEMENT_COMPTES_MIN:
+                    ancien = charger_defilement_comptes()
+                    champ_defilement.setText("" if ancien is None else str(ancien))
+                    lbl_statut_comptes.setStyleSheet("color: #ff8080; font-family: Verdana; font-size: 11px;")
+                    lbl_statut_comptes.setText("Défilement : 4 comptes affichés au minimum.")
+                    return
+            if n == charger_defilement_comptes():
+                return
+            sauver_defilement_comptes(n)
+            self._ajuster_hauteur_liste_comptes()
+            lbl_statut_comptes.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
+            lbl_statut_comptes.setText("Défilement : tous les comptes affichés." if n is None
+                                       else f"Défilement : {n} comptes affichés, les suivants par la barre.")
+        champ_defilement.editingFinished.connect(_changer_defilement)
+        # Petit bouton OK rouge (03/12/2026, demandé) : valider sans avoir
+        # à quitter la case
+        btn_ok_defilement = QPushButton("OK")
+        btn_ok_defilement.setStyleSheet(STYLE_BOUTON)
+        btn_ok_defilement.setFixedWidth(50)
+        btn_ok_defilement.setToolTip("Appliquer le réglage de défilement")
+        btn_ok_defilement.clicked.connect(_changer_defilement)
+        ligne_defilement.insertWidget(ligne_defilement.count() - 1, btn_ok_defilement)
+        layout.addLayout(ligne_defilement)
         layout.addWidget(btn_export_android)
 
         # Retour visuel après Ajouter/Modifier/Supprimer (15/08/2026,
@@ -57155,8 +57288,13 @@ __JS_TRADUCTION__
         # reste juste immédiatement, sans attendre un redémarrage.
         lignes = [i for i in range(self.liste_comptes.count())
                   if not self.liste_comptes.item(i).isHidden()]
-        h = (self.liste_comptes.sizeHintForRow(lignes[0]) * len(lignes) if lignes else 0) + 2
+        # Au-delà du réglage, seules les N premières lignes sont
+        # affichées, le reste défile [DEFILEMENT-COMPTES]
+        nb = nb_comptes_affiches(len(lignes))
+        h = (self.liste_comptes.sizeHintForRow(lignes[0]) * nb if lignes else 0) + 2
         self.liste_comptes.setFixedHeight(h)
+        if self.liste_comptes.currentItem() is not None:
+            self.liste_comptes.scrollToItem(self.liste_comptes.currentItem())
 
     # Liste des navigateurs recherchés sur le disque pour le petit menu de
     # choix du bouton INTERNET (ajouté le 20/07/2026, à la demande de
@@ -57341,6 +57479,13 @@ __JS_TRADUCTION__
 
 
     def closeEvent(self, event):
+        # Applis intégrées (TABLEUR...) fermées d'abord, avec leur sauvegarde
+        # automatique et leur message ; COURRIER se referme ensuite tout seul
+        # (03/12/2026). Si une appli refuse (question annulée), COURRIER reste.
+        hote_applis = getattr(self, 'hote_applis', None)
+        if hote_applis is not None and not hote_applis.fermer_tout(self.close):
+            event.ignore()
+            return
         # Téléphone : fermer son écran et arrêter adb (15/10/2026, voir
         # arreter_liaison_telephone)
         try:
