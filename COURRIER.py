@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-03 18h20"
+VERSION_BUILD = "2026-12-04 02h20"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -14192,6 +14192,18 @@ def marquer_provenance_internet(chemin):
             f.write("[ZoneTransfer]\r\nZoneId=3\r\n")
     except Exception as e:
         print(f"[SECURITE] Marquage Internet impossible pour {chemin} : {e}")
+
+def marquer_provenance_internet_si_absente(chemin):
+    """Comme marquer_provenance_internet, mais garde une marque déjà posée
+    (celle du moteur web, plus complète). Audit du 03/12/2026 : tout fichier
+    venu d'Internet et enregistré par COURRIER (téléchargement du navigateur
+    intégré, image du badge vert, fichier cliqué dans un mail) la reçoit.
+    À appeler APRÈS une éventuelle réduction d'image, qui réécrit le fichier."""
+    try:
+        with open(chemin + ":Zone.Identifier", "rb"):
+            return
+    except OSError:
+        marquer_provenance_internet(chemin)
 
 def _decoder_payload(payload_bytes, charset):
     """Essaie de décoder avec le charset donné, puis UTF-8, puis latin-1."""
@@ -34071,6 +34083,10 @@ class TelechargeurClicImage(QThread):
             if not nom:
                 parsed = urllib.parse.urlsplit(url_finale)
                 nom = os.path.basename(urllib.parse.unquote(parsed.path)) or "fichier_telecharge"
+            # Sécurité (03/12/2026, audit) : le nom vient du serveur. Un
+            # filename="..\..\Démarrage\x.exe" écrivait hors du dossier choisi.
+            nom = os.path.basename(nom.replace("\\", "/")).strip(" .") or "fichier_telecharge"
+            nom = _re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", nom)
 
             chemin = os.path.join(self.dossier, nom)
             base, ext = os.path.splitext(chemin)
@@ -34080,6 +34096,7 @@ class TelechargeurClicImage(QThread):
                 i += 1
             with open(chemin, "wb") as f:
                 f.write(data)
+            marquer_provenance_internet_si_absente(chemin)   # audit 03/12/2026
             self.termine.emit(chemin, True)
         except Exception as e:
             self.termine.emit(str(e), False)
@@ -36651,7 +36668,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.96")
+        self.setWindowTitle("COURRIER ADRIEN 1.97")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -38457,6 +38474,11 @@ class ClientMail(QMainWindow):
 
         class PageLecture(QWebEnginePage):
             def acceptNavigationRequest(self_page, url, nav_type, is_main_frame):
+                # Presse-papiers (03/12/2026, audit) : fermé AVANT d'aller sur
+                # une page qui n'est pas le mail, pour qu'aucun script du site
+                # ne passe dans l'intervalle (rouvert sur le mail par urlChanged).
+                if is_main_frame:
+                    fenetre_principale._regler_presse_papiers_lecture(url, fermer_seulement=True)
                 # Liens mailto: (16/08/2026, demandé par l'utilisateur —
                 # cliqués DANS le panneau de lecture de COURRIER, donc gérés
                 # ici directement par QtWebEngine/Chromium plutôt que par la
@@ -39328,8 +39350,16 @@ if (typeof module === 'object') {
         # l'action "COLLER" du menu clic-droit sur les pages externes.
         self.webview.settings().setAttribute(
             QWebEngineSettings.WebAttribute.JavascriptCanPaste, True)
+        # Sécurité (03/12/2026, audit) : JavascriptCanAccessClipboard laissait
+        # TOUT site ouvert dans ce panneau lire le presse-papiers de Windows
+        # sans rien demander (un mot de passe copié juste avant, par exemple).
+        # Il n'est plus accordé qu'à la page du mail de COURRIER (bouton
+        # COPIER), voir _regler_presse_papiers_lecture. Ctrl+V et COLLER du
+        # clic droit sont des collages faits par l'utilisateur : ils ne
+        # dépendent pas de ce réglage. Seul JavascriptCanPaste reste actif,
+        # sans effet pour un site tant que l'accès au presse-papiers est fermé.
         self.webview.settings().setAttribute(
-            QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, True)
+            QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, False)
         layout_corps.addWidget(self.webview)
         self._chargement_termine = False
         # Voile blanc au clic sur un mail (30/08/2026) : capture figée de
@@ -42601,11 +42631,11 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.96 du 03/12/2026 à 18h20")
+        lbl_version = QLabel("Version 1.97 du 04/12/2026 à 02h20")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
-        lbl_sous_titre = QLabel("Client mail multi-comptes IMAP")
+        lbl_sous_titre = QLabel("Client mail multi-comptes IMAP et POP")
         lbl_sous_titre.setStyleSheet("color: #bbbbbb; font-size: 13px;")
         layout.addWidget(lbl_sous_titre)
 
@@ -52466,6 +52496,23 @@ if (typeof module === 'object') {
         lignes = "".join(f"<p>{html_mod.escape(l)}</p>" for l in texte.split("\n") if l.strip())
         return f'{STYLE}<div class="slide">{lignes}</div>'
 
+    def _regler_presse_papiers_lecture(self, qurl, fermer_seulement=False):
+        """Sécurité (03/12/2026, audit) : accès des scripts au presse-papiers
+        de Windows seulement pour la page du mail de COURRIER (son bouton
+        COPIER), jamais pour un site web ni une PJ .html. fermer_seulement :
+        appelé avant une navigation, ne fait que refermer."""
+        try:
+            attendu = getattr(self, '_temp_html', None)
+            est_mail = bool(attendu and qurl.isLocalFile() and
+                            os.path.normcase(os.path.realpath(qurl.toLocalFile()))
+                            == os.path.normcase(os.path.realpath(attendu)))
+            if est_mail and fermer_seulement:
+                return
+            self.webview.settings().setAttribute(
+                QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, est_mail)
+        except Exception as e:
+            print(f"[SECURITE] Réglage du presse-papiers impossible : {e}")
+
     def _sur_changement_url_lecture(self, qurl):
         """Connecté à webview.urlChanged. Affiche la barre CORPS/COPIER/
         INTERNET (bandeau URL) quand le panneau de lecture quitte le
@@ -52475,6 +52522,7 @@ if (typeof module === 'object') {
         Équivalent QtWebEngine de l'ancien CefLoadHandler.OnLoadStart,
         jamais porté lors de la migration CEF -> QtWebEngine (bug
         repéré le 17/07/2026)."""
+        self._regler_presse_papiers_lecture(qurl)
         url = qurl.toString()
         # Toute nouvelle URL remet l'indicateur ⚠ PAGE BLOQUÉE à zéro : il ne
         # sera réaffiché que si _sur_chargement_termine_lecture détecte un
@@ -55430,6 +55478,7 @@ __JS_TRADUCTION__
         try:
             _shutil.copy2(chemin_source, chemin)
             reduite = self._redimensionner_image_enregistree(chemin, largeur)
+            marquer_provenance_internet_si_absente(chemin)   # image d'un mail = venue d'Internet (audit 03/12)
             self._statut_temporaire(f"  Image téléchargée : {os.path.basename(chemin)}"
                                     + (f" (réduite à {largeur} px)" if reduite else ""))
             config_dl = charger_son_telechargement()
@@ -55471,6 +55520,7 @@ __JS_TRADUCTION__
             with open(chemin, "wb") as f:
                 f.write(donnees)
             reduite = self._redimensionner_image_enregistree(chemin, largeur)
+            marquer_provenance_internet_si_absente(chemin)   # image d'un mail = venue d'Internet (audit 03/12)
             self._statut_temporaire(f"  Image téléchargée : {os.path.basename(chemin)}"
                                     + (f" (réduite à {largeur} px)" if reduite else ""))
             config_dl = charger_son_telechargement()
@@ -58394,6 +58444,11 @@ if __name__ == "__main__":
                 if fenetre._redimensionner_image_enregistree(chemin, largeur_badge):
                     fenetre._statut_temporaire(
                         f"  Image téléchargée : {os.path.basename(chemin)} (réduite à {largeur_badge} px)")
+            # Sécurité (03/12/2026, audit) : marque « venu d'Internet » sur
+            # tout téléchargement du navigateur intégré, comme pour les PJ —
+            # SmartScreen avertit alors avant de lancer un .exe téléchargé.
+            if item.state() == type(item).DownloadState.DownloadCompleted:
+                marquer_provenance_internet_si_absente(chemin)
             config_dl = charger_son_telechargement()
             if config_dl.get("actif") and config_dl.get("chemin"):
                 jouer_son_telechargement()

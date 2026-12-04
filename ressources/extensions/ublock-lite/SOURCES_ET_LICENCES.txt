@@ -1,0 +1,20 @@
+LISTES DE BLOCAGE DU NAVIGATEUR INTEGRE DE COURRIER ADRIEN
+===========================================================
+
+Ces fichiers sont des donnees separees du programme : COURRIER ADRIEN les lit
+pour bloquer publicites, pisteurs et sites dangereux dans son navigateur
+integre. Ils viennent tels quels d'uBlock Origin Lite, version 2026.1127.1828,
+et restent sous leurs propres licences.
+
+Source complete : https://github.com/uBlockOrigin/uBOL-home
+(archive 2026.1127.1828, build « chromium »)
+
+  ublock-filters  GPL v3 - https://github.com/uBlockOrigin/uAssets
+  easylist        GPL v3 ou CC BY-SA 3.0 - https://easylist.to/
+  easyprivacy     GPL v3 ou CC BY-SA 3.0 - https://easylist.to/
+  pgl             conditions de l'auteur - https://pgl.yoyo.org/adservers/
+  ublock-badware  GPL v3 - https://github.com/uBlockOrigin/uAssets
+  urlhaus-full    CC0 (domaine public) - https://gitlab.com/malware-filter/urlhaus-filter
+  fra-0           GPL v3 - https://github.com/AdguardTeam/AdguardFilters
+
+GPL v3 : texte complet dans LICENSE.txt, a cote de ce fichier.
