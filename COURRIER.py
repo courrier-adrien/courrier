@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-04 02h20"
+VERSION_BUILD = "2026-12-05 00h39"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -1125,7 +1125,7 @@ SCRIPT_ASCENSEUR_WEB = """
             "*" + P + "::-webkit-scrollbar { width: 32px !important; height: 32px !important; } " +
             "*" + P + "::-webkit-scrollbar-track { background: #000000 !important; } " +
             "*" + P + "::-webkit-scrollbar-thumb { background: #A52A2A !important; border-radius: 4px !important; border: 6px solid #000000 !important; } " +
-            "*" + P + "::-webkit-scrollbar-thumb:hover { background: #c03030 !important; } " +
+            "*" + P + "::-webkit-scrollbar-thumb:hover { background: #DAA520 !important; } " +
             "*" + P + "::-webkit-scrollbar-corner { background: #000000 !important; } " +
             // Surlignage rouge (27/10/2026) : comme la palette Qt, au lieu
             // du bleu de Chromium (rédaction, lecture, sites).
@@ -10809,7 +10809,7 @@ STYLE_GROS_BOUTON_PJ = """
         border-bottom: 3px solid #6b1a1a; border-right: 2px solid #6b1a1a;
         padding: 14px 6px; font-family: Verdana; font-size: 13px; font-weight: bold;
     }
-    QPushButton:hover { background-color: #c03030; }
+    QPushButton:hover { background-color: #DAA520; color: black; }
     QPushButton:pressed { padding-top: 16px; border-bottom: 1px solid #6b1a1a; }
 """
 
@@ -14034,12 +14034,12 @@ STYLE_GLOBAL = """
     }
     QScrollBar:vertical { background: #000000; width: 32px; }
     QScrollBar::handle:vertical { background: #A52A2A; min-height: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }
-    QScrollBar::handle:vertical:hover { background: #c03030; }
+    QScrollBar::handle:vertical:hover { background: #DAA520; }
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: #000000; }
     QScrollBar:horizontal { background: #000000; height: 32px; }
     QScrollBar::handle:horizontal { background: #A52A2A; min-width: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }
-    QScrollBar::handle:horizontal:hover { background: #c03030; }
+    QScrollBar::handle:horizontal:hover { background: #DAA520; }
     QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }
     QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: #000000; }
     QMenu {
@@ -14074,12 +14074,12 @@ STYLE_BOUTON_BARRE_URL = (STYLE_BOUTON.replace("padding: 5px 12px", "padding: 3p
 STYLE_SCROLLBAR = """
     QScrollBar:vertical { background: #000000; width: 32px; }
     QScrollBar::handle:vertical { background: #A52A2A; min-height: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }
-    QScrollBar::handle:vertical:hover { background: #c03030; }
+    QScrollBar::handle:vertical:hover { background: #DAA520; }
     QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
     QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: #000000; }
     QScrollBar:horizontal { background: #000000; height: 32px; }
     QScrollBar::handle:horizontal { background: #A52A2A; min-width: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }
-    QScrollBar::handle:horizontal:hover { background: #c03030; }
+    QScrollBar::handle:horizontal:hover { background: #DAA520; }
     QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal { width: 0px; }
     QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal { background: #000000; }
 """
@@ -23213,7 +23213,7 @@ class WidgetOrganiser(QWidget):
             QTreeWidget::branch:open:has-children:!has-siblings, QTreeWidget::branch:open:has-children:has-siblings {{ image: url("{fleche_bas}"); }}
             QScrollBar:vertical {{ background: #000000; width: 32px; }}
             QScrollBar::handle:vertical {{ background: #A52A2A; min-height: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }}
-            QScrollBar::handle:vertical:hover {{ background: #c03030; }}
+            QScrollBar::handle:vertical:hover {{ background: #DAA520; }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: #000000; }}
         """)
@@ -23899,7 +23899,7 @@ class DialogueSupprimerDossierImap(QDialog):
         self.btn_supprimer = QPushButton("  Supprimer  ")
         self.btn_supprimer.setStyleSheet("""
             QPushButton { background-color: #8a1a1a; color: white; border: none; border-bottom: 3px solid #5a1010; padding: 6px 14px; font-family: Verdana; font-weight: bold; }
-            QPushButton:hover { background-color: #b02020; }
+            QPushButton:hover { background-color: #DAA520; color: black; }
             QPushButton:disabled { background-color: #5a3a3a; color: #999999; }
         """)
         btn_annuler = QPushButton("  Annuler  ")
@@ -24351,7 +24351,7 @@ def habiller_calendrier(champ_date):
         }
         QCalendarWidget QToolButton#qt_calendar_prevmonth:hover,
         QCalendarWidget QToolButton#qt_calendar_nextmonth:hover {
-            background-color: #c03030;
+            background-color: #DAA520;
         }
         QCalendarWidget QMenu {
             background-color: #1e1e1e; color: white;
@@ -32260,7 +32260,7 @@ class FenetreRedaction(QDialog):
         self._scroll_pj_compose.setStyleSheet("""
             QScrollBar:vertical { background: #000000; width: 32px; }
             QScrollBar::handle:vertical { background: #A52A2A; min-height: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }
-            QScrollBar::handle:vertical:hover { background: #c03030; }
+            QScrollBar::handle:vertical:hover { background: #DAA520; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: #000000; }
         """)
@@ -36668,7 +36668,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.97")
+        self.setWindowTitle("COURRIER ADRIEN 1.98")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -37808,7 +37808,7 @@ class ClientMail(QMainWindow):
         self.liste_comptes.setStyleSheet("""
             QScrollBar:vertical { background: #000000; width: 32px; }
             QScrollBar::handle:vertical { background: #A52A2A; min-height: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }
-            QScrollBar::handle:vertical:hover { background: #c03030; }
+            QScrollBar::handle:vertical:hover { background: #DAA520; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: #000000; }
             QListWidget {
@@ -38062,12 +38062,12 @@ class ClientMail(QMainWindow):
             }}
             QScrollBar:vertical {{ background: #000000; width: 32px; }}
             QScrollBar::handle:vertical {{ background: #A52A2A; min-height: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }}
-            QScrollBar::handle:vertical:hover {{ background: #c03030; }}
+            QScrollBar::handle:vertical:hover {{ background: #DAA520; }}
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0px; }}
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: #000000; }}
             QScrollBar:horizontal {{ background: #000000; height: 32px; }}
             QScrollBar::handle:horizontal {{ background: #A52A2A; min-width: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }}
-            QScrollBar::handle:horizontal:hover {{ background: #c03030; }}
+            QScrollBar::handle:horizontal:hover {{ background: #DAA520; }}
             QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; }}
             QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: #000000; }}
         """)
@@ -38174,7 +38174,7 @@ class ClientMail(QMainWindow):
             QListWidget::item:hover { background-color: #A52A2A; }
             QScrollBar:vertical { background: #000000; width: 32px; }
             QScrollBar::handle:vertical { background: #A52A2A; min-height: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }
-            QScrollBar::handle:vertical:hover { background: #c03030; }
+            QScrollBar::handle:vertical:hover { background: #DAA520; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: #000000; }
         """)
@@ -39537,7 +39537,7 @@ if (typeof module === 'object') {
         # ces boutons ressortent bien à cet emplacement auparavant vide).
         STYLE_BTN_DL = (
             "QPushButton { background-color: white; border: 1px solid #6b1a1a; }"
-            "QPushButton:hover:enabled { background-color: #f0d0d0; }"
+            "QPushButton:hover:enabled { background-color: #DAA520; }"
             # Désactivés (25/09/2026, demandé) : plus de fond gris #999 — il
             # formait un cadre gris autour de l'icône blanche 16px dans le
             # bouton 20px — ni de bordure grise ; même entourage rouge que
@@ -42631,7 +42631,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.97 du 04/12/2026 à 02h20")
+        lbl_version = QLabel("Version 1.98 du 05/12/2026 à 00h39")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -49263,9 +49263,9 @@ if (typeof module === 'object') {
     background:#f9f9f9; border-top:1px solid #ddd; border-bottom:1px solid #ddd;
     padding:5px 10px; font-family:Verdana; font-size:11px; line-height:2;">
   <style>
-    #__bloc_pj__ .cpj-ext:hover {{ background:#A52A2A !important; color:white !important; }}
-    #__bloc_pj__ .cpj-btn:hover {{ background:#c03030 !important; }}
-    #__bloc_pj__ .cpj-corps:hover {{ background:#777 !important; }}
+    #__bloc_pj__ .cpj-ext:hover {{ background:#DAA520 !important; color:black !important; }}
+    #__bloc_pj__ .cpj-btn:hover {{ background:#DAA520 !important; color:black !important; }}
+    #__bloc_pj__ .cpj-corps:hover {{ background:#DAA520 !important; color:black !important; }}
   </style>
   {contenu_bloc}
 </div>"""
@@ -50551,7 +50551,7 @@ if (typeof module === 'object') {
         # (largeur mesurée sur l'ancien bouton texte "  ⏸  ").
         STYLE_BTN_VIDEO = (
             "QPushButton { background-color: white; border: 1px solid #6b1a1a; }"
-            "QPushButton:hover { background-color: #f0d0d0; }"
+            "QPushButton:hover { background-color: #DAA520; }"
             "QPushButton:pressed { background-color: #e0b0b0; }"
         )
         mesure = QPushButton("  ⏸  ")
@@ -50585,7 +50585,7 @@ if (typeof module === 'object') {
             "QSlider::add-page:horizontal { background: #3a3a3a; border-radius: 3px; }"
             "QSlider::handle:horizontal { background: white; border: 1px solid #6b1a1a;"
             " width: 12px; height: 12px; margin: -4px 0; border-radius: 7px; }"
-            "QSlider::handle:horizontal:hover { background: #f0d0d0; }"
+            "QSlider::handle:horizontal:hover { background: #DAA520; }"
         )
         curseur = _Slider(Qt.Orientation.Horizontal)
         curseur.setRange(0, 0)
@@ -52991,7 +52991,7 @@ if (typeof module === 'object') {
             QCheckBox::indicator:checked {
                 background-color: #A52A2A; border: 1px solid #A52A2A;
             }
-            QCheckBox::indicator:checked:hover { background-color: #c03030; }
+            QCheckBox::indicator:checked:hover { background-color: #DAA520; }
             QLineEdit {
                 background-color: #1e1e1e; color: white;
                 border: 1px solid #5a5a5a; padding: 3px 6px;
@@ -52999,7 +52999,7 @@ if (typeof module === 'object') {
             QScrollArea { border: 1px solid #5a5a5a; }
             QScrollBar:vertical { background: #000000; width: 32px; }
             QScrollBar::handle:vertical { background: #A52A2A; min-height: 20px; border-radius: 4px; margin: 6px;  subcontrol-origin: margin; }
-            QScrollBar::handle:vertical:hover { background: #c03030; }
+            QScrollBar::handle:vertical:hover { background: #DAA520; }
             QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
             QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: #000000; }
         """ + STYLE_BOUTON)
@@ -54019,8 +54019,8 @@ if (typeof module === 'object') {
         menu = QMenu(self)
         menu.setStyleSheet(
             "QMenu { background-color: #A52A2A; color: white; border: 1px solid #6b1a1a; }"
-            "QMenu::item { padding: 6px 20px; background-color: #A52A2A; color: white; }"
-            "QMenu::item:selected { background-color: #c03030; }"
+            "QMenu::item { padding: 6px 20px; background-color: #A52A2A; color: white; font-weight: bold; }"
+            "QMenu::item:selected { background-color: #DAA520; color: black; }"
             "QMenu::separator { height: 1px; background: #6b1a1a; margin: 2px 6px; }"
         )
         menu.addAction("WhatsApp (avec aperçu)").triggered.connect(
@@ -54251,7 +54251,7 @@ if (typeof module === 'object') {
             r'::-webkit-scrollbar { width: 32px; height: 32px; }'
             r'::-webkit-scrollbar-track { background: #000000; }'
             r'::-webkit-scrollbar-thumb { background: #A52A2A; border-radius: 4px; border: 6px solid #000000; }'
-            r'::-webkit-scrollbar-thumb:hover { background: #c03030; }'
+            r'::-webkit-scrollbar-thumb:hover { background: #DAA520; }'
             # Certaines newsletters (ex. leboncoin) posent display:flex sur
             # un <table>, dont les lignes/cellules ne sont pas de vrais
             # éléments flex : ce vieux Chromium (CEF) peut alors calculer
@@ -57490,8 +57490,8 @@ __JS_TRADUCTION__
         menu = QMenu(self)
         menu.setStyleSheet(
             "QMenu { background-color: #A52A2A; color: white; border: 1px solid #6b1a1a; }"
-            "QMenu::item { padding: 6px 20px; background-color: #A52A2A; color: white; }"
-            "QMenu::item:selected { background-color: #c03030; }"
+            "QMenu::item { padding: 6px 20px; background-color: #A52A2A; color: white; font-weight: bold; }"
+            "QMenu::item:selected { background-color: #DAA520; color: black; }"
         )
         au_moins_un_trouve = False
         for nom, chemins in self.NAVIGATEURS_CANDIDATS:
@@ -58189,6 +58189,44 @@ if __name__ == "__main__":
 
     _ajusteur_taille_ecran = _AjusteurTailleEcran(app)
     app.installEventFilter(_ajusteur_taille_ecran)
+
+    # [SURVOL-OR] Tous les boutons passent en or au survol (05/12/2026,
+    # demandé : « le bouton survolé est susceptible d'être allumé », même or
+    # #DAA520 / texte noir que les barres de comptes). Plutôt que de
+    # retoucher chaque feuille de style, la règle est ajoutée en fin de la
+    # feuille du bouton quand la souris y entre (et remise si le code
+    # remplace la feuille pendant le survol). Boutons grisés : rien.
+    _MARQUE_SURVOL_OR = "/*SURVOL-OR*/"
+
+    class _SurvolOr(QObject):
+        def eventFilter(self, obj, event):
+            t = event.type()
+            if t != QEvent.Type.Enter and t != QEvent.Type.StyleChange:
+                return False
+            try:
+                if not isinstance(obj, QPushButton):
+                    return False
+                if t == QEvent.Type.StyleChange and not obj.underMouse():
+                    return False
+                feuille = obj.styleSheet() or ""
+                if _MARQUE_SURVOL_OR in feuille:
+                    return False
+                # Feuille sans sélecteur (« background: red; ... ») : on
+                # l'enveloppe, sinon la règle ajoutée la rendrait invalide
+                if feuille.strip() and "{" not in feuille:
+                    feuille = "QPushButton { " + feuille + " }"
+                nom = obj.objectName()
+                selecteur = (f"QPushButton#{nom}:hover:enabled" if nom
+                             else "QPushButton:hover:enabled")
+                obj.setStyleSheet(feuille + "\n" + _MARQUE_SURVOL_OR + " "
+                                  + selecteur
+                                  + " { background-color: #DAA520; color: black; }")
+            except Exception as _err_survol:
+                print(f"[SURVOL-OR] {_err_survol}")
+            return False
+
+    _survol_or = _SurvolOr(app)
+    app.installEventFilter(_survol_or)
 
     # Boutons standard de Qt en français (07/10/2026, remonté par
     # l'utilisateur : "Yes"/"No"/"Cancel" dans les confirmations) :
