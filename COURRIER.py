@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-05 11h48"
+VERSION_BUILD = "2026-12-05 14h06"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -13950,7 +13950,45 @@ def est_envoye_par_moi(de, compte_actif=None):
 
 _NOMS_DOSSIERS_ENVOYES = {"sent", "sent items", "sent messages", "sent-mail", "sent mail",
                           "envoyés", "envoyes", "éléments envoyés", "elements envoyes",
-                          "messages envoyés", "messages envoyes", "outbox"}
+                          "messages envoyés", "messages envoyes", "outbox",
+                          "sentbox", "sendbox",  # Bouygues Télécom, présumé (05/12/2026)
+                          # [ENVOYES-LANGUES] Principales langues (05/12/2026,
+                          # demandé : « Garder » sur TOUT partout, donc d'abord
+                          # reconnaître ces dossiers) — noms Gmail, Outlook,
+                          # Thunderbird, Apple courants
+                          "sent items", "sent messages",
+                          "gesendet", "gesendete objekte", "gesendete elemente",
+                          "gesendete nachrichten",
+                          "enviados", "elementos enviados", "mensajes enviados",
+                          "correo enviado", "itens enviados", "mensagens enviadas",
+                          "enviadas",
+                          "inviati", "posta inviata", "elementi inviati",
+                          "messaggi inviati",
+                          "verzonden", "verzonden items", "verzonden berichten",
+                          "verstuurde items", "verstuurd",
+                          "skickat", "skickade objekt", "skickade meddelanden",
+                          "sendt", "sendte elementer", "sendte meldinger", "sendt post",
+                          "lähetetyt", "lähetetyt viestit",
+                          "wysłane", "elementy wysłane",
+                          "odeslané", "odeslaná pošta",
+                          "elküldött", "elküldött elemek",
+                          "trimise", "elemente trimise",
+                          "gönderilmiş", "gönderilenler", "gönderilmiş öğeler",
+                          "απεσταλμένα",
+                          "отправленные", "надіслані",
+                          "已发送", "寄件備份", "送信済み", "送信済みアイテム",
+                          "보낸편지함", "المرسلة"}
+
+
+def _decoder_nom_dossier(nom):
+    """Nom IMAP brut → texte lisible (Modified UTF-7 décodé : « &AOk- » → é)."""
+    nom = nom or ""
+    if "&" in nom:
+        try:
+            return ChargeurDossiers._decoder_utf7(None, nom)
+        except Exception:
+            return nom.replace("&AOk-", "é").replace("&AMk-", "É")
+    return nom
 
 
 def est_dossier_envoyes(nom):
@@ -13958,7 +13996,7 @@ def est_dossier_envoyes(nom):
     (07/10/2026) : INBOX.Sent, Sent, [Gmail]/Messages envoyés (y compris
     encodé "envoy&AOk-s"), Éléments envoyés (Outlook), INBOX_OUTBOX (Orange),
     INBOX_sent-mail (Free)… — on compare le dernier segment du nom."""
-    nom = (nom or "").replace("&AOk-", "é").replace("&AMk-", "É").lower()
+    nom = _decoder_nom_dossier(nom).lower()
     nom = nom.replace("/", ".").rsplit(".", 1)[-1]
     # Préfixes collés par "_" : INBOX_OUTBOX, [Gmail]_… (nom sur disque)
     prefixe, _, reste = nom.partition("_")
@@ -15043,6 +15081,15 @@ NOMS_AFFICHAGE_DOSSIERS_SYSTEME = {
     "outbox":  "Boîte d'envoi",
     "archive": "Archives",
     "spam":    "Spam",
+    # Bouygues Télécom (05/12/2026, remontée d'utilisateur) : dossiers créés
+    # à l'installation « delbox », « draftbox », « junk », « unsobox »
+    # (« unsolicited » = indésirables, présumé) ; « sentbox » par précaution
+    "delbox":   "Corbeille",
+    "draftbox": "Brouillons",
+    "sentbox":  "Envoyés",
+    "sendbox":  "Envoyés",
+    "unsobox":  "Spam",
+    "unsolbox": "Spam",   # autre graphie vue chez Bouygues (forum Microsoft, 2017)
 }
 
 def cle_tri_alpha(texte):
@@ -15204,7 +15251,9 @@ def extraire_adresse_pure(chaine_from):
 # dans la boîte de réception si aucun dossier spam dédié n'existe).
 NOMS_SPAM_CANDIDATS = ["Junk", "INBOX.Junk", "Junk E-mail", "INBOX.Junk E-mail",
                        "Spam", "INBOX.spam", "INBOX.Spam", "Pourriel",
-                       "INBOX.Pourriel", "Indésirables", "INBOX.Indésirables"]
+                       "INBOX.Pourriel", "Indésirables", "INBOX.Indésirables",
+                       "unsobox", "INBOX.unsobox",   # Bouygues Télécom (05/12/2026)
+                       "unsolbox", "INBOX.unsolbox"]
 NOMS_CORBEILLE_CANDIDATS = ["Trash", "INBOX.Trash", "INBOX.Corbeille", "Corbeille",
                             "Deleted", "INBOX.Deleted",
                             # 05/12/2026 (remontée d'utilisateur) : noms
@@ -15221,16 +15270,32 @@ NOMS_CORBEILLE_CANDIDATS = ["Trash", "INBOX.Trash", "INBOX.Corbeille", "Corbeill
 # Morceaux reconnus n'importe où dans le nom (en minuscules) :
 _MOTS_CORBEILLE = ("trash", "corbeille", "deleted", "supprim", "delbox",
                    "poubelle", "papierkorb", "gelöscht", "gel&apy-scht",
-                   "papelera", "cestino", "prullenbak", "lixeira")
+                   "papelera", "cestino", "prullenbak", "lixeira",
+                   # Principales langues (05/12/2026), noms Gmail, Outlook,
+                   # Thunderbird, Apple courants
+                   "elementos eliminados", "elementos borrados",
+                   "itens excluídos", "itens eliminados",
+                   "posta eliminata", "elementi eliminati",
+                   "verwijderde items", "verwijderde berichten",
+                   "papperskorg", "borttagna", "papirkurv", "slettede",
+                   "roskakori", "poistetut", "usunięte", "odstraněn",
+                   "koš", "törölt", "lomtár", "coș de gunoi", "elemente șterse",
+                   "çöp", "silinmiş", "κάδος", "διαγραμμένα",
+                   "корзина", "удаленные", "удалённые", "кошик", "видалені",
+                   "已删除", "垃圾桶", "ゴミ箱", "削除済み", "휴지통",
+                   "سلة المهملات", "المحذوفة")
 # Noms trop courts pour être cherchés à l'intérieur d'un autre (« bin » est
-# dans « cabinet ») : reconnus seulement comme nom entier du dossier.
-# « Bin » = corbeille de Gmail en anglais britannique ([Gmail]/Bin).
-_NOMS_EXACTS_CORBEILLE = ("bin", "lixo", "basura")
+# dans « cabinet », « kosz » dans « koszt ») : reconnus seulement comme nom
+# entier du dossier. « Bin » = corbeille de Gmail en anglais britannique.
+_NOMS_EXACTS_CORBEILLE = ("bin", "lixo", "basura", "kosz", "papelera de reciclaje")
 
 
 def nom_est_corbeille(nom):
     """True si ce nom de dossier (affiché ou IMAP brut) est une corbeille."""
     n = (nom or "").lower()
+    if "&" in n:
+        # Nom IMAP brut : Modified UTF-7 décodé (« Корзина » arrive codé)
+        n = n + " " + _decoder_nom_dossier(nom or "").lower()
     if not n:
         return False
     if any(m in n for m in _MOTS_CORBEILLE):
@@ -16133,7 +16198,9 @@ def dossier_est_spam(dossier):
     if isinstance(dossier, bytes):
         dossier = dossier.decode("utf-8", errors="replace")
     nom = str(dossier).lower()
-    return any(m in nom for m in ("spam", "junk", "pourriel", "indésirable", "indesirable"))
+    # « unsobox » : Bouygues Télécom (05/12/2026)
+    return any(m in nom for m in ("spam", "junk", "pourriel", "indésirable", "indesirable",
+                                  "unsobox", "unsolbox"))
 
 def neutraliser_images_distantes(corps):
     """Retire toute référence d'image distante (http/https) du corps HTML
@@ -18341,8 +18408,9 @@ def enregistrer_limite_dossier(adresse, dossier, valeur):
 def _est_dossier_a_purger(dossier):
     """Retourne True si le dossier est une corbeille ou un envoyés."""
     d = dossier.lower()
-    mots = ["sent", "envoy", "envoyes", "envoié"]
-    return nom_est_corbeille(dossier) or any(m in d for m in mots)
+    mots = ["sent", "envoy", "envoyes", "envoié", "sendbox", "outbox"]
+    return (nom_est_corbeille(dossier) or any(m in d for m in mots)
+            or est_dossier_envoyes(dossier))
 
 class PurgeurDossier(QThread):
     """Supprime automatiquement les mails les plus anciens quand un dossier
@@ -22760,7 +22828,9 @@ _NOMS_DOSSIER_ENVOYES = {"sent", "sent items", "sent messages", "envoyés", "env
                          # cliquable sur les comptes Gmail.
                          "messages envoyés", "messages envoyes", "sent mail",
                          # Orange (26/09/2026) : dossier Envoyés = "INBOX/OUTBOX".
-                         "outbox"}
+                         "outbox",
+                         # Bouygues Télécom, présumé (05/12/2026)
+                         "sentbox", "sendbox"}
 
 def dossiers_envoyes_locaux(compte):
     """Noms (sur disque) des dossiers 'envoyés' déjà présents dans le cache
@@ -22783,7 +22853,7 @@ def dossiers_envoyes_locaux(compte):
                 dernier = ChargeurDossiers._decoder_utf7(None, dernier)
             except Exception:
                 pass
-        if dernier.lower() in _NOMS_DOSSIER_ENVOYES:
+        if dernier.lower() in _NOMS_DOSSIER_ENVOYES or est_dossier_envoyes(nom):
             resultat.append(nom)
     return resultat
 
@@ -29397,9 +29467,9 @@ class EnvoyeurMail(QThread):
                     # reconnu avant, donc AUCUNE réponse envoyée depuis
                     # Orange n'était archivée dans Envoyés (et la bannière
                     # "Vous avez répondu" ne pouvait pas y mener).
-                    segment = re.split(r"[./]", nom_brut)[-1].lower()
-                    if segment in ("sent", "sent items", "sent-mail", "envoyes", "envoyés",
-                                   "outbox"):
+                    # 05/12/2026 : même reconnaissance que partout ailleurs
+                    # (toutes langues, voir [ENVOYES-LANGUES])
+                    if est_dossier_envoyes(nom_brut):
                         candidats.append(nom_brut)
             for c in candidats:
                 if c.split(".")[-1].lower() == "sent":
@@ -36724,7 +36794,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.99")
+        self.setWindowTitle("COURRIER ADRIEN 1.100")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -42687,7 +42757,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.99 du 05/12/2026 à 11h48")
+        lbl_version = QLabel("Version 1.100 du 05/12/2026 à 14h06")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
