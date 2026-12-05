@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-05 00h39"
+VERSION_BUILD = "2026-12-05 11h48"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -6081,8 +6081,8 @@ def article_rss_deja_depose(conn, adresse, message_id):
     dossiers = _DOSSIERS_DOUBLONS_RSS.get(adresse)
     if dossiers is None:
         dossiers = ["INBOX"]
-        for noms in (NOMS_CORBEILLE_CANDIDATS, NOMS_SPAM_CANDIDATS):
-            d = _chercher_dossier_par_noms(conn, noms)
+        for d in (trouver_dossier_corbeille(conn),
+                  _chercher_dossier_par_noms(conn, NOMS_SPAM_CANDIDATS)):
             if d and d not in dossiers:
                 dossiers.append(d)
         _DOSSIERS_DOUBLONS_RSS[adresse] = dossiers
@@ -15206,7 +15206,68 @@ NOMS_SPAM_CANDIDATS = ["Junk", "INBOX.Junk", "Junk E-mail", "INBOX.Junk E-mail",
                        "Spam", "INBOX.spam", "INBOX.Spam", "Pourriel",
                        "INBOX.Pourriel", "Indésirables", "INBOX.Indésirables"]
 NOMS_CORBEILLE_CANDIDATS = ["Trash", "INBOX.Trash", "INBOX.Corbeille", "Corbeille",
-                            "Deleted", "INBOX.Deleted"]
+                            "Deleted", "INBOX.Deleted",
+                            # 05/12/2026 (remontée d'utilisateur) : noms
+                            # atypiques vus chez des fournisseurs
+                            "delbox", "INBOX.delbox", "Poubelle", "supprim",
+                            "Papierkorb", "Papelera", "Cestino", "Prullenbak",
+                            "Lixeira"]
+
+# [CORBEILLE-NOMS] Reconnaissance d'une corbeille par son nom (05/12/2026,
+# remontée d'utilisateur : sa corbeille s'appelait « delbox », donc pas
+# d'option « Garder », pas de suppression définitive, etc.). Avant, chaque
+# endroit avait sa propre liste (« trash », « corbeille »…) ; tout passe
+# maintenant par nom_est_corbeille.
+# Morceaux reconnus n'importe où dans le nom (en minuscules) :
+_MOTS_CORBEILLE = ("trash", "corbeille", "deleted", "supprim", "delbox",
+                   "poubelle", "papierkorb", "gelöscht", "gel&apy-scht",
+                   "papelera", "cestino", "prullenbak", "lixeira")
+# Noms trop courts pour être cherchés à l'intérieur d'un autre (« bin » est
+# dans « cabinet ») : reconnus seulement comme nom entier du dossier.
+# « Bin » = corbeille de Gmail en anglais britannique ([Gmail]/Bin).
+_NOMS_EXACTS_CORBEILLE = ("bin", "lixo", "basura")
+
+
+def nom_est_corbeille(nom):
+    """True si ce nom de dossier (affiché ou IMAP brut) est une corbeille."""
+    n = (nom or "").lower()
+    if not n:
+        return False
+    if any(m in n for m in _MOTS_CORBEILLE):
+        return True
+    dernier = re.split(r"[/.\\]", n)[-1].strip()
+    return dernier in _NOMS_EXACTS_CORBEILLE
+
+
+def trouver_dossier_corbeille(conn):
+    """Corbeille du serveur : d'abord le dossier marqué \\Trash (SPECIAL-USE,
+    le plus sûr, quel que soit son nom), sinon par la liste de noms."""
+    try:
+        status, dossiers = conn.list()
+        lignes = []
+        for d in dossiers or []:
+            if isinstance(d, bytes):
+                d = d.decode("utf-8", errors="replace")
+            if isinstance(d, str):
+                lignes.append(d)
+        for d in lignes:
+            if "\\trash" in d.split(")", 1)[0].lower():
+                nom = parser_nom_dossier_imap(d)
+                if nom:
+                    return nom
+        for nom_candidat in NOMS_CORBEILLE_CANDIDATS:
+            for d in lignes:
+                if nom_candidat.lower() in d.lower():
+                    nom = parser_nom_dossier_imap(d)
+                    if nom:
+                        return nom
+        for d in lignes:
+            nom = parser_nom_dossier_imap(d)
+            if nom and nom_est_corbeille(nom):
+                return nom
+    except Exception:
+        pass
+    return None
 
 def _chercher_dossier_par_noms(conn, noms_candidats):
     """Recherche générique d'un dossier serveur par une liste de noms
@@ -15231,7 +15292,7 @@ def resoudre_dossier_spam(conn):
     corbeille en repli (demandé par l'utilisateur le 10/08/2026 : certains
     petits comptes n'ont pas de dossier spam dédié)."""
     return (_chercher_dossier_par_noms(conn, NOMS_SPAM_CANDIDATS)
-            or _chercher_dossier_par_noms(conn, NOMS_CORBEILLE_CANDIDATS))
+            or trouver_dossier_corbeille(conn))
 
 def encoder_utf7(s):
     """Encode un nom de dossier en Modified UTF-7 pour IMAP."""
@@ -18248,8 +18309,7 @@ LIMITE_DOSSIER_MAX = 5000  # au-delà, l'ouverture du dossier ralentit nettement
 def _est_corbeille(dossier):
     # « supprim » (16/10/2026) : la corbeille Outlook s'appelle « Éléments
     # supprimés » — jusqu'ici ni reconnue, ni réglable, ni purgée
-    d = (dossier or "").lower()
-    return any(m in d for m in ("trash", "corbeille", "deleted", "supprim"))
+    return nom_est_corbeille(dossier)
 
 
 def limite_dossier(adresse, dossier):
@@ -18281,8 +18341,8 @@ def enregistrer_limite_dossier(adresse, dossier, valeur):
 def _est_dossier_a_purger(dossier):
     """Retourne True si le dossier est une corbeille ou un envoyés."""
     d = dossier.lower()
-    mots = ["trash", "corbeille", "deleted", "supprim", "sent", "envoy", "envoyes", "envoié"]
-    return any(m in d for m in mots)
+    mots = ["sent", "envoy", "envoyes", "envoié"]
+    return nom_est_corbeille(dossier) or any(m in d for m in mots)
 
 class PurgeurDossier(QThread):
     """Supprime automatiquement les mails les plus anciens quand un dossier
@@ -18690,20 +18750,7 @@ class SupprimeurMessages(QThread):
             fermer_connexion_imap(conn)
 
     def _trouver_corbeille(self, conn):
-        noms_corbeille = ["Trash", "INBOX.Trash", "INBOX.Corbeille", "Corbeille", "Deleted", "INBOX.Deleted"]
-        try:
-            status, dossiers = conn.list()
-            for d in dossiers:
-                if isinstance(d, bytes):
-                    d = d.decode("utf-8", errors="replace")
-                for nom in noms_corbeille:
-                    if nom.lower() in d.lower():
-                        nom = parser_nom_dossier_imap(d)
-                        if nom:
-                            return nom
-        except Exception:
-            pass
-        return None
+        return trouver_dossier_corbeille(conn)
 
 class DeplaceurVersSpam(QThread):
     """Bouton SPAM (10/08/2026, demandé par l'utilisateur — plus d'anti-spam
@@ -23696,6 +23743,9 @@ class DialogueNouveauDossierImap(QDialog):
 
         self.lbl_statut = QLabel("Chargement de l'arborescence du serveur…")
         self.lbl_statut.setStyleSheet("color: #e0a050;")
+        # 05/12/2026 : sans retour à la ligne, un long message (dossier
+        # système) sortait de la fenêtre au lieu de passer à la ligne
+        self.lbl_statut.setWordWrap(True)
         layout.addWidget(self.lbl_statut)
 
         ligne_nom = QHBoxLayout()
@@ -23893,6 +23943,9 @@ class DialogueSupprimerDossierImap(QDialog):
 
         self.lbl_statut = QLabel("Chargement de l'arborescence du serveur…")
         self.lbl_statut.setStyleSheet("color: #e0a050;")
+        # 05/12/2026 : sans retour à la ligne, un long message (dossier
+        # système) sortait de la fenêtre au lieu de passer à la ligne
+        self.lbl_statut.setWordWrap(True)
         layout.addWidget(self.lbl_statut)
 
         ligne_btns = QHBoxLayout()
@@ -24091,6 +24144,9 @@ class DialogueRenommerDossierImap(QDialog):
 
         self.lbl_statut = QLabel("Chargement de l'arborescence du serveur…")
         self.lbl_statut.setStyleSheet("color: #e0a050;")
+        # 05/12/2026 : sans retour à la ligne, un long message (dossier
+        # système) sortait de la fenêtre au lieu de passer à la ligne
+        self.lbl_statut.setWordWrap(True)
         layout.addWidget(self.lbl_statut)
 
         ligne_nom = QHBoxLayout()
@@ -35734,7 +35790,7 @@ def mails_photos_introuvables(compte):
 def _est_dossier_corbeille(nom):
     """Corbeille ou indésirables : y supprimer un mail l'efface définitivement."""
     n = (nom or "").lower()
-    return any(m in n for m in ("trash", "corbeille", "supprim", "deleted")) or dossier_est_spam(nom or "")
+    return nom_est_corbeille(nom) or dossier_est_spam(nom or "")
 
 def _est_tous_les_messages_gmail(nom):
     n = (nom or "").lower()
@@ -36668,7 +36724,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.98")
+        self.setWindowTitle("COURRIER ADRIEN 1.99")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -42631,7 +42687,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.98 du 05/12/2026 à 00h39")
+        lbl_version = QLabel("Version 1.99 du 05/12/2026 à 11h48")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -43906,8 +43962,7 @@ if (typeof module === 'object') {
         # chaque reconstruction du dossier Corbeille, le nombre de mails
         # reçus contre le nombre actuellement affiché, pour capturer le
         # moment exact où ça se produit.
-        if self.dossier_actif and ("trash" in self.dossier_actif.lower()
-                                    or "corbeille" in self.dossier_actif.lower()):
+        if self.dossier_actif and nom_est_corbeille(self.dossier_actif):
             print(f"[CORBEILLE-DEBUG] Rebuild {self.compte_actif.get('adresse','?')} "
                   f"{self.dossier_actif} : {len(messages)} mail(s) reçu(s) du serveur "
                   f"(actuellement affiché(s) : {self.liste_messages.count()})")
@@ -44897,7 +44952,7 @@ if (typeof module === 'object') {
 
     def basculer_tri(self):
         tri_actuel = self._tri_dossiers.get(self.dossier_actif, "chrono")
-        dans_corbeille = "trash" in (self.dossier_actif or "").lower() or "corbeille" in (self.dossier_actif or "").lower()
+        dans_corbeille = nom_est_corbeille(self.dossier_actif)
         if dans_corbeille:
             # Un tri de plus, spécifique à la corbeille : retrouver un
             # épinglé supprimé par erreur via sa date de suppression.
@@ -46184,8 +46239,8 @@ if (typeof module === 'object') {
         # « Tous les messages » de Gmail…
         def _secondaire(r):
             ns = r["nom_safe"].lower()
-            return 1 if any(m in ns for m in ("trash", "corbeille", "all mail", "tous les messages",
-                                               "drafts", "brouillons", "archive")) else 0
+            return 1 if (nom_est_corbeille(ns) or any(m in ns for m in (
+                "all mail", "tous les messages", "drafts", "brouillons", "archive"))) else 0
         vus, uniques = set(), []
         for r in sorted(resultats, key=_secondaire):
             cle = (r["adresse"], r["sujet"].strip().lower(), r["date"].strip())
@@ -47698,8 +47753,7 @@ if (typeof module === 'object') {
         # empêché la suppression définitive d'un mail déjà dans la
         # corbeille d'un compte Graph).
         dossier_actif_lower = self.dossier_actif.lower()
-        dans_corbeille = ("trash" in dossier_actif_lower or "corbeille" in dossier_actif_lower
-                          or "supprimé" in dossier_actif_lower)
+        dans_corbeille = nom_est_corbeille(dossier_actif_lower)
         # Spam supprimé définitivement (26/09/2026, demandé par
         # l'utilisateur) : un spam effacé depuis le dossier spam ne doit pas
         # transiter par la corbeille — sinon il faut vider toute la corbeille
@@ -48391,20 +48445,7 @@ if (typeof module === 'object') {
 
     def _trouver_corbeille(self, conn):
         """Cherche le dossier corbeille sur le serveur."""
-        noms_corbeille = ["Trash", "INBOX.Trash", "INBOX.Corbeille", "Corbeille", "Deleted", "INBOX.Deleted"]
-        try:
-            status, dossiers = conn.list()
-            for d in dossiers:
-                if isinstance(d, bytes):
-                    d = d.decode("utf-8", errors="replace")
-                for nom in noms_corbeille:
-                    if nom.lower() in d.lower():
-                        nom = parser_nom_dossier_imap(d)
-                        if nom:
-                            return nom
-        except Exception:
-            pass
-        return None
+        return trouver_dossier_corbeille(conn)
 
     def _on_images_distantes_pretes(self, uid_str, resultats):
         """Réinjecte les images distantes téléchargées dans le mail actuellement affiché."""
