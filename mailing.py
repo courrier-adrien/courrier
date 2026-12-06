@@ -351,7 +351,14 @@ class FenetreMailing(QMainWindow):
         # Boutons d'action
         h_actions = QHBoxLayout()
         self.btn_lancer = QPushButton("LANCER L'ENVOI")
-        self.btn_lancer.setStyleSheet(self.btn_lancer.styleSheet())
+        # Jaune clair de COURRIER (blé #F5DEB3, 05/12/2026, demandé) ;
+        # grisé comme les autres pendant l'envoi
+        self.btn_lancer.setStyleSheet(
+            "QPushButton { background-color: #F5DEB3; color: black;"
+            " border-bottom: 3px solid #CD853F; border-right: 2px solid #CD853F; }"
+            "QPushButton:hover { background-color: #FFE9C2; }"
+            "QPushButton:pressed { border-bottom: 1px solid #CD853F; }"
+            "QPushButton:disabled { background-color: #555; color: #888; border-bottom: 1px solid #333; }")
         self.btn_lancer.clicked.connect(self._lancer)
 
         self.btn_pause = QPushButton("PAUSE")

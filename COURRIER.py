@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-05 14h06"
+VERSION_BUILD = "2026-12-06 01h36"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -5318,6 +5318,27 @@ def charger_defilement_comptes():
         return n if n >= DEFILEMENT_COMPTES_MIN else None
     except Exception:
         return None
+
+
+FICHIER_VOLET_COMPTES = os.path.join(DOSSIER_APP, "volet_comptes.json")
+
+
+def charger_volet_comptes_replie():
+    """True si le volet des comptes était replié à la dernière fermeture
+    [VOLET-REPLIE]."""
+    try:
+        with open(FICHIER_VOLET_COMPTES, encoding="utf-8") as f:
+            return bool(json.load(f).get("replie"))
+    except Exception:
+        return False
+
+
+def sauver_volet_comptes_replie(replie):
+    try:
+        with open(FICHIER_VOLET_COMPTES, "w", encoding="utf-8") as f:
+            json.dump({"replie": bool(replie)}, f)
+    except Exception as e:
+        print(f"[VOLET-REPLIE] Sauvegarde impossible : {e}")
 
 
 def nb_comptes_affiches(nb_comptes):
@@ -14103,6 +14124,13 @@ STYLE_BOUTON = """
         padding-top: 7px; padding-left: 14px;
     }
 """
+
+# Bouton jaune clair (05/12/2026, demandé) : le blé de la sélection
+# (#F5DEB3), texte noir, ombre marron clair — même rendu que STYLE_BOUTON.
+# Appliqué bouton par bouton (d'abord « Ajouter » du carnet d'adresses).
+STYLE_BOUTON_JAUNE = (STYLE_BOUTON.replace("background-color: #A52A2A; color: white;",
+                                           "background-color: #F5DEB3; color: black;")
+                      .replace("#6b1a1a", "#CD853F"))
 
 # Boutons de la barre d'adresse du navigateur intégré, plus étroits
 # (13/10/2026) pour y loger TRADUIRE.
@@ -25254,7 +25282,7 @@ class DialogueAbonnementsRSS(QDialog):
         self.champ_url.setPlaceholderText("URL du flux RSS ou Atom")
         ligne_url_ajout.addWidget(self.champ_url, 1)
         self.btn_ajouter = QPushButton("  Ajouter  ")
-        self.btn_ajouter.setStyleSheet(STYLE_BOUTON)
+        self.btn_ajouter.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         self.btn_ajouter.setDefault(True)
         self.btn_ajouter.clicked.connect(self._ajouter_flux)
         ligne_url_ajout.addWidget(self.btn_ajouter)
@@ -26348,7 +26376,7 @@ class DialogueCarnetAdresses(QDialog):
         # continue de fonctionner normalement dans tous les cas.
         self.combo_dossier_ajout.setMaxVisibleItems(20)
         self.btn_ajouter = QPushButton("  Ajouter  ")
-        self.btn_ajouter.setStyleSheet(STYLE_BOUTON)
+        self.btn_ajouter.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         self.btn_ajouter.setDefault(True)
         self.btn_ajouter.clicked.connect(self._ajouter_contact)
         from PySide6.QtWidgets import QGridLayout
@@ -31119,6 +31147,7 @@ class DialogueTraductionLecture(QDialog):
         boutons.addWidget(btn_reglages)
         boutons.addStretch(1)
         btn_ok = QPushButton("  Traduire  ")
+        btn_ok.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         btn_ok.setDefault(True)
         btn_ok.clicked.connect(self._valider)
         btn_annuler = QPushButton("  Annuler  ")
@@ -34488,6 +34517,7 @@ class GestionnaireMacros(QDialog):
         ligne_ajout.addWidget(self.champ_valeur_etape, 1)
 
         btn_ajouter_etape = QPushButton(" Ajouter ")
+        btn_ajouter_etape.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         btn_ajouter_etape.clicked.connect(self._ajouter_etape)
         ligne_ajout.addWidget(btn_ajouter_etape)
         self.btn_ajouter_etape = btn_ajouter_etape
@@ -35066,7 +35096,7 @@ class GestionnaireModeles(QDialog):
         ligne_bas.addWidget(btn_telephone)
         ligne_bas.addStretch(1)
         self.btn_sauvegarder = QPushButton(" Sauvegarder ")
-        self.btn_sauvegarder.setStyleSheet(STYLE_BOUTON)
+        self.btn_sauvegarder.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         self.btn_sauvegarder.clicked.connect(self._sauvegarder_tout)
         ligne_bas.addWidget(self.btn_sauvegarder)
         btn_fermer = QPushButton("  Fermer  ")
@@ -36794,7 +36824,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.100")
+        self.setWindowTitle("COURRIER ADRIEN 1.101")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -37475,7 +37505,8 @@ class ClientMail(QMainWindow):
         # fait une variable locale de toute la fonction (plantage au lancement)
         from PySide6.QtWidgets import QLayout
         layout_principal.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
-        central.setMinimumWidth(1200)
+        central.setMinimumWidth(self.LARGEUR_MIN_CENTRAL)
+        self._central = central
 
         # Barre du haut
         frame_haut = QFrame()
@@ -37740,7 +37771,7 @@ class ClientMail(QMainWindow):
         layout_haut.addWidget(self.btn_tri)
         layout_haut.addSpacing(3)
 
-        btn_firefox = QPushButton("◀ NAVIGATEUR")
+        btn_firefox = QPushButton("NAVIGATEUR ▶")
         btn_firefox.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_firefox.clicked.connect(self.ouvrir_dans_firefox)
         layout_haut.addWidget(btn_firefox)
@@ -37981,6 +38012,34 @@ class ClientMail(QMainWindow):
         QTimer.singleShot(200, self._ajuster_hauteur_liste_comptes)
         layout_dossiers.addWidget(self.liste_comptes)
 
+        # Flèche « ◀ » à l'extrême droite de la ligne du 1er compte : replie
+        # le volet gauche en une barre étroite (06/12/2026, demandé, sur le
+        # modèle de Foxmail 7.0) [VOLET-REPLIE]
+        self.btn_replier_volet = QPushButton("◀", self.liste_comptes)
+        self.btn_replier_volet.setStyleSheet("""
+            QPushButton {
+                background-color: transparent; color: white;
+                border: none; font-family: Verdana; font-size: 26px; font-weight: bold;
+                padding: 0px;
+            }
+            QPushButton:hover { background-color: #DAA520; color: black; }
+        """)
+        self.btn_replier_volet.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_replier_volet.setToolTip("Replier le volet des comptes")
+        self.btn_replier_volet.clicked.connect(lambda: self._basculer_volet_comptes(True))
+
+        class _SuiviListeComptes(QObject):
+            def __init__(s, rappel, parent):
+                super().__init__(parent)
+                s._rappel = rappel
+            def eventFilter(s, objet, evenement):
+                if evenement.type() in (QEvent.Type.Resize, QEvent.Type.Show,
+                                        QEvent.Type.LayoutRequest):
+                    s._rappel()
+                return False
+        self._suivi_liste_comptes = _SuiviListeComptes(self._placer_fleche_volet, self.liste_comptes)
+        self.liste_comptes.installEventFilter(self._suivi_liste_comptes)
+
         # Filet noir via paintEvent
         class _Filet(QWidget):
             def __init__(self):
@@ -38203,7 +38262,23 @@ class ClientMail(QMainWindow):
         self.arbre_dossiers.setExpandsOnDoubleClick(False)
         self.arbre_dossiers.itemClicked.connect(self.on_clic_simple_arbre)
         layout_dossiers.addWidget(self.arbre_dossiers)
-        splitter.addWidget(frame_dossiers)
+
+        # Volet gauche = volet complet OU barre étroite des comptes, dans un
+        # même conteneur pour que splitter.widget(0) reste le volet gauche
+        # [VOLET-REPLIE]
+        volet_gauche = QWidget()
+        layout_volet_gauche = QHBoxLayout(volet_gauche)
+        layout_volet_gauche.setContentsMargins(0, 0, 0, 0)
+        layout_volet_gauche.setSpacing(0)
+        layout_volet_gauche.addWidget(frame_dossiers)
+        self._bande_comptes = self._creer_bande_comptes()
+        self._bande_comptes.hide()
+        layout_volet_gauche.addWidget(self._bande_comptes)
+        self._frame_dossiers = frame_dossiers
+        self._volet_gauche = volet_gauche
+        self._volet_comptes_replie = False
+        self._largeur_volet_deplie = 200
+        splitter.addWidget(volet_gauche)
 
         # Volet centre : liste messages
         frame_messages = QFrame()
@@ -38383,7 +38458,7 @@ class ClientMail(QMainWindow):
             QApplication.clipboard().setText(getattr(self, '_url_courante', '') or '')
             self.label_url.selectAll()
         btn_copier_url.clicked.connect(_copier_url)
-        btn_url_firefox = QPushButton("◀ NAVIGATEUR")
+        btn_url_firefox = QPushButton("NAVIGATEUR ▶")
         btn_url_firefox.setFixedHeight(22)
         btn_url_firefox.setStyleSheet(STYLE_BOUTON_BARRE_URL)
         btn_url_firefox.setToolTip("Ouvrir cette page dans un navigateur (menu de choix)")
@@ -39532,6 +39607,8 @@ if (typeof module === 'object') {
         splitter.splitterMoved.connect(self._redimensionner_cef)
         layout_principal.addWidget(splitter)
         self.splitter = splitter
+        if charger_volet_comptes_replie():
+            QTimer.singleShot(0, lambda: self._basculer_volet_comptes(True))
 
         # Bas de fenêtre en DEUX barres (17/10/2026, demandé — la barre
         # unique coupait les textes de statut, ex. décompte du ménage
@@ -42560,8 +42637,10 @@ if (typeof module === 'object') {
             dossier = os.path.dirname(os.path.abspath(__file__))
             if dossier not in sys.path:
                 sys.path.append(dossier)
-            from applis_integrees import HoteApplis
-            self.hote_applis = HoteApplis(self)
+            # 06/12/2026 : lanceurs des applis Windows par défaut (lanceurs_applis.py)
+            # au lieu de TEXTE / TABLEUR intégrés (applis_integrees.py, gardé de côté)
+            from lanceurs_applis import BarreLanceurs
+            self.hote_applis = BarreLanceurs(self)
         except Exception as e:
             print(f"[APPLIS] Barre des applis indisponible : {e}")
             return
@@ -42757,7 +42836,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.100 du 05/12/2026 à 14h06")
+        lbl_version = QLabel("Version 1.101 du 06/12/2026 à 01h36")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -45353,7 +45432,7 @@ if (typeof module === 'object') {
         ligne_btn = QHBoxLayout()
         ligne_btn.addStretch(1)
         btn_ok = QPushButton("  OK  ")
-        btn_ok.setStyleSheet(STYLE_BOUTON)
+        btn_ok.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         btn_annuler = QPushButton("  Annuler  ")
         btn_annuler.setStyleSheet(STYLE_BOUTON)
         ligne_btn.addWidget(btn_ok)
@@ -46170,6 +46249,7 @@ if (typeof module === 'object') {
         btn_annuler = QPushButton("  Annuler  ")
         for b in [btn_ok, btn_annuler]:
             b.setStyleSheet(STYLE_BOUTON)
+        btn_ok.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         layout_btn.addWidget(btn_ok)
         layout_btn.addSpacing(8)
         layout_btn.addWidget(btn_annuler)
@@ -55307,6 +55387,7 @@ __JS_TRADUCTION__
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._log_largeur_debug("resizeEvent")
+        self._replier_si_butee(event)
         if self.barre_pj.isVisible():
             QTimer.singleShot(50, self._ajuster_hauteur_barre_pj)
         else:
@@ -55805,7 +55886,7 @@ __JS_TRADUCTION__
         btn_telephone = QPushButton(" Synchro COURRIER ANDROID ")
         btn_telephone.setStyleSheet(STYLE_BOUTON)
         btn_enregistrer = QPushButton(" Enregistrer ")
-        btn_enregistrer.setStyleSheet(STYLE_BOUTON)
+        btn_enregistrer.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         btn_fermer = QPushButton(" Fermer ")
         btn_fermer.setStyleSheet(STYLE_BOUTON)
         layout_btn.addWidget(btn_telephone)
@@ -55949,7 +56030,7 @@ __JS_TRADUCTION__
         champ_ajout = QLineEdit()
         champ_ajout.setPlaceholderText("adresse@exemple.fr — Entrée ou bouton pour ajouter")
         btn_ajouter = QPushButton(" Ajouter ")
-        btn_ajouter.setStyleSheet(STYLE_BOUTON)
+        btn_ajouter.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         def _ajouter():
             valeur = champ_ajout.text().strip()
             if valeur:
@@ -56622,6 +56703,7 @@ __JS_TRADUCTION__
             _regler_copie_serveur(-1)
             combo_fournisseur.setCurrentIndex(0)  # réapplique le preset o2switch par défaut
             _maj_visibilite_oauth()
+            _maj_boutons_jaunes()  # signaux bloqués plus haut : « Ajouter » en jaune
 
         # Boutons
         layout_btn = QHBoxLayout()
@@ -56672,6 +56754,16 @@ __JS_TRADUCTION__
             b.setStyleSheet(STYLE_BOUTON)
             layout_btn.addWidget(b)
         layout.addLayout(layout_btn)
+
+        # Bouton de l'action en cours en jaune clair (05/12/2026, demandé) :
+        # aucun compte sélectionné -> « Ajouter » ; compte cliqué ->
+        # « Valider modification » (et « Ajouter » redevient rouge).
+        def _maj_boutons_jaunes(*_):
+            compte_choisi = 0 <= liste.currentRow() < len(COMPTES)
+            btn_ajouter.setStyleSheet(STYLE_BOUTON if compte_choisi else STYLE_BOUTON_JAUNE)
+            btn_modifier.setStyleSheet(STYLE_BOUTON_JAUNE if compte_choisi else STYLE_BOUTON)
+        liste.currentRowChanged.connect(_maj_boutons_jaunes)
+        _maj_boutons_jaunes()
         # Export vers COURRIER ADRIEN ANDROID (29/10/2026, demandé) : bouton
         # long, sur toute la largeur, au titre explicite, collé à la ligne
         # Ajouter/Valider/Supprimer (au-dessus de la ligne de statut)
@@ -57541,6 +57633,240 @@ __JS_TRADUCTION__
             self.liste_comptes.addItem(item)
             item.setHidden(est_compte_factice(compte))
         self._ajuster_hauteur_liste_comptes()
+
+    # ── Volet des comptes repliable (06/12/2026) [VOLET-REPLIE] ──────────
+    LARGEUR_BANDE_COMPTES = 92
+    LARGEUR_MIN_CENTRAL = 1200   # largeur mini fixe de la fenêtre (01/12/2026)
+
+    def _ajuster_largeur_min_fenetre(self):
+        """Volet replié : la fenêtre peut rétrécir d'autant que la place
+        rendue par le volet."""
+        try:
+            mini = self.LARGEUR_MIN_CENTRAL
+            if self._volet_comptes_replie:
+                gain = max(0, self._largeur_volet_deplie - self.LARGEUR_BANDE_COMPTES)
+                mini = max(900, mini - gain)
+            self._central.setMinimumWidth(mini)
+        except Exception:
+            pass
+
+    def _replier_si_butee(self, event):
+        """Fenêtre rétrécie à la souris jusqu'à sa largeur minimale (la
+        butée) : le volet se replie tout seul, et la fenêtre peut alors
+        continuer à rétrécir ; réélargie au-delà de la butée, il se déplie
+        tout seul (06/12/2026, demandé) [VOLET-REPLIE]."""
+        try:
+            if self.isMaximized() or self.isFullScreen():
+                return   # plein écran : repli et dépli seulement à la main
+            ancienne = event.oldSize().width()
+            nouvelle = event.size().width()
+            if ancienne <= 0 or nouvelle == ancienne:
+                return
+            if not self._volet_comptes_replie:
+                if nouvelle < ancienne and self._central.width() <= self._central.minimumWidth() + 2:
+                    QTimer.singleShot(0, lambda: self._basculer_volet_comptes(True))
+            else:
+                # Dépli automatique (06/12/2026, demandé) : la fenêtre
+                # élargie repasse la butée, il y a de nouveau la place
+                seuil = self.LARGEUR_MIN_CENTRAL
+                if ancienne < seuil <= nouvelle:
+                    QTimer.singleShot(0, lambda: self._basculer_volet_comptes(False))
+        except Exception:
+            pass
+
+    def _placer_fleche_volet(self):
+        """Cale la flèche ◀ à l'extrême droite de la ligne du 1er compte
+        visible (avant la barre de défilement si elle est affichée)."""
+        try:
+            btn = self.btn_replier_volet
+            lc = self.liste_comptes
+            ligne = next((i for i in range(lc.count()) if not lc.item(i).isHidden()), None)
+            h = (lc.sizeHintForRow(ligne) if ligne is not None else 32) - 1
+            vp = lc.viewport().geometry()
+            btn.setGeometry(vp.right() - 36 + 1, vp.top(), 36, max(h, 16))
+            btn.raise_()
+        except Exception:
+            pass
+
+    def _creer_bande_comptes(self):
+        """Barre étroite affichée quand le volet est replié : ▶ pour
+        déplier, puis les comptes en petit (nom + non-lus), avec le nom
+        complet en grand au survol."""
+        bande = QFrame()
+        bande.setStyleSheet("background-color: #1e1e1e;")
+        bande.setFixedWidth(self.LARGEUR_BANDE_COMPTES)
+        lay = QVBoxLayout(bande)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        btn = QPushButton("▶")
+        btn.setStyleSheet("""
+            QPushButton {
+                background-color: #A52A2A; color: white;
+                border: none; border-bottom: 3px solid #6b1a1a;
+                font-family: Verdana; font-size: 26px; font-weight: bold;
+                padding: 0px;
+            }
+            QPushButton:hover { background-color: #DAA520; color: black; }
+            QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
+        """)
+        btn.setFixedHeight(34)
+        btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        btn.setToolTip("Déplier le volet des comptes")
+        btn.clicked.connect(lambda: self._basculer_volet_comptes(False))
+        lay.addWidget(btn)
+        self.btn_deplier_volet = btn
+
+        liste = QListWidget()
+        liste.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        liste.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
+        liste.setTextElideMode(Qt.TextElideMode.ElideRight)
+        liste.setIconSize(QSize(7, 7))
+        liste.setStyleSheet("""
+            QScrollBar:vertical { background: #000000; width: 10px; }
+            QScrollBar::handle:vertical { background: #A52A2A; min-height: 20px; border-radius: 3px; margin: 2px; }
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: #000000; }
+            QListWidget {
+                background-color: #1e1e1e; color: white;
+                border: none; outline: none;
+                font-family: Verdana; font-size: 10px; font-weight: bold;
+            }
+            QListWidget::item { padding: 5px 3px; border-bottom: 1px solid black; }
+            QListWidget::item:selected { background-color: #A52A2A; color: white; }
+            QListWidget::item:selected:!active { background-color: #A52A2A; color: white; }
+            QListWidget::item:hover { background-color: #A52A2A; color: white; }
+        """)
+        liste.itemClicked.connect(self._clic_bande_comptes)
+        # Largeur réelle connue seulement une fois affichée : on recalcule
+        # les noms rognés à l'affichage et quand la barre de défilement
+        # apparaît ou disparaît
+        class _SuiviBande(QObject):
+            def __init__(s, rappel, parent):
+                super().__init__(parent)
+                s._rappel = rappel
+            def eventFilter(s, objet, evenement):
+                if evenement.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+                    s._rappel()
+                return False
+        self._suivi_bande = _SuiviBande(self._programmer_maj_bande, liste)
+        liste.viewport().installEventFilter(self._suivi_bande)
+        lay.addWidget(liste, 1)
+        self.liste_comptes_bande = liste
+
+        # Recopie automatique : toute retouche de la vraie liste (nom,
+        # non-lus, pastille, ajout/retrait de compte) est reportée ici
+        self._bande_a_refaire = False
+        modele = self.liste_comptes.model()
+        for signal in (modele.dataChanged, modele.rowsInserted, modele.rowsRemoved,
+                       modele.modelReset, modele.layoutChanged):
+            signal.connect(self._programmer_maj_bande)
+        self.liste_comptes.currentRowChanged.connect(self._suivre_selection_bande)
+        self._maj_bande_comptes()
+        return bande
+
+    def _programmer_maj_bande(self, *_):
+        if not self._bande_a_refaire:
+            self._bande_a_refaire = True
+            QTimer.singleShot(0, self._maj_bande_comptes)
+
+    def _maj_bande_comptes(self):
+        self._bande_a_refaire = False
+        try:
+            src = self.liste_comptes
+            dst = self.liste_comptes_bande
+        except AttributeError:
+            return
+        dst.blockSignals(True)
+        dst.clear()
+        # Compteur toujours sur la même ligne que le nom (06/12/2026) : on
+        # rogne le nom, jamais le compteur. Police posée sur l'item pour
+        # mesurer exactement ce qui sera dessiné.
+        from PySide6.QtGui import QFontMetrics
+        police = QFont("Verdana")
+        police.setPixelSize(10)
+        police.setBold(True)
+        fm = QFontMetrics(police)
+        # Sans pastille (06/12/2026) : le nom prend toute la largeur, moins
+        # la barre de défilement si elle est affichée
+        largeur = dst.viewport().width() if dst.isVisible() else self.LARGEUR_BANDE_COMPTES
+        dispo = largeur - 10
+        for i in range(src.count()):
+            it = src.item(i)
+            texte = it.text().strip()
+            m = re.match(r"^(.*?)\s+\((\d+)\)$", texte)
+            nom, nb = (m.group(1), m.group(2)) if m else (texte, None)
+            suffixe = f" ({nb})" if nb else ""
+            nom_court = fm.elidedText(nom, Qt.TextElideMode.ElideRight,
+                                      max(10, dispo - fm.horizontalAdvance(suffixe)))
+            court = QListWidgetItem(nom_court + suffixe)
+            court.setFont(police)
+            court.setForeground(it.foreground())
+            court.setToolTip(
+                "<div style='font-family: Verdana; font-size: 16px; "
+                f"font-weight: bold; padding: 4px;'>{html.escape(texte)}</div>")
+            dst.addItem(court)
+            court.setHidden(it.isHidden())
+        dst.setCurrentRow(src.currentRow())
+        dst.blockSignals(False)
+        try:
+            self._placer_fleche_volet()
+        except Exception:
+            pass
+
+    def _suivre_selection_bande(self, ligne):
+        try:
+            dst = self.liste_comptes_bande
+        except AttributeError:
+            return
+        dst.blockSignals(True)
+        dst.setCurrentRow(ligne)
+        dst.blockSignals(False)
+
+    def _clic_bande_comptes(self, item):
+        ligne = self.liste_comptes_bande.row(item)
+        src = self.liste_comptes.item(ligne)
+        if src is None:
+            return
+        if src is self.liste_comptes.currentItem():
+            self._reclic_compte_courant(src)
+        else:
+            self.liste_comptes.setCurrentItem(src)
+
+    def _basculer_volet_comptes(self, replie):
+        """Replie (True) ou déplie (False) le volet gauche."""
+        if replie == self._volet_comptes_replie:
+            return
+        self._volet_comptes_replie = replie
+        tailles = self.splitter.sizes()
+        largeur = self.LARGEUR_BANDE_COMPTES
+        if replie:
+            if tailles[0] > largeur:
+                self._largeur_volet_deplie = tailles[0]
+            self._frame_dossiers.hide()
+            self._bande_comptes.show()
+            self._volet_gauche.setFixedWidth(largeur)
+            tailles[1] += tailles[0] - largeur
+            tailles[0] = largeur
+        else:
+            self._bande_comptes.hide()
+            self._frame_dossiers.show()
+            self._volet_gauche.setMinimumWidth(0)
+            self._volet_gauche.setMaximumWidth(16777215)
+            voulu = self._largeur_volet_deplie or 200
+            delta = voulu - tailles[0]
+            pris_liste = min(delta, max(0, tailles[1] - 150))
+            tailles[1] -= pris_liste
+            tailles[2] -= delta - pris_liste
+            tailles[0] = voulu
+        self.splitter.setSizes(tailles)
+        sauver_volet_comptes_replie(replie)
+        self._ajuster_largeur_min_fenetre()
+        QTimer.singleShot(0, self._aligner_barre_boutons)
+        QTimer.singleShot(0, self._placer_fleche_volet)
+        try:
+            QTimer.singleShot(50, self._redimensionner_cef)
+        except Exception:
+            pass
 
     def _ajuster_hauteur_liste_comptes(self):
         """Hauteur de la liste = ses seules lignes visibles (le compte
