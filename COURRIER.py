@@ -684,7 +684,7 @@ class PontLecture(QObject):
 # n'étaient référencés nulle part ailleurs). ---
 
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-06 01h36"
+VERSION_BUILD = "2026-12-07 16h27"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -5256,8 +5256,6 @@ FICHIER_MODE_AFFICHAGE = os.path.join(DOSSIER_APP, "mode_affichage.json")
 
 # (clé, libellé, explication) — dans l'ordre des barres
 BOUTONS_MODULABLES = [
-    # Barre des applis intégrées, tout en haut (03/12/2026, voir applis_integrees.py)
-    ("applis",   "APPLIS",       "Barre du haut COURRIER | TABLEUR… : les autres logiciels ouverts dans COURRIER"),
     ("controle", "CONTRÔLE",     "Poste de contrôle : ce que fait COURRIER, compte par compte"),
     ("macros",   "MACROS",       "Actions automatiques enregistrées, avec leur bouton en bas"),
     ("modeles",  "MODÈLES",      "Textes tout prêts à reprendre dans un nouveau message"),
@@ -36824,7 +36822,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.101")
+        self.setWindowTitle("COURRIER ADRIEN 1.102")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -36931,7 +36929,10 @@ class ClientMail(QMainWindow):
                 pass
         self.setStyleSheet(STYLE_GLOBAL)
         self.init_ui()
-        self._installer_applis_integrees()
+        # 06/12/2026 : plus de barre d'applis dans COURRIER (ni intégration, ni
+        # lanceurs : remplacée par BARRE APPLIS, logiciel à part). Fichiers
+        # applis_integrees.py et lanceurs_applis.py gardés de côté.
+        self.hote_applis = None
         # Installer le filtre global après init_ui (liste_messages doit exister)
         QApplication.instance().installEventFilter(self)
         # Charger les compteurs de non-lus
@@ -37816,6 +37817,15 @@ class ClientMail(QMainWindow):
         # Groupe droit : actions sur les mails. La clé est celle posée sur
         # la fenêtre de rédaction (_ouvrir_redaction, action_barre), pour
         # l'orange du bouton tant qu'elle est ouverte.
+        # Ces boutons sont regroupés dans zone_actions (06/12/2026, demandé) :
+        # quand la fenêtre est trop étroite (petit écran, côte à côte), le
+        # bloc descend sur une 2e ligne, à droite, juste au-dessus du mail
+        # affiché, au lieu de rogner tous les libellés [BARRE-2-LIGNES]
+        zone_actions = QWidget()
+        zone_actions.setStyleSheet("background: transparent;")
+        layout_actions = QHBoxLayout(zone_actions)
+        layout_actions.setContentsMargins(0, 0, 0, 0)
+        layout_actions.setSpacing(3)
         self._boutons_redaction = {}
         for label, slot, cle in [
             ("NOUVEAU",       self.nouveau_message,  "nouveau"),
@@ -37827,8 +37837,7 @@ class ClientMail(QMainWindow):
             btn = QPushButton(label)
             btn.setStyleSheet(STYLE_BOUTON_HAUT)
             btn.clicked.connect(slot)
-            layout_haut.addWidget(btn)
-            layout_haut.addSpacing(3)
+            layout_actions.addWidget(btn)
             self._boutons_redaction[cle] = btn
             # Clic droit sur RÉPONDRE / RÉP. À TOUS : répondre en gardant
             # les pièces jointes du mail d'origine (18/11/2026, demandé)
@@ -37850,7 +37859,24 @@ class ClientMail(QMainWindow):
         btn_supprimer_barre.setToolTip("Supprimer le ou les mails sélectionnés (touche Suppr)")
         btn_supprimer_barre.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_supprimer_barre.clicked.connect(self.supprimer_message)
-        layout_haut.addWidget(btn_supprimer_barre)
+        layout_actions.addWidget(btn_supprimer_barre)
+        layout_haut.addWidget(zone_actions)
+
+        # 2e ligne, vide et cachée tant que tout tient sur une seule. Placée
+        # en haut de la colonne du mail seulement (06/12/2026, demandé) :
+        # les colonnes des comptes et des mails gardent toute leur hauteur
+        # (insérée dans layout_corps plus bas)
+        frame_actions = QFrame()
+        self._frame_actions_mail = frame_actions
+        frame_actions.setStyleSheet("background-color: #3a3a3a;")
+        frame_actions.setFixedHeight(36)
+        layout_ligne2 = QHBoxLayout(frame_actions)
+        layout_ligne2.setContentsMargins(6, 0, 6, 0)
+        layout_ligne2.setSpacing(0)
+        layout_ligne2.addStretch(1)
+        frame_actions.hide()
+        frame_haut._deux_lignes = False
+        self._barre_haut_ligne1 = frame_haut
 
         # Boutons que le mode d'affichage peut cacher (CONSOLE, dans la
         # barre du bas, est ajouté à sa création)
@@ -37887,16 +37913,10 @@ class ClientMail(QMainWindow):
             }}
         """ + STYLE_BOUTON_HAUT_ACTIF
 
-        def _ajuster_barre_haut():
-            boutons = [b for b in frame_haut.findChildren(QPushButton)
-                       if not b.isHidden()]
-            marges = layout_haut.contentsMargins()
-            espaces = sum(layout_haut.itemAt(i).sizeHint().width()
-                          for i in range(layout_haut.count())
-                          if layout_haut.itemAt(i).spacerItem() is not None)
-            dispo = frame_haut.width() - marges.left() - marges.right() - espaces
-            choix = _NIVEAUX_BARRE_HAUT[-1]
-            for taille, marge in _NIVEAUX_BARRE_HAUT:
+        def _niveau_qui_tient(boutons, dispo, niveaux):
+            """Premier niveau (police, marge) où les boutons tiennent dans
+            dispo pixels, ou None."""
+            for taille, marge in niveaux:
                 police = QFont("Verdana")
                 police.setPixelSize(taille)
                 police.setBold(True)
@@ -37904,13 +37924,68 @@ class ClientMail(QMainWindow):
                 total = sum(fm.horizontalAdvance(b.text()) + 2 * marge + 6
                             for b in boutons)
                 if total <= dispo:
-                    choix = (taille, marge)
-                    break
-            if getattr(frame_haut, "_niveau_barre", None) != choix:
-                frame_haut._niveau_barre = choix
+                    return (taille, marge)
+            return None
+
+        def _appliquer_niveau(attribut, choix, boutons):
+            if getattr(frame_haut, attribut, None) != choix:
+                setattr(frame_haut, attribut, choix)
                 style = _style_barre_haut(*choix)
-                for b in frame_haut.findChildren(QPushButton):
+                for b in boutons:
                     b.setStyleSheet(style)
+
+        def _ajuster_barre_haut():
+            if getattr(frame_haut, "_ajustement_en_cours", False):
+                return
+            tous_actions = zone_actions.findChildren(QPushButton)
+            tous_gauche = [b for b in frame_haut.findChildren(QPushButton)
+                           if b not in tous_actions]
+            gauche = [b for b in tous_gauche if not b.isHidden()]
+            actions = [b for b in tous_actions if not b.isHidden()]
+            marges = layout_haut.contentsMargins()
+            espaces = sum(layout_haut.itemAt(i).sizeHint().width()
+                          for i in range(layout_haut.count())
+                          if layout_haut.itemAt(i).spacerItem() is not None)
+            esp_actions = layout_actions.spacing() * max(len(actions) - 1, 0)
+            largeur = frame_haut.width() - marges.left() - marges.right()
+            # Une seule ligne tant que tout tient sans descendre sous 10 px
+            # (au-delà, les libellés deviennent difficiles à lire) ;
+            # sinon les boutons du mail passent sur la 2e ligne
+            niveau_un = _niveau_qui_tient(gauche + actions,
+                                          largeur - espaces - esp_actions,
+                                          _NIVEAUX_BARRE_HAUT[:3])
+            deux = niveau_un is None
+            if deux:
+                niveau_g = (_niveau_qui_tient(gauche, largeur - espaces,
+                                              _NIVEAUX_BARRE_HAUT)
+                            or _NIVEAUX_BARRE_HAUT[-1])
+                largeur2 = (frame_actions.width() if frame_actions.isVisible()
+                            else (frame_actions.parentWidget() or frame_haut).width())
+                largeur2 -= 12   # marges de layout_ligne2
+                niveau_a = (_niveau_qui_tient(actions, largeur2 - esp_actions,
+                                              _NIVEAUX_BARRE_HAUT)
+                            or _NIVEAUX_BARRE_HAUT[-1])
+            else:
+                niveau_g = niveau_a = niveau_un
+            if deux != frame_haut._deux_lignes:
+                frame_haut._deux_lignes = deux
+                frame_haut._ajustement_en_cours = True
+                try:
+                    if deux:
+                        layout_haut.removeWidget(zone_actions)
+                        layout_ligne2.addWidget(zone_actions)
+                        # pas pendant un plein écran (barre du haut cachée)
+                        frame_actions.setVisible(not self.frame_haut.isHidden()
+                                                 if hasattr(self, "frame_haut") else True)
+                    else:
+                        layout_ligne2.removeWidget(zone_actions)
+                        layout_haut.addWidget(zone_actions)
+                        frame_actions.hide()
+                    zone_actions.show()
+                finally:
+                    frame_haut._ajustement_en_cours = False
+            _appliquer_niveau("_niveau_barre", niveau_g, tous_gauche)
+            _appliquer_niveau("_niveau_actions", niveau_a, tous_actions)
 
         class _SurveillantBarreHaut(QObject):
             def eventFilter(self, obj, event):
@@ -37920,9 +37995,22 @@ class ClientMail(QMainWindow):
 
         self._surveillant_barre_haut = _SurveillantBarreHaut(frame_haut)
         frame_haut.installEventFilter(self._surveillant_barre_haut)
+        # Largeur de la colonne du mail changée (séparateur déplacé) :
+        # recalcul de la taille des boutons de la 2e ligne
+        frame_actions.installEventFilter(self._surveillant_barre_haut)
 
-        layout_principal.addWidget(frame_haut)
-        self.frame_haut = frame_haut
+        # Les deux lignes dans un même bloc : self.frame_haut reste ce que
+        # les modes plein écran (vidéo, PDF, site) cachent et réaffichent
+        bloc_haut = QWidget()
+        layout_bloc_haut = QVBoxLayout(bloc_haut)
+        layout_bloc_haut.setContentsMargins(0, 0, 0, 0)
+        layout_bloc_haut.setSpacing(0)
+        layout_bloc_haut.addWidget(frame_haut)
+        # Hauteur fixe (36 px) : sans cela le bloc prenait une part de la
+        # hauteur de la fenêtre
+        bloc_haut.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        layout_principal.addWidget(bloc_haut)
+        self.frame_haut = bloc_haut
 
         # Orange de RSS to Email et TODO : au lancement, à la fermeture de
         # leur fenêtre, et toutes les 30 s (une tâche qui arrive à échéance)
@@ -38035,10 +38123,18 @@ class ClientMail(QMainWindow):
             def eventFilter(s, objet, evenement):
                 if evenement.type() in (QEvent.Type.Resize, QEvent.Type.Show,
                                         QEvent.Type.LayoutRequest):
+                    # Après coup (06/12/2026, flèche disparue) : le filtre
+                    # passe AVANT le resizeEvent de la liste, qui n'a donc
+                    # pas encore recalé son viewport → flèche placée
+                    # d'après l'ancienne taille, parfois hors de vue
                     s._rappel()
+                    QTimer.singleShot(0, s._rappel)
                 return False
         self._suivi_liste_comptes = _SuiviListeComptes(self._placer_fleche_volet, self.liste_comptes)
         self.liste_comptes.installEventFilter(self._suivi_liste_comptes)
+        # ... et quand seul le viewport change (barre de défilement qui
+        # apparaît ou disparaît)
+        self.liste_comptes.viewport().installEventFilter(self._suivi_liste_comptes)
 
         # Filet noir via paintEvent
         class _Filet(QWidget):
@@ -38387,6 +38483,9 @@ class ClientMail(QMainWindow):
         layout_corps = QVBoxLayout(frame_corps)
         layout_corps.setContentsMargins(0, 0, 0, 0)
         layout_corps.setSpacing(0)
+        # 2e ligne de la barre du haut (NOUVEAU... SUPP. MAIL) quand la
+        # fenêtre est étroite [BARRE-2-LIGNES]
+        layout_corps.addWidget(self._frame_actions_mail)
 
         # Bandeau pièces jointes — hauteur auto, pas de scroll
         self.barre_pj = QWidget()  # conservé pour compatibilité code existant
@@ -39605,6 +39704,7 @@ if (typeof module === 'object') {
         splitter.setCollapsible(2, False)
         splitter.widget(1).setMinimumWidth(150)
         splitter.splitterMoved.connect(self._redimensionner_cef)
+        splitter.splitterMoved.connect(self._tirer_volet_replie)
         layout_principal.addWidget(splitter)
         self.splitter = splitter
         if charger_volet_comptes_replie():
@@ -42836,7 +42936,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.101 du 06/12/2026 à 01h36")
+        lbl_version = QLabel("Version 1.102 du 07/12/2026 à 16h27")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -50996,7 +51096,7 @@ if (typeof module === 'object') {
         frame_corps = self.splitter.widget(2)
         if self._video_plein_ecran:
             self._video_tailles_splitter = self.splitter.sizes()
-            self.frame_haut.hide()
+            self._afficher_barre_haut(False)
             self.splitter.widget(0).hide()
             self.splitter.widget(1).hide()
             QApplication.processEvents()
@@ -51011,7 +51111,7 @@ if (typeof module === 'object') {
             QTimer.singleShot(200, _liberer_largeur)
             texte = "  Quitter plein écran  "
         else:
-            self.frame_haut.show()
+            self._afficher_barre_haut(True)
             self.splitter.widget(0).show()
             self.splitter.widget(1).show()
             frame_corps.setMinimumWidth(0)
@@ -51685,7 +51785,7 @@ if (typeof module === 'object') {
         """Bascule l'affichage PDF en plein écran (masque tout sauf le panneau)."""
         self._pdf_plein_ecran = not getattr(self, '_pdf_plein_ecran', False)
         if self._pdf_plein_ecran:
-            self.frame_haut.hide()
+            self._afficher_barre_haut(False)
             self.splitter.widget(0).hide()
             self.splitter.widget(1).hide()
             self._barre_pj_visible_avant = self.barre_pj.isVisible()
@@ -51754,7 +51854,7 @@ if (typeof module === 'object') {
             self._pdf_nav.setFocus()
             self._pdf_nav.keyPressEvent = self._pdf_key_handler
         else:
-            self.frame_haut.show()
+            self._afficher_barre_haut(True)
             self.splitter.widget(0).show()
             self.splitter.widget(1).show()
             if getattr(self, '_barre_pj_visible_avant', False):
@@ -53003,7 +53103,7 @@ if (typeof module === 'object') {
         conteneur, lui, s'est bien agrandi."""
         self._site_plein_ecran = not getattr(self, '_site_plein_ecran', False)
         if self._site_plein_ecran:
-            self.frame_haut.hide()
+            self._afficher_barre_haut(False)
             self.splitter.widget(0).hide()
             self.splitter.widget(1).hide()
             QApplication.processEvents()
@@ -53037,7 +53137,7 @@ if (typeof module === 'object') {
             # fini de redistribuer l'espace à la 1ère passe.
             QTimer.singleShot(350, _forcer_webview_plein)
         else:
-            self.frame_haut.show()
+            self._afficher_barre_haut(True)
             self.splitter.widget(0).show()
             self.splitter.widget(1).show()
             self._btn_plein_url.setText("PLEIN ÉCRAN")
@@ -57636,7 +57736,22 @@ __JS_TRADUCTION__
 
     # ── Volet des comptes repliable (06/12/2026) [VOLET-REPLIE] ──────────
     LARGEUR_BANDE_COMPTES = 92
-    LARGEUR_MIN_CENTRAL = 1200   # largeur mini fixe de la fenêtre (01/12/2026)
+    # Largeur mini fixe de la fenêtre (01/12/2026), baissée de 1200 à 1000
+    # le 06/12/2026 (demandé) pour les petits écrans (1366 px à 125 % =
+    # 1093 px utiles) et le côte à côte, grâce à la barre du haut sur
+    # 2 lignes [BARRE-2-LIGNES]. Volet replié : jusqu'à 760 px.
+    LARGEUR_MIN_CENTRAL = 1000
+    LARGEUR_MIN_VOLET_REPLIE = 760
+
+    def _afficher_barre_haut(self, visible):
+        """Barre du haut cachée/réaffichée par les pleins écrans (vidéo,
+        PDF, site), avec sa 2e ligne au-dessus du mail si elle est en
+        service [BARRE-2-LIGNES]."""
+        self.frame_haut.setVisible(visible)
+        ligne2 = getattr(self, "_frame_actions_mail", None)
+        barre = getattr(self, "_barre_haut_ligne1", None)
+        if ligne2 is not None and barre is not None:
+            ligne2.setVisible(visible and getattr(barre, "_deux_lignes", False))
 
     def _ajuster_largeur_min_fenetre(self):
         """Volet replié : la fenêtre peut rétrécir d'autant que la place
@@ -57645,7 +57760,7 @@ __JS_TRADUCTION__
             mini = self.LARGEUR_MIN_CENTRAL
             if self._volet_comptes_replie:
                 gain = max(0, self._largeur_volet_deplie - self.LARGEUR_BANDE_COMPTES)
-                mini = max(900, mini - gain)
+                mini = max(self.LARGEUR_MIN_VOLET_REPLIE, mini - gain)
             self._central.setMinimumWidth(mini)
         except Exception:
             pass
@@ -57694,7 +57809,9 @@ __JS_TRADUCTION__
         complet en grand au survol."""
         bande = QFrame()
         bande.setStyleSheet("background-color: #1e1e1e;")
-        bande.setFixedWidth(self.LARGEUR_BANDE_COMPTES)
+        # Largeur minimale seulement (07/12/2026) : la séparation peut
+        # être tirée vers la droite jusqu'au dépli [VOLET-TIRER]
+        bande.setMinimumWidth(self.LARGEUR_BANDE_COMPTES)
         lay = QVBoxLayout(bande)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -57844,7 +57961,11 @@ __JS_TRADUCTION__
                 self._largeur_volet_deplie = tailles[0]
             self._frame_dossiers.hide()
             self._bande_comptes.show()
-            self._volet_gauche.setFixedWidth(largeur)
+            # Séparation déplaçable (07/12/2026, demandé) : de la largeur de
+            # la bande jusqu'à celle où le nom de compte le plus long tient ;
+            # l'atteindre déplie le volet (_tirer_volet_replie) [VOLET-TIRER]
+            self._volet_gauche.setMinimumWidth(largeur)
+            self._volet_gauche.setMaximumWidth(max(largeur, self._largeur_noms_comptes()))
             tailles[1] += tailles[0] - largeur
             tailles[0] = largeur
         else:
@@ -57867,6 +57988,47 @@ __JS_TRADUCTION__
             QTimer.singleShot(50, self._redimensionner_cef)
         except Exception:
             pass
+
+    def _largeur_noms_comptes(self):
+        """Largeur du volet déplié où le nom de compte le plus long (avec
+        son compteur de non-lus) tient sans être rogné [VOLET-TIRER]."""
+        from PySide6.QtGui import QFontMetrics
+        police = QFont("Verdana")
+        police.setPixelSize(15)   # police de la liste des comptes (CSS)
+        police.setBold(True)
+        fm = QFontMetrics(police)
+        lc = self.liste_comptes
+        plus_long = max((fm.horizontalAdvance(lc.item(i).text())
+                         for i in range(lc.count()) if not lc.item(i).isHidden()),
+                        default=0)
+        # marges de l'item (2 x 10), pastille (10) et son écart, flèche ◀
+        largeur = plus_long + 20 + 10 + 8 + 36
+        if lc.verticalScrollBar().isVisible():
+            largeur += lc.verticalScrollBar().width()
+        return max(largeur, self.LARGEUR_BANDE_COMPTES + 40)
+
+    def _tirer_volet_replie(self, pos, index):
+        """Séparation entre la bande des comptes et la liste des mails
+        tirée vers la droite : arrivé à la largeur du compte le plus long,
+        le volet repasse en liste normale (07/12/2026, demandé) [VOLET-TIRER]."""
+        if index != 1:
+            return
+        precedente = getattr(self, "_pos_separation_volet", pos)
+        self._pos_separation_volet = pos
+        if not self._volet_comptes_replie:
+            # Dans l'autre sens aussi (07/12/2026, demandé) : volet déplié
+            # tiré vers la gauche sous la largeur du compte le plus long
+            # (marge de 20 px pour ne pas rebasculer aussitôt) → replié
+            seuil = self._largeur_noms_comptes()
+            if pos < precedente and self.splitter.sizes()[0] < seuil - 20:
+                self._basculer_volet_comptes(True)
+                self._largeur_volet_deplie = seuil
+            return
+        seuil = self._largeur_noms_comptes()
+        self._volet_gauche.setMaximumWidth(max(self.LARGEUR_BANDE_COMPTES, seuil))
+        if self.splitter.sizes()[0] >= seuil - 2:
+            self._largeur_volet_deplie = seuil
+            self._basculer_volet_comptes(False)
 
     def _ajuster_hauteur_liste_comptes(self):
         """Hauteur de la liste = ses seules lignes visibles (le compte
