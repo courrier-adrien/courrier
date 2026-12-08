@@ -176,6 +176,32 @@ from PySide6.QtWebEngineCore import QWebEngineSettings  # déplacé depuis QtWeb
 from PySide6.QtWebChannel import QWebChannel
 
 
+# [LINUX] Portage Linux, étape 1 (08/12/2026) : EST_WINDOWS et dll_windows().
+# Sous Windows, dll_windows("user32") est exactement ctypes.WinDLL("user32").
+# Ailleurs, un objet neutre dont chaque fonction renvoie 0 : le code qui
+# s'appuie sur une DLL de Windows ne plante plus, il ne fait simplement rien
+# (remplacements par Qt prévus, voir PORTAGE_LINUX_INVENTAIRE.md).
+EST_WINDOWS = sys.platform == "win32"
+
+
+class _DllAbsente:
+    def __init__(self, nom):
+        self._nom = nom
+
+    def __getattr__(self, fonction):
+        def _neutre(*args, **kwargs):
+            return 0
+        _neutre.__name__ = fonction
+        return _neutre
+
+
+def dll_windows(nom):
+    if EST_WINDOWS:
+        import ctypes
+        return ctypes.WinDLL(nom)
+    return _DllAbsente(nom)
+
+
 # [PARTAGER] Boutons PARTAGER (30/11/2026, demandé) : ouvre le panneau
 # « Partager » de Windows 10 / 11, comme sur un téléphone (Courrier, Outlook,
 # WhatsApp, Teams, Partage de proximité... selon ce que l'utilisateur a
@@ -279,9 +305,15 @@ def _pw_avec_hstring(ptr, index, texte):
         _pw_charger().WindowsDeleteString(h)
 
 
-_PW_QI = _pw_ct.WINFUNCTYPE(_pw_ct.HRESULT, _pw_ct.c_void_p, _pw_ct.POINTER(_PwGUID), _pw_ct.POINTER(_pw_ct.c_void_p))
-_PW_REF = _pw_ct.WINFUNCTYPE(_pw_ct.c_ulong, _pw_ct.c_void_p)
-_PW_INVOKE = _pw_ct.WINFUNCTYPE(_pw_ct.HRESULT, _pw_ct.c_void_p, _pw_ct.c_void_p, _pw_ct.c_void_p)
+# [LINUX] 08/12/2026 : WINFUNCTYPE et HRESULT n'existent que dans le ctypes de
+# Windows ; appelés ici au chargement, ils empêchaient COURRIER de démarrer
+# sous Linux. Hors Windows, PARTAGER n'a pas de panneau à ouvrir.
+if EST_WINDOWS:
+    _PW_QI =_pw_ct.WINFUNCTYPE(_pw_ct.HRESULT, _pw_ct.c_void_p, _pw_ct.POINTER(_PwGUID), _pw_ct.POINTER(_pw_ct.c_void_p))
+    _PW_REF = _pw_ct.WINFUNCTYPE(_pw_ct.c_ulong, _pw_ct.c_void_p)
+    _PW_INVOKE = _pw_ct.WINFUNCTYPE(_pw_ct.HRESULT, _pw_ct.c_void_p, _pw_ct.c_void_p, _pw_ct.c_void_p)
+else:
+    _PW_QI = _PW_REF = _PW_INVOKE = None
 
 
 class _PwGestionnaire:
@@ -683,8 +715,10 @@ class PontLecture(QObject):
 # d'autre dans le fichier ne s'en servait (_EST_FROZEN/_DOSSIER_EXE
 # n'étaient référencés nulle part ailleurs). ---
 
+# [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
+# (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-07 16h27"
+VERSION_BUILD = "2026-12-08 19h15"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -1365,6 +1399,10 @@ def reprendre_focus_avec_tentatives(fenetre, duree_max_ms=3000, intervalle_ms=10
     try:
         hwnd = int(fenetre.winId())
     except Exception:
+        return
+    if not EST_WINDOWS:  # [LINUX] pas de vol de focus à contourner
+        fenetre.raise_()
+        fenetre.activateWindow()
         return
     user32 = ctypes.windll.user32
     etat = {"debut": None, "restant_ms": duree_max_ms}
@@ -2103,9 +2141,11 @@ def _comptes_profil_thunderbird(dossier, logins):
             if utilisateur and utilisateur.lower() != adresse.lower():
                 compte["pop3_user"] = utilisateur   # relève avec l'identifiant de Thunderbird
                 utilisateur = ""
-        # COURRIER se connecte toujours avec l'adresse comme identifiant
+        # [IDENTIFIANT-FREE] 08/12/2026 : l'identifiant de Thunderbird est
+        # gardé (avant, COURRIER le perdait et se connectait avec l'adresse)
         if utilisateur and utilisateur.lower() != adresse.lower():
-            notes.append(f"identifiant Thunderbird différent ({utilisateur})")
+            compte["identifiant"] = utilisateur
+            notes.append(f"identifiant « {utilisateur} » repris de Thunderbird")
         entree["note"] = ", ".join(notes)
     return entrees
 
@@ -2227,7 +2267,8 @@ def _compte_foxmail(champs):
                 compte["pop3_user"] = utilisateur
                 utilisateur = ""
         if utilisateur and utilisateur.lower() != adresse.lower():
-            notes.append(f"identifiant Foxmail différent ({utilisateur})")
+            compte["identifiant"] = utilisateur   # [IDENTIFIANT-FREE]
+            notes.append(f"identifiant « {utilisateur} » repris de Foxmail")
         entree["note"] = ", ".join(notes)
     return entree
 
@@ -2376,7 +2417,8 @@ def _compte_outlook(valeurs):
                 compte["pop3_user"] = utilisateur
                 utilisateur = ""
         if utilisateur and utilisateur.lower() != adresse.lower():
-            notes.append(f"identifiant Outlook différent ({utilisateur})")
+            compte["identifiant"] = utilisateur   # [IDENTIFIANT-FREE]
+            notes.append(f"identifiant « {utilisateur} » repris d'Outlook")
         entree["note"] = ", ".join(notes)
     return entree
 
@@ -2911,8 +2953,108 @@ def _authentifier_connexion_imap(conn, compte):
                 f"intermittent connu côté Microsoft, réessayez plus tard."
             )
     else:
-        conn.login(compte["adresse"], compte["mdp"])
+        conn = _login_imap_mot_de_passe(conn, compte)
     return conn
+
+# [IDENTIFIANT-FREE] 08/12/2026 : depuis début novembre 2026, Free refuse
+# (« Invalid login or password ») la connexion IMAP faite avec l'adresse
+# complète, alors que Thunderbird passe : il se connecte avec la partie
+# avant @free.fr (réglage automatique de Thunderbird pour Free). COURRIER
+# envoyait toujours l'adresse complète, même pour un compte importé de
+# Thunderbird. Désormais :
+#   - identifiant explicite du compte (« identifiant », repris de
+#     Thunderbird à l'import) en premier ;
+#   - pour un serveur *.free.fr : identifiant court, puis adresse complète ;
+#   - ailleurs : adresse complète seule, comme avant.
+# L'identifiant qui a marché est retenu pour la session (essayé en premier).
+# Après un refus, plus aucune tentative automatique pendant 30 min tant que
+# le mot de passe n'a pas changé : avant, IDLE et les relèves retentaient
+# toutes les 5 à 10 s, ce qui peut faire bloquer le compte par le serveur.
+_IDENTIFIANT_QUI_MARCHE = {}
+_REFUS_AUTH = {}              # adresse → (empreinte identifiants+mdp, heure du refus)
+_PAUSE_APRES_REFUS = 30 * 60
+_VERROU_REFUS_AUTH = _threading.Lock()
+
+def _est_serveur_free(hote):
+    hote = (hote or "").strip().lower()
+    return hote == "free.fr" or hote.endswith(".free.fr")
+
+def identifiants_connexion(compte, hote):
+    """Identifiants à essayer, dans l'ordre, pour se connecter à hote."""
+    adresse = compte.get("adresse", "")
+    liste = []
+    if (compte.get("identifiant") or "").strip():
+        liste.append(compte["identifiant"].strip())
+    if _est_serveur_free(hote) and "@" in adresse:
+        liste.append(adresse.split("@", 1)[0])
+    liste.append(adresse)
+    deja = _IDENTIFIANT_QUI_MARCHE.get((adresse, (hote or "").lower()))
+    if deja in liste:
+        liste.insert(0, deja)
+    vus = []
+    for ident in liste:
+        if ident and ident not in vus:
+            vus.append(ident)
+    return vus
+
+def _empreinte_auth(compte, identifiants):
+    import hashlib as _hashlib
+    return _hashlib.sha256(("\x00".join(identifiants) + "\x01" + compte.get("mdp", "")
+                            ).encode("utf-8", "replace")).hexdigest()
+
+def _verifier_pause_refus(compte, identifiants):
+    adresse = compte.get("adresse", "")
+    with _VERROU_REFUS_AUTH:
+        refus = _REFUS_AUTH.get(adresse)
+    if not refus:
+        return
+    empreinte, heure = refus
+    reste = _PAUSE_APRES_REFUS - (time.time() - heure)
+    if empreinte == _empreinte_auth(compte, identifiants) and reste > 0:
+        raise imaplib.IMAP4.error(
+            f"identifiant ou mot de passe refusé par le serveur — nouvel essai "
+            f"automatique dans {int(reste // 60) + 1} min (ou dès que le mot de "
+            f"passe est changé dans COMPTES)")
+    with _VERROU_REFUS_AUTH:
+        _REFUS_AUTH.pop(adresse, None)
+
+def _noter_refus(compte, identifiants):
+    with _VERROU_REFUS_AUTH:
+        _REFUS_AUTH[compte.get("adresse", "")] = (_empreinte_auth(compte, identifiants), time.time())
+
+def _login_imap_mot_de_passe(conn, compte):
+    """LOGIN IMAP classique, avec les identifiants de identifiants_connexion.
+    Peut retourner une NOUVELLE connexion (le serveur referme parfois la
+    connexion après un refus) : l'appelant réaffecte déjà conn."""
+    hote = compte.get("imap_host", "")
+    identifiants = identifiants_connexion(compte, hote)
+    _verifier_pause_refus(compte, identifiants)
+    derniere = None
+    for i, ident in enumerate(identifiants):
+        try:
+            conn.login(ident, compte["mdp"])
+            _IDENTIFIANT_QUI_MARCHE[(compte.get("adresse", ""), hote.lower())] = ident
+            if i > 0 or ident != compte.get("adresse"):
+                print(f"[IDENTIFIANT-FREE] {compte.get('adresse','?')} : connecté avec l'identifiant « {ident} »")
+            return conn
+        except imaplib.IMAP4.abort as e:
+            derniere = e
+        except imaplib.IMAP4.error as e:
+            derniere = e
+        if i + 1 < len(identifiants):
+            try:
+                fermer_connexion_imap(conn)
+            except Exception:
+                pass
+            conn = connexion_imap(compte)
+    _noter_refus(compte, identifiants)
+    print(f"[IDENTIFIANT-FREE] {compte.get('adresse','?')} : refusé avec {identifiants} — "
+          f"pause de {_PAUSE_APRES_REFUS // 60} min avant nouvel essai automatique")
+    try:
+        fermer_connexion_imap(conn)
+    except Exception:
+        pass
+    raise derniere
 
 def _authentifier_connexion_smtp(serveur, compte):
     """Équivalent SMTP de _authentifier_connexion_imap ci-dessus."""
@@ -2928,7 +3070,19 @@ def _authentifier_connexion_smtp(serveur, compte):
         serveur.ehlo()
         serveur.auth('XOAUTH2', lambda challenge=None: chaine_auth)
     else:
-        serveur.login(compte["adresse"], compte["mdp"])
+        # [IDENTIFIANT-FREE] : mêmes identifiants que pour IMAP (court d'abord chez Free)
+        import smtplib
+        hote = compte.get("smtp_host", "")
+        identifiants = identifiants_connexion(compte, hote)
+        derniere = None
+        for ident in identifiants:
+            try:
+                serveur.login(ident, compte["mdp"])
+                _IDENTIFIANT_QUI_MARCHE[(compte.get("adresse", ""), hote.lower())] = ident
+                return
+            except smtplib.SMTPAuthenticationError as e:
+                derniere = e
+        raise derniere
 
 # ---------------------------------------------------------------------------
 # Microsoft Graph — backend alternatif à IMAP/SMTP pour les comptes marqués
@@ -4647,9 +4801,13 @@ def _connexion_pop3(compte, timeout=30):
                 pass
             raise RuntimeError(f"le serveur {hote}:{port} refuse le chiffrement (STARTTLS) : "
                                f"utilisez le port 995 ({e})")
-    identifiants = [compte.get("pop3_user") or compte["adresse"]]
-    if "@" in identifiants[0] and not compte.get("pop3_user"):
-        identifiants.append(identifiants[0].split("@", 1)[0])   # ex. ancien identifiant Free
+    if compte.get("pop3_user"):
+        identifiants = [compte["pop3_user"]]
+    else:
+        # [IDENTIFIANT-FREE] : identifiant importé, puis court chez Free, puis adresse
+        identifiants = identifiants_connexion(compte, hote)
+        if "@" in compte["adresse"] and compte["adresse"].split("@", 1)[0] not in identifiants:
+            identifiants.append(compte["adresse"].split("@", 1)[0])   # ex. ancien identifiant Free
     derniere = None
     for i, identifiant in enumerate(identifiants):
         try:
@@ -4833,6 +4991,15 @@ def fermer_connexion_imap(conn):
     if isinstance(conn, BoiteLocaleImap):
         conn.logout()   # boîte locale POP3 : aucun slot de sémaphore pris
         return
+    # Une seule fermeture par connexion (08/12/2026, [IDENTIFIANT-FREE]) :
+    # _login_imap_mot_de_passe peut fermer une connexion refusée que
+    # l'appelant refermera aussi — sans ce garde, le slot serait relâché 2 fois.
+    if getattr(conn, "_fermee_par_courrier", False):
+        return
+    try:
+        conn._fermee_par_courrier = True
+    except Exception:
+        pass
     try:
         conn.logout()
     except Exception:
@@ -29177,6 +29344,11 @@ class ListeMessages(QListWidget):
 
 class ArbreDossiers(QTreeWidget):
     mail_depose = Signal(str, str)
+    # Glisser-déposer d'un dossier parmi ses frères (08/12/2026, demandé, en
+    # plus des flèches ▲/▼) : chemin du dossier glissé, nouvelle position
+    # parmi les enfants de son parent [GLISSER-DOSSIERS]
+    dossier_reordonne = Signal(str, int)
+    PREFIXE_MIME_DOSSIER = "dossier_ordre:"
 
     # Délai de survol (ms) avant ouverture automatique d'un dossier replié
     # pendant un glisser-déposer, pour atteindre ses sous-dossiers sans
@@ -29192,6 +29364,143 @@ class ArbreDossiers(QTreeWidget):
         self._timer_survol_dnd = QTimer(self)
         self._timer_survol_dnd.setSingleShot(True)
         self._timer_survol_dnd.timeout.connect(self._ouvrir_dossier_survole)
+        # [GLISSER-DOSSIERS] point de départ du clic, dossier saisi, et
+        # trait doré montrant où le dossier sera posé
+        self._dnd_depart = None
+        self._dnd_item = None
+        self._dnd_cible = None   # (nouvel index, index d'origine) pendant le survol
+        self._dnd_glisse = None  # dossier en cours de glisser
+        self._trait_insertion = QFrame(self.viewport())
+        self._trait_insertion.setStyleSheet("background-color: #DAA520;")
+        self._trait_insertion.setFixedHeight(3)
+        self._trait_insertion.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._trait_insertion.hide()
+
+    # ---- [GLISSER-DOSSIERS] ------------------------------------------------
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._dnd_depart = event.position().toPoint()
+            self._dnd_item = self.itemAt(self._dnd_depart)
+        else:
+            self._dnd_depart = None
+            self._dnd_item = None
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._dnd_depart = None
+        self._dnd_item = None
+        super().mouseReleaseEvent(event)
+
+    def mouseMoveEvent(self, event):
+        item = self._dnd_item
+        if (item is not None and self._dnd_depart is not None
+                and event.buttons() & Qt.MouseButton.LeftButton):
+            # Seuil un peu plus large que celui de Windows : au pavé tactile,
+            # un clic tremblé ne doit pas devenir un déplacement
+            seuil = max(QApplication.startDragDistance(), 12)
+            if (event.position().toPoint() - self._dnd_depart).manhattanLength() >= seuil:
+                chemin = item.data(0, Qt.ItemDataRole.UserRole)
+                self._dnd_depart = None
+                self._dnd_item = None
+                if chemin and chemin != "__COMPTE__":
+                    self._lancer_glisser_dossier(item, chemin)
+                return
+        super().mouseMoveEvent(event)
+
+    def _lancer_glisser_dossier(self, item, chemin):
+        from PySide6.QtCore import QMimeData, QPoint
+        from PySide6.QtGui import QDrag
+        mime = QMimeData()
+        mime.setText(self.PREFIXE_MIME_DOSSIER + chemin)
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        # Image : la ligne du dossier elle-même, à demi transparente
+        rect = self.visualItemRect(item)
+        if rect.isValid():
+            rect.setLeft(max(0, rect.left()))
+            rect.setRight(min(self.viewport().width(), rect.left() + 220))
+            pix = self.viewport().grab(rect)
+            from PySide6.QtGui import QPixmap, QPainter
+            pix_t = QPixmap(pix.size())
+            pix_t.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pix_t)
+            p.setOpacity(0.6)
+            p.drawPixmap(0, 0, pix)
+            p.end()
+            drag.setPixmap(pix_t)
+            drag.setHotSpot(QPoint(10, pix_t.height() // 2))
+        self._dnd_glisse = item
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            self._dnd_glisse = None
+            self._dnd_cible = None
+            self._trait_insertion.hide()
+
+    def _est_glisser_dossier(self, event):
+        md = event.mimeData()
+        return (md.hasText() and md.text().startswith(self.PREFIXE_MIME_DOSSIER)
+                and event.source() is self
+                and getattr(self, "_dnd_glisse", None) is not None)
+
+    def _survol_glisser_dossier(self, pos):
+        """Calcule où poser le dossier glissé : uniquement parmi ses frères
+        (même parent), comme les flèches — jamais dans un autre dossier.
+        Renvoie True si la position est valable (trait doré affiché)."""
+        glisse = self._dnd_glisse
+        racine = self.invisibleRootItem()
+        parent = glisse.parent() or racine
+        # Défilement automatique près des bords
+        h = self.viewport().height()
+        barre = self.verticalScrollBar()
+        if pos.y() < 24:
+            barre.setValue(barre.value() - barre.singleStep())
+        elif pos.y() > h - 24:
+            barre.setValue(barre.value() + barre.singleStep())
+        cible = self.itemAt(pos)
+        # Remonter jusqu'au frère du dossier glissé (survol d'un sous-dossier
+        # d'un frère déplié = ce frère)
+        while cible is not None and (cible.parent() or racine) is not parent:
+            cible = cible.parent()
+        if cible is None:
+            # Sous la dernière ligne : après le dernier frère
+            dernier = parent.child(parent.childCount() - 1) if parent.childCount() else None
+            if dernier is None or pos.y() < self.visualItemRect(dernier).bottom():
+                self._dnd_cible = None
+                self._trait_insertion.hide()
+                return False
+            cible, apres = dernier, True
+        else:
+            r = self.visualItemRect(cible)
+            if self.itemAt(pos) is not cible:
+                # Survol d'un sous-dossier d'un frère déplié : après ce frère
+                apres = True
+            elif cible.isExpanded() and cible.childCount():
+                # Pas de place entre un dossier déplié et ses sous-dossiers
+                apres = False
+            else:
+                apres = pos.y() > r.center().y()
+        idx_cible = parent.indexOfChild(cible)
+        idx_glisse = parent.indexOfChild(glisse)
+        nouvel_idx = idx_cible + (1 if apres else 0)
+        if nouvel_idx > idx_glisse:
+            nouvel_idx -= 1
+        # Trait doré : au-dessus de la cible, ou sous elle (et sous ses
+        # sous-dossiers dépliés)
+        if apres:
+            bas = cible
+            while bas.isExpanded() and bas.childCount():
+                bas = bas.child(bas.childCount() - 1)
+            y = self.visualItemRect(bas).bottom()
+        else:
+            y = self.visualItemRect(cible).top()
+        x = max(0, self.visualItemRect(cible).left())
+        self._trait_insertion.setGeometry(x, max(0, y - 1), self.viewport().width() - x, 3)
+        self._trait_insertion.show()
+        self._trait_insertion.raise_()
+        self._dnd_cible = (nouvel_idx, idx_glisse)
+        return True
+    # ------------------------------------------------------------------------
 
     def _ouvrir_dossier_survole(self):
         item = self._item_survole_dnd
@@ -29205,6 +29514,31 @@ class ArbreDossiers(QTreeWidget):
     def eventFilter(self, obj, event):
         from PySide6.QtCore import QEvent
         if obj == self.viewport():
+            # [GLISSER-DOSSIERS] déplacement d'un dossier parmi ses frères
+            if event.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove,
+                                QEvent.Type.DragLeave, QEvent.Type.Drop):
+                if event.type() == QEvent.Type.DragLeave:
+                    self._trait_insertion.hide()
+                elif self._est_glisser_dossier(event):
+                    if event.type() == QEvent.Type.DragEnter:
+                        event.acceptProposedAction()
+                    elif event.type() == QEvent.Type.DragMove:
+                        if self._survol_glisser_dossier(event.position().toPoint()):
+                            event.acceptProposedAction()
+                        else:
+                            event.ignore()
+                    else:  # Drop
+                        self._trait_insertion.hide()
+                        cible = self._dnd_cible
+                        glisse = self._dnd_glisse
+                        if cible and glisse is not None and cible[0] != cible[1]:
+                            chemin = glisse.data(0, Qt.ItemDataRole.UserRole)
+                            # Différé : laisser drag.exec() se terminer avant
+                            # de toucher à l'arbre
+                            QTimer.singleShot(0, lambda c=chemin, i=cible[0]:
+                                              self.dossier_reordonne.emit(c, i))
+                        event.acceptProposedAction()
+                    return True
             if event.type() == QEvent.Type.DragEnter:
                 if event.mimeData().hasText() and event.mimeData().text().startswith("mail_uid:"):
                     event.accept()
@@ -29248,6 +29582,149 @@ class ArbreDossiers(QTreeWidget):
                 event.ignore()
                 return True
         return super().eventFilter(obj, event)
+
+class ListeGlissable(QListWidget):
+    """Liste dont on change l'ordre des lignes au glisser-déposer
+    (08/12/2026, fenêtre COMPTES) [GLISSER-COMPTES]. Rien n'est déplacé
+    par Qt : un trait doré montre la place, et au lâcher le signal
+    ligne_deplacee(ligne d'origine, nouvelle ligne) laisse l'appelant
+    réordonner ses données puis remplir la liste à nouveau."""
+    ligne_deplacee = Signal(int, int)
+    PREFIXE_MIME = "ligne_liste:"
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAcceptDrops(True)
+        self.viewport().setAcceptDrops(True)
+        self._depart = None
+        self._ligne_saisie = -1
+        self._ligne_glissee = -1
+        self._cible = None
+        self._trait = QFrame(self.viewport())
+        self._trait.setStyleSheet("background-color: #DAA520;")
+        self._trait.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._trait.hide()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._depart = event.position().toPoint()
+            item = self.itemAt(self._depart)
+            self._ligne_saisie = self.row(item) if item else -1
+        else:
+            self._depart = None
+            self._ligne_saisie = -1
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        self._depart = None
+        self._ligne_saisie = -1
+        super().mouseReleaseEvent(event)
+
+    def mouseMoveEvent(self, event):
+        if (self._ligne_saisie >= 0 and self._depart is not None
+                and event.buttons() & Qt.MouseButton.LeftButton):
+            seuil = max(QApplication.startDragDistance(), 12)
+            if (event.position().toPoint() - self._depart).manhattanLength() >= seuil:
+                ligne = self._ligne_saisie
+                self._depart = None
+                self._ligne_saisie = -1
+                self._glisser(ligne)
+                return
+        super().mouseMoveEvent(event)
+
+    def _glisser(self, ligne):
+        from PySide6.QtCore import QMimeData, QPoint
+        from PySide6.QtGui import QDrag, QPixmap, QPainter
+        mime = QMimeData()
+        mime.setText(f"{self.PREFIXE_MIME}{ligne}")
+        drag = QDrag(self)
+        drag.setMimeData(mime)
+        rect = self.visualItemRect(self.item(ligne))
+        if rect.isValid():
+            rect.setRight(min(self.viewport().width(), rect.left() + 320))
+            pix = self.viewport().grab(rect)
+            pix_t = QPixmap(pix.size())
+            pix_t.fill(Qt.GlobalColor.transparent)
+            p = QPainter(pix_t)
+            p.setOpacity(0.6)
+            p.drawPixmap(0, 0, pix)
+            p.end()
+            drag.setPixmap(pix_t)
+            drag.setHotSpot(QPoint(10, pix_t.height() // 2))
+        self._ligne_glissee = ligne
+        try:
+            drag.exec(Qt.DropAction.MoveAction)
+        finally:
+            self._ligne_glissee = -1
+            self._cible = None
+            self._trait.hide()
+
+    def _est_le_notre(self, event):
+        md = event.mimeData()
+        return (event.source() is self and self._ligne_glissee >= 0
+                and md.hasText() and md.text().startswith(self.PREFIXE_MIME))
+
+    def _calculer_cible(self, pos):
+        # Défilement automatique près des bords
+        barre = self.verticalScrollBar()
+        if pos.y() < 20:
+            barre.setValue(barre.value() - 1)
+        elif pos.y() > self.viewport().height() - 20:
+            barre.setValue(barre.value() + 1)
+        visibles = [r for r in range(self.count()) if not self.item(r).isHidden()]
+        if not visibles:
+            return False
+        item = self.itemAt(pos)
+        if item is None or item.isHidden():
+            # Au-dessus de la 1re ligne ou sous la dernière
+            premier = self.visualItemRect(self.item(visibles[0]))
+            if pos.y() < premier.top():
+                ligne, apres = visibles[0], False
+            else:
+                ligne, apres = visibles[-1], True
+        else:
+            ligne = self.row(item)
+            apres = pos.y() > self.visualItemRect(item).center().y()
+        r = self.visualItemRect(self.item(ligne))
+        y = r.bottom() if apres else r.top()
+        self._trait.setGeometry(0, max(0, y - 1), self.viewport().width(), 3)
+        self._trait.show()
+        self._trait.raise_()
+        nouvelle = ligne + (1 if apres else 0)
+        if nouvelle > self._ligne_glissee:
+            nouvelle -= 1
+        self._cible = nouvelle
+        return True
+
+    def dragEnterEvent(self, event):
+        if self._est_le_notre(event):
+            event.acceptProposedAction()
+        else:
+            event.ignore()
+
+    def dragMoveEvent(self, event):
+        if self._est_le_notre(event) and self._calculer_cible(event.position().toPoint()):
+            event.acceptProposedAction()
+        else:
+            self._trait.hide()
+            event.ignore()
+
+    def dragLeaveEvent(self, event):
+        self._trait.hide()
+        event.accept()
+
+    def dropEvent(self, event):
+        self._trait.hide()
+        if not self._est_le_notre(event):
+            event.ignore()
+            return
+        origine, cible = self._ligne_glissee, self._cible
+        event.acceptProposedAction()
+        if cible is not None and cible != origine:
+            # Différé : laisser drag.exec() se terminer avant de remplir
+            # la liste à nouveau
+            QTimer.singleShot(0, lambda o=origine, c=cible: self.ligne_deplacee.emit(o, c))
+
 
 _ENVOIS_EN_COURS = []  # garde les EnvoyeurMail vivants même après la fermeture
 # de la fenêtre de rédaction qui les a lancés : accept() ferme la boîte de
@@ -36461,7 +36938,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
     principale. Une copie faite dans une fenêtre Rédiger n'allume que ses
     propres boutons."""
     import ctypes
-    user32 = ctypes.WinDLL("user32")  # instance à part : argtypes sans effet ailleurs
+    user32 = dll_windows("user32")  # instance à part : argtypes sans effet ailleurs
     user32.GetFocus.restype = ctypes.c_void_p
     user32.SetFocus.argtypes = [ctypes.c_void_p]
     user32.GetAsyncKeyState.restype = ctypes.c_short
@@ -36822,7 +37299,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.102")
+        self.setWindowTitle("COURRIER ADRIEN 1.103")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -38044,7 +38521,10 @@ class ClientMail(QMainWindow):
         # (Le bandeau "COMPTES" qui surmontait la liste a été retiré : il
         # n'était que décoratif, sans rôle fonctionnel.)
 
-        self.liste_comptes = QListWidget()
+        # Glisser-déposer pour changer l'ordre des comptes (08/12/2026,
+        # demandé, comme les dossiers juste en dessous) [GLISSER-COMPTES]
+        self.liste_comptes = ListeGlissable()
+        self.liste_comptes.ligne_deplacee.connect(self._sur_compte_glisse)
         self.liste_comptes.setFixedHeight(
             nb_comptes_affiches(sum(not est_compte_factice(c) for c in COMPTES)) * 32 + 4)
         # Barre de défilement au-delà du réglage [DEFILEMENT-COMPTES]
@@ -38317,6 +38797,7 @@ class ClientMail(QMainWindow):
         layout_dossiers.addWidget(conteneur_btn_compte)
         self.arbre_dossiers = ArbreDossiers()
         self.arbre_dossiers.mail_depose.connect(self.deplacer_mail_vers_dossier)
+        self.arbre_dossiers.dossier_reordonne.connect(self._sur_dossier_glisse)
         self.arbre_dossiers.setHeaderHidden(True)
         self.arbre_dossiers.setRootIsDecorated(True)
         self.arbre_dossiers.setIndentation(16)
@@ -42936,7 +43417,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.102 du 07/12/2026 à 16h27")
+        lbl_version = QLabel("Version 1.103 du 08/12/2026 à 19h15")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -43361,9 +43842,27 @@ if (typeof module === 'object') {
         if not item or not self.compte_actif:
             return
         parent = item.parent() or self.arbre_dossiers.invisibleRootItem()
+        self._placer_dossier(item, parent.indexOfChild(item) + delta)
+
+    def _sur_dossier_glisse(self, chemin, nouveau_idx):
+        """[GLISSER-DOSSIERS] dossier lâché à une nouvelle place parmi ses
+        frères dans l'arbre : même effet que les flèches ▲/▼."""
+        if not self.compte_actif:
+            return
+        it = QTreeWidgetItemIterator(self.arbre_dossiers)
+        while it.value():
+            item = it.value()
+            if item.data(0, Qt.ItemDataRole.UserRole) == chemin:
+                self._placer_dossier(item, nouveau_idx)
+                return
+            it += 1
+
+    def _placer_dossier(self, item, nouveau_idx):
+        """Met le dossier item à la position nouveau_idx parmi ses frères et
+        enregistre aussitôt le nouvel ordre (flèches et glisser-déposer)."""
+        parent = item.parent() or self.arbre_dossiers.invisibleRootItem()
         idx = parent.indexOfChild(item)
-        nouveau_idx = idx + delta
-        if nouveau_idx < 0 or nouveau_idx >= parent.childCount():
+        if idx < 0 or nouveau_idx == idx or nouveau_idx < 0 or nouveau_idx >= parent.childCount():
             return  # déjà en haut/bas parmi ses frères, rien à faire
         expanded = item.isExpanded()
         # Plantage natif du 12/10/2026 18:30 (access violation dans
@@ -45268,6 +45767,12 @@ if (typeof module === 'object') {
 
     def _setup_keyboard_hook(self):
         """Polling des touches clavier via GetAsyncKeyState."""
+        if not EST_WINDOWS:
+            # [LINUX] GetAsyncKeyState n'existe pas : le sondage lèverait une
+            # erreur toutes les 30 ms. Zoom +/− et raccourcis à refaire par
+            # un filtre d'événements Qt (portage, étape 3).
+            print("[LINUX] sondage clavier Windows désactivé")
+            return
         try:
             import ctypes
             self._key_states = {}
@@ -55329,6 +55834,8 @@ __JS_TRADUCTION__
     _MESSAGES_FENETRE = {0x0005, 0x001A, 0x007E, 0x00A3, 0x0112, 0x0218, 0x02E0}
 
     def nativeEvent(self, type_evenement, message):
+        if not EST_WINDOWS:  # [LINUX] message X11/Wayland, pas un MSG Windows
+            return super().nativeEvent(type_evenement, message)
         try:
             # Classe MSG récupérée une seule fois (appelé à chaque message Windows),
             # après la parade de l'exe où ctypes.wintypes manque (29/09/2026)
@@ -56258,7 +56765,12 @@ __JS_TRADUCTION__
         lbl_liste.setStyleSheet("color: white; font-weight: bold;")
         layout.addWidget(lbl_liste)
 
-        liste = QListWidget()
+        # Glisser-déposer des comptes (08/12/2026, demandé, en plus de
+        # ▲ Monter / ▼ Descendre) [GLISSER-COMPTES] : liste maison, même
+        # principe que l'arbre des dossiers (trait doré, seuil de 12 px) ;
+        # c'est nous qui réordonnons COMPTES, Qt ne déplace rien lui-même
+        # (le déplacement interne de Qt ne se déclenchait pas ici).
+        liste = ListeGlissable()
 
         def _remplir_liste():
             # Une ligne par compte, dans l'ordre de COMPTES (les numéros de
@@ -56271,6 +56783,17 @@ __JS_TRADUCTION__
 
         _remplir_liste()
         layout.addWidget(liste)
+
+        def _sur_compte_glisse(row, nouvelle_row):
+            if not (0 <= row < len(COMPTES)) or not (0 <= nouvelle_row < len(COMPTES)) or row == nouvelle_row:
+                return
+            COMPTES.insert(nouvelle_row, COMPTES.pop(row))
+            sauvegarder_comptes(COMPTES)
+            _remplir_liste()
+            liste.setCurrentRow(nouvelle_row)
+            self._maj_liste_comptes()
+
+        liste.ligne_deplacee.connect(_sur_compte_glisse)
 
         # Monter/Descendre (17/08/2026, demandé — même principe que pour
         # organiser l'ordre des dossiers). Modifie directement COMPTES (la
@@ -57721,6 +58244,41 @@ __JS_TRADUCTION__
             else:
                 item.setText(f"  {nom}")
                 item.setForeground(QColor("white"))
+
+    def _sur_compte_glisse(self, row, nouvelle_row):
+        """[GLISSER-COMPTES] compte lâché à une autre place dans la colonne
+        des comptes : COMPTES est réordonné et enregistré (comme ▲/▼ de la
+        fenêtre COMPTES), et la ligne déplacée sur place, sans vider la
+        liste : le compte affiché, les ronds et les non-lus restent."""
+        lc = self.liste_comptes
+        n = len(COMPTES)
+        if not (0 <= row < n) or not (0 <= nouvelle_row < n) or row == nouvelle_row or lc.count() != n:
+            return
+        COMPTES.insert(nouvelle_row, COMPTES.pop(row))
+        sauvegarder_comptes(COMPTES)
+        courant = lc.currentItem()
+        modele_sel = lc.selectionModel()
+        lc.blockSignals(True)
+        if modele_sel is not None:
+            modele_sel.blockSignals(True)
+        try:
+            item = lc.takeItem(row)
+            lc.insertItem(nouvelle_row, item)
+            if courant is not None:
+                lc.setCurrentItem(courant)
+        finally:
+            if modele_sel is not None:
+                modele_sel.blockSignals(False)
+            lc.blockSignals(False)
+        lc.viewport().update()
+        try:
+            self._maj_bande_comptes()
+        except Exception:
+            pass
+        try:
+            self._placer_fleche_volet()
+        except Exception:
+            pass
 
     def _maj_liste_comptes(self):
         """Recharge la liste des comptes affichés."""
