@@ -776,7 +776,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-09 21h56"
+VERSION_BUILD = "2026-12-09 22h33"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -37604,7 +37604,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.105")
+        self.setWindowTitle("COURRIER ADRIEN 1.106")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -43805,7 +43805,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.105 du 09/12/2026 à 21h56")
+        lbl_version = QLabel("Version 1.106 du 09/12/2026 à 22h33")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -44695,7 +44695,9 @@ if (typeof module === 'object') {
         le compte de chaque mail ; la sélection est retrouvée par compte ET
         numéro de mail."""
         lm = self.liste_messages
-        if getattr(lm, '_drag_en_cours', False):
+        if getattr(lm, '_drag_en_cours', False) or (not ouverture and len(lm.selectedItems()) > 1):
+            # Glisser ou sélection de plusieurs mails en cours (Maj/Ctrl, avant
+            # une suppression groupée) : ne pas la défaire, réessayer plus tard
             QTimer.singleShot(1000, self._rafraichir_non_lus)
             return
         if getattr(self, '_filtre_actif', None) or getattr(self, '_items_sauvegardes', None):
@@ -50386,14 +50388,20 @@ if (typeof module === 'object') {
             return
         # Boîte NON LUS [NON-LUS-UNIFIE] : le compte et le dossier actifs
         # deviennent ceux du mail sélectionné — lecture, marquage lu,
-        # réponse, suppression, déplacement visent ainsi le bon compte. Le
-        # mail reste dans la liste (lu) jusqu'à ce qu'on quitte la boîte.
+        # réponse, suppression, déplacement visent ainsi le bon compte. Seul
+        # le mail affiché reste dans la liste une fois lu : en passant au
+        # suivant, le précédent (lu) disparaît (09/12/2026, demandé ; avant,
+        # tous les mails ouverts restaient jusqu'à ce qu'on quitte la boîte).
         if getattr(self, '_vue_non_lus', False):
             if not self._activer_compte_mail(item):
                 return
             u = item.data(Qt.ItemDataRole.UserRole)
-            self._non_lus_gardes.add((item.data(ROLE_COMPTE_MAIL),
-                                      u.decode() if isinstance(u, bytes) else str(u)))
+            cle_garde = (item.data(ROLE_COMPTE_MAIL), u.decode() if isinstance(u, bytes) else str(u))
+            if self._non_lus_gardes != {cle_garde}:
+                retirer = bool(self._non_lus_gardes)
+                self._non_lus_gardes = {cle_garde}
+                if retirer:
+                    self._rafraichir_non_lus()
 
         # Garde-fou (09/08/2026, bug remonté par l'utilisateur : la
         # sélection multiple Maj+flèches se faisait désélectionner en
