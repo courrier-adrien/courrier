@@ -42,10 +42,32 @@ STYLE = """
     QComboBox QAbstractItemView { background-color: #1e1e1e; color: white; selection-background-color: #A52A2A; }
 """
 
+def _cle_secrets_linux():
+    """[LINUX] 08/12/2026 : clé créée par COURRIER (voir _cle_secrets_linux
+    dans courrier.py), lue seulement — jamais créée ici."""
+    with open(os.path.join(DOSSIER_APP, "cle_secrets.json"), encoding="utf-8") as f:
+        rangement = json.load(f).get("rangement")
+    if rangement == "trousseau":
+        import keyring
+        cle = keyring.get_password("COURRIER ADRIEN", "cle-chiffrement-secrets")
+        if not cle:
+            raise OSError("clé de chiffrement absente du trousseau du système")
+        return cle
+    with open(os.path.join(DOSSIER_APP, ".cle_secrets"), encoding="ascii") as f:
+        return f.read().strip()
+
+
 def _dechiffrer_mdp(valeur):
     """Mot de passe chiffré par COURRIER (DPAPI Windows, voir
     chiffrer_secret dans courrier.py — même entropie obligatoire)."""
     import base64, ctypes
+    if valeur.startswith("linux1:"):  # [LINUX] chiffré par COURRIER sous Linux
+        if sys.platform == "win32":
+            raise OSError("mot de passe chiffré sous Linux : à ressaisir sous Windows")
+        from cryptography.fernet import Fernet
+        return Fernet(_cle_secrets_linux()).decrypt(valeur[len("linux1:"):].encode("ascii")).decode("utf-8")
+    if sys.platform != "win32":
+        raise OSError("mot de passe chiffré sous Windows : à ressaisir sous Linux")
 
     class _BLOB(ctypes.Structure):
         _fields_ = [("cbData", ctypes.c_uint32), ("pbData", ctypes.POINTER(ctypes.c_char))]

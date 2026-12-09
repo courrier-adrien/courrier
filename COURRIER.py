@@ -202,6 +202,64 @@ def dll_windows(nom):
     return _DllAbsente(nom)
 
 
+# [LINUX] Filtres d'événements « globaux » (08/12/2026). Sous Linux, un filtre
+# posé sur toute l'application (QApplication.installEventFilter) fait planter
+# PySide6 dès qu'une page web s'affiche : l'objet de rendu de Chromium
+# (RenderWidgetHostViewQtDelegateItem), compilé sans informations de type C++,
+# ne peut pas être présenté à Python (segmentation fault dans
+# PySide::getWrapperForQObject). Reproduit en 20 lignes avec PySide6 6.11.3 et
+# 6.12.1, Python 3.13 et 3.14 ; Windows n'est pas concerné. Hors Windows, le
+# filtre est donc posé sur chaque widget, existant ou créé ensuite (relevé
+# toutes les 250 ms). Limite : un événement reçu par un widget dans les
+# 250 ms qui suivent sa création (Show d'une fenêtre neuve...) peut échapper.
+_FILTRES_PAR_WIDGET = []
+_WIDGETS_FILTRES = set()
+_MINUTEUR_FILTRES = []
+
+
+def _poser_filtres_sur_widgets():
+    import shiboken6
+    for w in QApplication.allWidgets():
+        try:
+            adresse = shiboken6.getCppPointer(w)[0]
+        except Exception:
+            continue
+        if adresse in _WIDGETS_FILTRES:
+            continue
+        _WIDGETS_FILTRES.add(adresse)
+        w.destroyed.connect(lambda _=None, a=adresse: _WIDGETS_FILTRES.discard(a))
+        for filtre in _FILTRES_PAR_WIDGET:
+            w.installEventFilter(filtre)
+
+
+def installer_filtre_global(filtre):
+    app = QApplication.instance()
+    if EST_WINDOWS:
+        app.installEventFilter(filtre)
+        return
+    if filtre in _FILTRES_PAR_WIDGET:
+        return
+    _FILTRES_PAR_WIDGET.append(filtre)
+    for w in QApplication.allWidgets():
+        w.installEventFilter(filtre)
+    if not _MINUTEUR_FILTRES:
+        minuteur = QTimer(app)
+        minuteur.timeout.connect(_poser_filtres_sur_widgets)
+        minuteur.start(250)
+        _MINUTEUR_FILTRES.append(minuteur)
+
+
+def retirer_filtre_global(filtre):
+    app = QApplication.instance()
+    if EST_WINDOWS:
+        app.removeEventFilter(filtre)
+        return
+    if filtre in _FILTRES_PAR_WIDGET:
+        _FILTRES_PAR_WIDGET.remove(filtre)
+        for w in QApplication.allWidgets():
+            w.removeEventFilter(filtre)
+
+
 # [PARTAGER] Boutons PARTAGER (30/11/2026, demandé) : ouvre le panneau
 # « Partager » de Windows 10 / 11, comme sur un téléphone (Courrier, Outlook,
 # WhatsApp, Teams, Partage de proximité... selon ce que l'utilisateur a
@@ -718,7 +776,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-08 19h15"
+VERSION_BUILD = "2026-12-09 16h52"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -1770,14 +1828,124 @@ def _dpapi(donnees, chiffrer):
     finally:
         ctypes.windll.kernel32.LocalFree(sortie.pbData)
 
+# [LINUX] Étape 2 du portage (08/12/2026). Hors Windows, pas de DPAPI : les
+# secrets sont chiffrés par Fernet (AES + HMAC, bibliothèque cryptography)
+# avec une clé aléatoire rangée dans le trousseau du système (GNOME
+# Trousseau, KWallet... via keyring). Sans trousseau joignable (WSL, bureau
+# minimal), la clé va dans un fichier lisible par l'utilisateur seul (droits
+# 600), comme Thunderbird sans mot de passe principal. Le rangement choisi est
+# noté une fois pour toutes dans cle_secrets.json : jamais de nouvelle clé
+# créée en silence si le trousseau est momentanément injoignable, sinon tous
+# les mots de passe deviendraient illisibles.
+PREFIXE_LINUX = "linux1:"
+_SERVICE_TROUSSEAU = "COURRIER ADRIEN"
+_COMPTE_TROUSSEAU = "cle-chiffrement-secrets"
+_CLE_LINUX_EN_MEMOIRE = []
+import threading as _threading_cle_linux
+_VERROU_CLE_LINUX = _threading_cle_linux.Lock()
+
+
+def _trousseau(fonction, *args, delai):
+    """Appel au trousseau borné dans le temps (08/12/2026, vu sous WSL) : sans
+    trousseau existant, le système ouvre une fenêtre « choisir un mot de passe
+    pour le nouveau trousseau » et keyring attend la réponse sans limite.
+    Lève TimeoutError au-delà de `delai` secondes (l'appel continue en fond)."""
+    resultat = {}
+
+    def _appel():
+        try:
+            resultat["ok"] = fonction(*args)
+        except Exception as e:
+            resultat["erreur"] = e
+    fil = _threading_cle_linux.Thread(target=_appel, daemon=True, name="trousseau")
+    fil.start()
+    fil.join(delai)
+    if fil.is_alive():
+        raise TimeoutError(f"pas de réponse du trousseau en {delai} s")
+    if "erreur" in resultat:
+        raise resultat["erreur"]
+    return resultat.get("ok")
+
+
+def _cle_secrets_linux():
+    with _VERROU_CLE_LINUX:
+        if _CLE_LINUX_EN_MEMOIRE:
+            return _CLE_LINUX_EN_MEMOIRE[0]
+        from cryptography.fernet import Fernet
+        fichier_choix = os.path.join(DOSSIER_APP, "cle_secrets.json")
+        fichier_cle = os.path.join(DOSSIER_APP, ".cle_secrets")
+        rangement = None
+        if os.path.exists(fichier_choix):
+            with open(fichier_choix, encoding="utf-8") as f:
+                rangement = json.load(f).get("rangement")
+        cle = None
+        if rangement in (None, "trousseau"):
+            # Premier choix : 5 s au plus (sinon fichier). Trousseau déjà choisi :
+            # 2 min, le temps que l'utilisateur le déverrouille.
+            delai = 5 if rangement is None else 120
+            try:
+                import keyring
+                cle = _trousseau(keyring.get_password, _SERVICE_TROUSSEAU, _COMPTE_TROUSSEAU, delai=delai)
+                if cle is None and rangement is None:
+                    nouvelle = Fernet.generate_key().decode("ascii")
+                    _trousseau(keyring.set_password, _SERVICE_TROUSSEAU, _COMPTE_TROUSSEAU, nouvelle, delai=delai)
+                    if _trousseau(keyring.get_password, _SERVICE_TROUSSEAU, _COMPTE_TROUSSEAU,
+                                  delai=delai) != nouvelle:
+                        raise OSError("clé non relue dans le trousseau")
+                    cle = nouvelle
+                if cle is not None:
+                    rangement = "trousseau"
+            except Exception as e:
+                if rangement == "trousseau":
+                    raise OSError(f"trousseau du système injoignable : {e}")
+                print(f"[SECURITE] Trousseau du système indisponible ({e!r}) : "
+                      f"clé rangée dans un fichier protégé")
+                cle = None
+        if cle is None:
+            if rangement == "trousseau":
+                raise OSError("clé de chiffrement absente du trousseau du système")
+            if os.path.exists(fichier_cle):
+                with open(fichier_cle, encoding="ascii") as f:
+                    cle = f.read().strip()
+            else:
+                cle = Fernet.generate_key().decode("ascii")
+                fd = os.open(fichier_cle, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                with os.fdopen(fd, "w", encoding="ascii") as f:
+                    f.write(cle)
+            rangement = "fichier"
+        if not os.path.exists(fichier_choix):
+            with open(fichier_choix, "w", encoding="utf-8") as f:
+                json.dump({"rangement": rangement}, f)
+            print(f"[SECURITE] Clé de chiffrement des mots de passe : {rangement}")
+        _CLE_LINUX_EN_MEMOIRE.append(cle)
+        return cle
+
+
+def est_secret_chiffre(contenu):
+    """Vrai si le texte vient de chiffrer_secret (Windows ou Linux)."""
+    return contenu.startswith((PREFIXE_DPAPI, PREFIXE_LINUX))
+
+
 def chiffrer_secret(texte):
     import base64
-    return PREFIXE_DPAPI + base64.b64encode(_dpapi(texte.encode("utf-8"), True)).decode("ascii")
+    if EST_WINDOWS:
+        return PREFIXE_DPAPI + base64.b64encode(_dpapi(texte.encode("utf-8"), True)).decode("ascii")
+    from cryptography.fernet import Fernet
+    return PREFIXE_LINUX + Fernet(_cle_secrets_linux()).encrypt(texte.encode("utf-8")).decode("ascii")
 
 def dechiffrer_secret(valeur):
     """Texte en clair d'une valeur chiffrée par chiffrer_secret. Lève une
-    exception si la valeur vient d'une autre session Windows / d'un autre PC."""
+    exception si la valeur vient d'une autre session Windows / d'un autre PC
+    (ou d'un autre système : un secret chiffré sous Windows est à ressaisir
+    sous Linux, et inversement)."""
     import base64
+    if valeur.startswith(PREFIXE_LINUX):
+        if EST_WINDOWS:
+            raise OSError("mot de passe chiffré sous Linux : à ressaisir sous Windows")
+        from cryptography.fernet import Fernet
+        return Fernet(_cle_secrets_linux()).decrypt(valeur[len(PREFIXE_LINUX):].encode("ascii")).decode("utf-8")
+    if not EST_WINDOWS:
+        raise OSError("mot de passe chiffré sous Windows : à ressaisir sous Linux")
     return _dpapi(base64.b64decode(valeur[len(PREFIXE_DPAPI):]), False).decode("utf-8")
 
 import threading as _threading_secrets
@@ -2606,7 +2774,7 @@ def _charger_cache_oauth(adresse):
         try:
             with _VERROU_FICHIERS_SECRETS, open(chemin, "r", encoding="utf-8") as f:
                 contenu = f.read()
-            if contenu.startswith(PREFIXE_DPAPI):
+            if est_secret_chiffre(contenu):  # [LINUX] dpapi: ou linux1:
                 contenu = dechiffrer_secret(contenu)
             else:
                 # Ancien cache en clair (avant le 09/10/2026) : chiffré tout de suite
@@ -5520,6 +5688,30 @@ def sauver_defilement_comptes(n):
             json.dump({"a_partir_de": n}, f)
     except Exception as e:
         print(f"[DEFILEMENT-COMPTES] Enregistrement impossible : {e}")
+
+
+# ── Boîte unifiée NON LUS (09/12/2026, demandé, comme COURRIER ADRIEN
+# ANDROID) : une ligne « NON LUS » en tête de la liste des comptes réunit les
+# mails non lus de la boîte de réception de tous les comptes. Case « Afficher
+# la boîte NON LUS » dans la fenêtre des comptes (cochée par défaut).
+# Cherche [NON-LUS-UNIFIE].
+FICHIER_BOITE_NON_LUS = os.path.join(DOSSIER_APP, "boite_non_lus.json")
+
+
+def charger_afficher_boite_non_lus():
+    try:
+        with open(FICHIER_BOITE_NON_LUS, encoding="utf-8") as f:
+            return bool(json.load(f).get("afficher", True))
+    except Exception:
+        return True
+
+
+def sauver_afficher_boite_non_lus(afficher):
+    try:
+        with open(FICHIER_BOITE_NON_LUS, "w", encoding="utf-8") as f:
+            json.dump({"afficher": bool(afficher)}, f)
+    except Exception as e:
+        print(f"[NON-LUS-UNIFIE] Enregistrement impossible : {e}")
 
 
 def boutons_caches_du_mode(config):
@@ -15748,6 +15940,94 @@ class ChargeurNonLus(QThread):
                 # « aucun mail non lu ». Il sera recompté au prochain passage.
                 pass
         self.resultats.emit(resultats)
+
+
+class ChargeurListeNonLus(QThread):
+    """Boîte unifiée NON LUS [NON-LUS-UNIFIE] (09/12/2026) : liste des mails
+    non lus de la boîte de réception de TOUS les comptes, lue exclusivement
+    dans le cache local, avec la même règle que ChargeurNonLus (badges) —
+    mail complet sur le disque et pas marqué lu localement. La liste et les
+    compteurs disent donc toujours la même chose. `gardes` : {(adresse, uid)}
+    des mails ouverts depuis cette boîte, gardés (lus) jusqu'à ce qu'on la
+    quitte, comme sur COURRIER ADRIEN ANDROID."""
+    messages_charges = Signal(list, int)   # (messages, génération)
+
+    def __init__(self, comptes, gardes, generation):
+        super().__init__()
+        self.comptes = list(comptes)
+        self.gardes = set(gardes)
+        self.generation = generation
+
+    def run(self):
+        messages = []
+        try:
+            noms = charger_noms_comptes()
+        except Exception:
+            noms = {}
+        for compte in self.comptes:
+            try:
+                if est_compte_factice(compte):
+                    continue
+                adresse = compte.get("adresse", "")
+                if compte.get("protocole") == "graph":
+                    dossier_inbox, _nom = _lire_marqueur_inbox_graph(compte)
+                    if not dossier_inbox:
+                        continue
+                else:
+                    dossier_inbox = "INBOX"
+                meta, fiable = lire_cache_meta(compte, dossier_inbox)
+                uids = uids_visibles_en_cache(compte, dossier_inbox, meta)
+                if not fiable and uids:
+                    continue   # _meta.json illisible à cet instant : voir ChargeurNonLus
+                nom_compte = noms.get(adresse, compte.get("nom", "").split(" - ")[0])
+                for uid_str in uids:
+                    info = meta.get(uid_str, {})
+                    lu = bool(info.get("lu"))
+                    if lu and (adresse, uid_str) not in self.gardes:
+                        continue
+                    if info.get("de") and "date" in info:
+                        de, a = info.get("de", ""), info.get("a", "")
+                        sujet = info.get("sujet", "(sans sujet)")
+                        date = info.get("date", "")
+                        a_pj = info.get("a_pj", False)
+                    else:
+                        raw = lire_cache_eml(compte, dossier_inbox, uid_str)
+                        if not raw:
+                            continue
+                        fin = raw.find(b"\r\n\r\n")
+                        if fin == -1:
+                            fin = raw.find(b"\n\n")
+                        msg = email.message_from_bytes(raw[:fin] if fin != -1 else raw[:8192])
+                        de = decoder_entete(msg.get("From", ""))
+                        a = decoder_entete(msg.get("To", ""))
+                        sujet = decoder_entete(msg.get("Subject", "(sans sujet)"))
+                        date = msg.get("Date", "")
+                        a_pj = (b"Content-Disposition: attachment" in raw or
+                                b"Content-Disposition:attachment" in raw)
+                    messages.append({
+                        "uid": uid_str.encode(),
+                        "de": de, "a": a, "sujet": sujet, "date": date,
+                        "lu": lu,
+                        "epingle": bool(info.get("epingle", False)),
+                        "repondu": bool(info.get("repondu")) or bool(info.get("date_reponse")),
+                        "a_pj": a_pj,
+                        "date_reponse": info.get("date_reponse", ""),
+                        "date_suppression": "",
+                        "nom_safe": dossier_inbox,
+                        "adresse": adresse,
+                        "nom_compte": nom_compte,
+                    })
+            except Exception as e:
+                print(f"[NON-LUS-UNIFIE] {compte.get('adresse', '?')} : lecture du cache "
+                      f"impossible ({type(e).__name__}: {e})")
+
+        def _cle(m):
+            try:
+                return parsedate_to_datetime(m.get("date", "")).timestamp()
+            except Exception:
+                return 0
+        messages.sort(key=_cle, reverse=True)
+        self.messages_charges.emit(messages, self.generation)
 
 class ChargeurDossiersOrganiser(QThread):
     """Charge les dossiers IMAP d'un compte pour la boîte Organiser."""
@@ -28895,6 +29175,11 @@ ROLE_DATE_SUPPRESSION = Qt.ItemDataRole.UserRole + 13  # horodatage (time.time()
 ROLE_EXPEDITEUR_BRUT = Qt.ItemDataRole.UserRole + 14  # champ From complet non tronqué (nom + <adresse>), pour extraction d'adresse fiable — voir marquer_spam/demarquer_spam
 ROLE_DESTINATAIRE_BRUT = Qt.ItemDataRole.UserRole + 16  # champ To complet, renseigné seulement pour les mails des Envoyés (où la liste affiche le destinataire) — voir filtrer_par_expediteur
 ROLE_ETAT_IMAGES = Qt.ItemDataRole.UserRole + 15  # None = mail complet ; "defaut" = listé avec images manquantes (réessais en cours) ; "echec" = chargement des images déclaré échoué (voir lire_etat_incomplet)
+# Boîte unifiée NON LUS [NON-LUS-UNIFIE] : adresse et nom du compte de chaque
+# mail de la liste, et marque de la ligne « NON LUS » de la liste des comptes
+ROLE_COMPTE_MAIL = Qt.ItemDataRole.UserRole + 17
+ROLE_NOM_COMPTE_MAIL = Qt.ItemDataRole.UserRole + 18
+ROLE_LIGNE_NON_LUS = Qt.ItemDataRole.UserRole + 19
 
 def libelle_etat_images(etat):
     """Texte (infobulle de la liste, bandeau du panneau de lecture) décrivant
@@ -29010,6 +29295,11 @@ class MessageDelegate(QStyledItemDelegate):
             uid_sel = self.client_mail._item_selectionne
             uid_item = index.data(Qt.ItemDataRole.UserRole)
             selectionne = (uid_item == uid_sel)
+            # Boîte NON LUS : même numéro possible dans deux comptes [NON-LUS-UNIFIE]
+            compte_item = index.data(ROLE_COMPTE_MAIL)
+            compte_actif = getattr(self.client_mail, 'compte_actif', None)
+            if selectionne and compte_item and compte_actif and compte_item != compte_actif.get("adresse"):
+                selectionne = False
 
         # Fond
         if selectionne and epingle:
@@ -29123,6 +29413,21 @@ class MessageDelegate(QStyledItemDelegate):
             painter.drawText(QRect(x_defaut, y1, 18, 18),
                              Qt.AlignmentFlag.AlignCenter, symbole_defaut)
             x_limite_exp = x_defaut
+
+        # Boîte NON LUS [NON-LUS-UNIFIE] : nom du compte du mail, à gauche
+        # de la date, pour savoir d'où vient chaque mail
+        nom_compte_mail = index.data(ROLE_NOM_COMPTE_MAIL)
+        if nom_compte_mail:
+            fond_clair = selectionne or survol or non_lu
+            painter.setFont(QFont("Verdana", 7, QFont.Weight.Bold))
+            fm_compte = painter.fontMetrics()
+            texte_compte = fm_compte.elidedText(nom_compte_mail, Qt.TextElideMode.ElideRight, 110)
+            largeur_compte = fm_compte.horizontalAdvance(texte_compte) + 4
+            x_compte = max(rect.left() + marge, x_limite_exp - largeur_compte - 6)
+            painter.setPen(QPen(QColor("#A52A2A") if fond_clair else QColor("#DAA520")))
+            painter.drawText(QRect(x_compte, y1, largeur_compte, 18),
+                             Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, texte_compte)
+            x_limite_exp = x_compte
 
         # Expéditeur à gauche (tronqué avant la date), décalé si icônes gauche
         x_texte = rect.left() + marge + LARGEUR_GAUCHE + (4 if LARGEUR_GAUCHE else 0)
@@ -32427,7 +32732,7 @@ class FenetreRedaction(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
-        QApplication.instance().installEventFilter(self)
+        installer_filtre_global(self)  # [LINUX] voir installer_filtre_global
         self.setAcceptDrops(True)
 
         # Boutons d'action en haut, dans l'ordre Envoyer / Accusé de réception / Annuler
@@ -34572,7 +34877,7 @@ class FenetreRedaction(QDialog):
             return
         self._fenetre_fermee = True
         try:
-            QApplication.instance().removeEventFilter(self)
+            retirer_filtre_global(self)  # [LINUX] voir installer_filtre_global
         except Exception:
             pass
         # QWebEngineView n'a pas besoin d'un CloseBrowser() explicite — il
@@ -37282,7 +37587,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
             btn.setVisible(libelle in seulement)
     QApplication.clipboard().dataChanged.connect(_presse_papiers_change)
     cadre._surveillant_ctrl_x = _SurveillantCtrlX(cadre)
-    QApplication.instance().installEventFilter(cadre._surveillant_ctrl_x)
+    installer_filtre_global(cadre._surveillant_ctrl_x)  # [LINUX] voir installer_filtre_global
 
     # Fenêtre Rédiger fermée : plus de réaction au presse-papiers
     def _deconnecter(*_):
@@ -37299,7 +37604,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.103")
+        self.setWindowTitle("COURRIER ADRIEN 1.104")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -37411,7 +37716,7 @@ class ClientMail(QMainWindow):
         # applis_integrees.py et lanceurs_applis.py gardés de côté.
         self.hote_applis = None
         # Installer le filtre global après init_ui (liste_messages doit exister)
-        QApplication.instance().installEventFilter(self)
+        installer_filtre_global(self)  # [LINUX] voir installer_filtre_global
         # Charger les compteurs de non-lus
         self._maj_compteurs_non_lus()
         # Timer pour la message loop CEF — plus nécessaire : toutes les
@@ -38242,6 +38547,19 @@ class ClientMail(QMainWindow):
         self._btn_agenda = btn_agenda
         layout_haut.addSpacing(3)
 
+        # [AGENDA-COMPLET] 08/12/2026, demandé : agenda en mode tableur (essai
+        # en local seulement). agenda_complet.py n'est pas embarqué par la
+        # build : le bouton n'existe que si le fichier est à côté de courrier.py.
+        self._fenetre_agenda_complet = None
+        if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "agenda_complet.py")):
+            btn_agenda_complet = QPushButton("AGENDA")
+            btn_agenda_complet.setStyleSheet(STYLE_BOUTON_HAUT)
+            btn_agenda_complet.setToolTip("Agenda (essai) : vues tableur, semaine, mois, année")
+            btn_agenda_complet.clicked.connect(
+                self._suivre_fenetre(btn_agenda_complet, self.ouvrir_agenda_complet))
+            layout_haut.addWidget(btn_agenda_complet)
+            layout_haut.addSpacing(3)
+
         self.btn_tri = QPushButton("CHRONO")
         self.btn_tri.setStyleSheet(STYLE_BOUTON_HAUT)
         self.btn_tri.clicked.connect(self.basculer_tri)
@@ -38547,6 +38865,8 @@ class ClientMail(QMainWindow):
             QListWidget::item:hover { background-color: #A52A2A; color: white; }
         """)
         self.liste_comptes.setIconSize(QSize(10, 10))
+        # Boîte NON LUS en tête [NON-LUS-UNIFIE]
+        self.liste_comptes.addItem(self._creer_ligne_non_lus())
         for compte in COMPTES:
             noms = charger_noms_comptes()
             nom = noms.get(compte["adresse"], compte["nom"].split(" - ")[0])
@@ -40691,6 +41011,13 @@ if (typeof module === 'object') {
         optimiste (ex: glisser-déposer, voir deplacer_mail_vers_dossier) —
         transmis à on_messages_charges pour qu'il n'y ait JAMAIS de
         défilement automatique de la vue dans ce cas (voir son commentaire)."""
+        # Boîte NON LUS affichée [NON-LUS-UNIFIE] : la liste à l'écran n'est
+        # celle d'aucun compte — toute demande de rechargement (nouveau mail,
+        # suppression confirmée, relève…) relit la liste commune depuis le
+        # cache, qui vient justement d'être mis à jour.
+        if getattr(self, '_vue_non_lus', False):
+            self._rafraichir_non_lus(apres=apres_affichage)
+            return
         import time as _time_dedup
         # Garde-fou anti-doublon (30/07/2026, bug remonté : changement de
         # compte anormalement lent, 8 mails jamais mis en cache — log
@@ -41540,7 +41867,7 @@ if (typeof module === 'object') {
         trop_longtemps_sans_verif = (
             _time_idle_filet.time() - self._derniere_verif_reelle.get(adresse, 0) > _filet_min * 60 - 30
         )
-        if adresse == self.compte_actif.get("adresse", ""):
+        if adresse == self._adresse_compte_affiche():
             # Garde-fou (29/07/2026, enquête bug Free — mails disparaissant
             # du serveur, visibles nulle part y compris Foxmail/téléphone,
             # uniquement pendant que COURRIER tourne) : le compte actif a
@@ -41764,7 +42091,9 @@ if (typeof module === 'object') {
         même qu'il est déjà là, sur le disque."""
         jouer_son_nouveau_mail(adresse)
         self._maj_compteurs_non_lus()
-        if (adresse == self.compte_actif.get("adresse", "")
+        if getattr(self, '_vue_non_lus', False):
+            self._rafraichir_non_lus()   # [NON-LUS-UNIFIE]
+        elif (adresse == self.compte_actif.get("adresse", "")
                 and self.dossier_actif == "INBOX"):
             self._lancer_chargeur_messages(self.compte_actif, "INBOX",
                                             confirmation_silencieuse=True)
@@ -41976,6 +42305,13 @@ if (typeof module === 'object') {
         connexions") qui avait justifié la désactivation précédente."""
         if not self.compte_actif or not dossier:
             return
+        # Boîte NON LUS affichée [NON-LUS-UNIFIE] : aucun compte n'est « le
+        # compte affiché » — pas d'IDLE plein, tous les comptes en IDLE
+        # permanent repassent en IDLE arrière-plan (compte des mails lus compris).
+        if getattr(self, '_vue_non_lus', False):
+            self._arreter_idle()
+            self._demarrer_idle_permanents()
+            return
         # Compte POP3 (21/11/2026) : pas de push, la boîte locale est relevée
         # par le minuteur du compte (voir _relever_compte_par_adresse).
         if self.compte_actif.get("protocole") in ("graph", "pop3"):
@@ -42154,7 +42490,7 @@ if (typeof module === 'object') {
         """Démarre (si pas déjà en cours) un IDLE permanent en arrière-plan
         sur INBOX pour un compte qui n'est pas affiché à l'écran."""
         adresse = compte.get("adresse", "")
-        if not adresse or adresse == self.compte_actif.get("adresse", ""):
+        if not adresse or adresse == self._adresse_compte_affiche():
             return  # compte actif : géré par l'IDLE plein, pas de doublon
         if compte.get("protocole") in ("graph", "pop3"):
             return  # Graph : MinuteurPollingGraph ; POP3 : minuteur de relève
@@ -42185,7 +42521,7 @@ if (typeof module === 'object') {
             timer.setSingleShot(True)
             def _relever(a=adresse):
                 compte = next((c for c in COMPTES if c["adresse"] == a), None)
-                if compte and a != self.compte_actif.get("adresse", ""):
+                if compte and a != self._adresse_compte_affiche():
                     self._relever_compte_arriere_plan(compte)
             timer.timeout.connect(_relever)
             self._timers_changement_arriere_plan[adresse] = timer
@@ -42220,7 +42556,7 @@ if (typeof module === 'object') {
             adresse = compte.get("adresse", "")
             if adresse not in adresses_permanentes:
                 continue
-            if adresse == self.compte_actif.get("adresse", ""):
+            if adresse == self._adresse_compte_affiche():
                 continue
             ancien = self.idle_threads_arriere_plan.get(adresse)
             if ancien is not None:
@@ -42297,6 +42633,9 @@ if (typeof module === 'object') {
         # cache local de l'INBOX, l'appel est donc sans effet si le dossier
         # qui vient de changer n'est pas l'INBOX.
         self._maj_compteurs_non_lus()
+        if getattr(self, '_vue_non_lus', False):
+            self._rafraichir_non_lus()   # [NON-LUS-UNIFIE]
+            return
         if not self.compte_actif or adresse_actuelle != adresse:
             print("[REFRESH-GRAPH] ignoré — compte différent de celui affiché")
             return
@@ -42438,6 +42777,9 @@ if (typeof module === 'object') {
         mail supprimé par un autre client restait affiché dans le panneau
         de lecture au lieu de passer au suivant/précédent, même mécanisme
         que _supprimer_items)."""
+        if getattr(self, '_vue_non_lus', False):
+            self._rafraichir_non_lus()   # [NON-LUS-UNIFIE]
+            return
         if contexte is not None:
             adresse_c, dossier_c, generation_c = contexte
             if (adresse_c != self.compte_actif.get("adresse", "")
@@ -42786,6 +43128,16 @@ if (typeof module === 'object') {
         self.ordre_actuel = ordre
         self.construire_arbre(ordre)
         self._maj_statut()
+        # Boîte NON LUS affichée [NON-LUS-UNIFIE] : l'arbre vient d'être
+        # chargé pour le compte du mail lu, rien d'autre ne change — ni le
+        # dossier actif, ni la ligne surlignée, ni la liste des mails.
+        if getattr(self, '_vue_non_lus', False):
+            if not depuis_cache and getattr(self, '_premier_chargement_dossiers', True):
+                self._premier_chargement_dossiers = False
+                QTimer.singleShot(6500, self._demarrer_idle_permanents)
+                QTimer.singleShot(6500, self._demarrer_polling_graph)
+            self._effacer_selection_arbre()
+            return
         # Effets de bord (démarrage IDLE, synchro cache, polling Graph) —
         # UNIQUEMENT sur le résultat RÉEL (03/09/2026, ajouté avec le
         # cache disque de l'arborescence) : les déclencher aussi depuis
@@ -43086,6 +43438,42 @@ if (typeof module === 'object') {
         dlg.show()
         self._conserver_fenetre_secondaire(dlg)
 
+    def ouvrir_agenda_complet(self):
+        """[AGENDA-COMPLET] Fenêtre AGENDA (agenda_complet.py, en local
+        seulement). Une seule fenêtre : un 2e clic la ramène devant."""
+        f = getattr(self, "_fenetre_agenda_complet", None)
+        if f is not None and f.isVisible():
+            if f.isMinimized():
+                f.showNormal()
+            f.raise_()
+            f.activateWindow()
+            return
+        try:
+            # COURRIER.exe lance courrier.py par runpy : son dossier n'est pas
+            # forcément dans sys.path (même cas qu'applis_integrees, 03/12/2026)
+            dossier = os.path.dirname(os.path.abspath(__file__))
+            if dossier not in sys.path:
+                sys.path.append(dossier)
+            import importlib
+            import agenda_complet
+            # Rechargé à chaque ouverture (essai au fil de l'eau) : une
+            # retouche de agenda_complet.py se voit en rouvrant la fenêtre,
+            # sans relancer COURRIER.
+            agenda_complet = importlib.reload(agenda_complet)
+        except Exception as e:
+            from PySide6.QtWidgets import QMessageBox
+            print(f"[AGENDA-COMPLET] module indisponible : {e}")
+            QMessageBox.warning(self, "AGENDA", f"Agenda indisponible : {e}")
+            return
+        f = agenda_complet.FenetreAgenda(
+            DOSSIER_APP,
+            styles={"bouton": STYLE_BOUTON, "bouton_jaune": STYLE_BOUTON_JAUNE,
+                    "scrollbar": STYLE_SCROLLBAR},
+            parent_courrier=self)
+        self._fenetre_agenda_complet = f
+        f.show()
+        self._conserver_fenetre_secondaire(f)
+
     def ouvrir_abonnements_rss(self):
         dlg = DialogueAbonnementsRSS(self)
         dlg.exec()
@@ -43281,7 +43669,7 @@ if (typeof module === 'object') {
             # sa boîte de réception est déjà couvert par son IDLE ; les
             # comptes Outlook (Graph) par leur polling de 60 s.
             for adresse in comptes or []:
-                if (adresse == self.compte_actif.get("adresse", "")
+                if (adresse == self._adresse_compte_affiche()
                         and self.dossier_actif == "INBOX"):
                     continue
                 compte = next((c for c in COMPTES if c.get("adresse") == adresse), None)
@@ -43417,7 +43805,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.103 du 08/12/2026 à 19h15")
+        lbl_version = QLabel("Version 1.104 du 09/12/2026 à 16h52")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -43967,7 +44355,7 @@ if (typeof module === 'object') {
             else:
                 _revenir_gris()
             return
-        if compte["adresse"] == self.compte_actif.get("adresse", "") and self.dossier_actif:
+        if compte["adresse"] == self._adresse_compte_affiche() and self.dossier_actif:
             # Compte déjà affiché à l'écran : relevé + rafraîchissement
             # visuel direct de la liste déjà ouverte.
             self._cacher_nouveaux_mails(
@@ -43991,8 +44379,454 @@ if (typeof module === 'object') {
             else:
                 _revenir_gris()
 
+    # ── Boîte unifiée NON LUS (09/12/2026, demandé, comme COURRIER ADRIEN
+    # ANDROID) [NON-LUS-UNIFIE] ───────────────────────────────────────────
+    # Une ligne « NON LUS » en tête de la liste des comptes. Cliquée, la
+    # liste des mails réunit les non lus de la boîte de réception de tous
+    # les comptes (cache local, même règle que les compteurs), avec le nom
+    # du compte sur chaque ligne. Sélectionner un mail rend son compte
+    # actif (self.compte_actif, self.dossier_actif = sa boîte de réception,
+    # arbre de ses dossiers) : lecture, réponse, suppression, SPAM et
+    # déplacement passent ainsi par le code habituel, sur le bon compte.
+    # Tant que la boîte est affichée, aucun compte n'est « le compte
+    # affiché » pour la réception en arrière-plan (_adresse_compte_affiche),
+    # et toute demande de rechargement de la liste relit la liste commune
+    # (_lancer_chargeur_messages, on_messages_charges). Un mail ouvert reste
+    # dans la liste, lu, jusqu'à ce qu'on quitte la boîte.
+
+    def _creer_ligne_non_lus(self):
+        item = QListWidgetItem(QIcon(self._pixmap_rond("#666666")), "  NON LUS")
+        item.setData(ROLE_LIGNE_NON_LUS, True)
+        item.setHidden(not charger_afficher_boite_non_lus())
+        return item
+
+    def _ligne_non_lus(self):
+        lc = getattr(self, 'liste_comptes', None)
+        if lc is None:
+            return None
+        for i in range(lc.count()):
+            it = lc.item(i)
+            if it is not None and it.data(ROLE_LIGNE_NON_LUS):
+                return it
+        return None
+
+    def _maj_ligne_non_lus(self):
+        """Total des non-lus de tous les comptes sur la ligne NON LUS, en
+        rouge comme les comptes quand il y en a."""
+        item = self._ligne_non_lus()
+        if item is None:
+            return
+        adresses = {c.get("adresse") for c in COMPTES if not est_compte_factice(c)}
+        total = sum(n for a, n in getattr(self, '_derniers_compteurs_non_lus', {}).items()
+                    if a in adresses)
+        font = item.font()
+        font.setBold(True)
+        item.setFont(font)
+        if total > 0:
+            item.setText(f"  NON LUS  ({total})")
+            item.setForeground(QColor("#ff4444"))
+        else:
+            item.setText("  NON LUS")
+            item.setForeground(QColor("white"))
+
+    def _appliquer_affichage_boite_non_lus(self):
+        """Case « Afficher la boîte NON LUS » de la fenêtre des comptes :
+        ligne montrée ou cachée tout de suite ; cachée pendant qu'elle est
+        affichée, on revient sur le premier compte."""
+        item = self._ligne_non_lus()
+        if item is None:
+            return
+        afficher = charger_afficher_boite_non_lus()
+        item.setHidden(not afficher)
+        self._ajuster_hauteur_liste_comptes()
+        try:
+            self._maj_bande_comptes()
+            self._placer_fleche_volet()
+        except Exception:
+            pass
+        if not afficher and getattr(self, '_vue_non_lus', False):
+            self._selectionner_premier_compte()
+
+    def _surligner_ligne_non_lus(self):
+        item = self._ligne_non_lus()
+        if item is None:
+            return
+        self.liste_comptes.blockSignals(True)
+        self.liste_comptes.setCurrentItem(item)
+        self.liste_comptes.blockSignals(False)
+        try:
+            self._suivre_selection_bande(self.liste_comptes.row(item))
+        except Exception:
+            pass
+
+    def _selectionner_premier_compte(self):
+        """Sélectionne le premier vrai compte visible (et non la ligne NON LUS)."""
+        lc = self.liste_comptes
+        for i in range(lc.count()):
+            it = lc.item(i)
+            if it is None or it.isHidden() or it.data(ROLE_LIGNE_NON_LUS):
+                continue
+            lc.setCurrentItem(it)
+            return
+
+    def _adresse_compte_affiche(self):
+        """Adresse du compte affiché à l'écran, au sens de la réception
+        (IDLE plein, relève) : aucune quand la boîte NON LUS est affichée."""
+        if getattr(self, '_vue_non_lus', False) or not self.compte_actif:
+            return ""
+        return self.compte_actif.get("adresse", "")
+
+    def _effacer_selection_arbre(self):
+        self.arbre_dossiers.blockSignals(True)
+        self.arbre_dossiers.clearSelection()
+        self.arbre_dossiers.setCurrentItem(None)
+        self.arbre_dossiers.blockSignals(False)
+
+    def _ouvrir_vue_non_lus(self):
+        try:
+            self._sauvegarder_etat_arbre()
+        except Exception:
+            pass
+        self._vue_non_lus = True
+        self._non_lus_gardes = set()   # les mails lus partent en rouvrant la boîte
+        self._item_selectionne = None
+        self._filtre_actif = None
+        self._items_sauvegardes = []
+        self._dossier_avant_recherche = None
+        if hasattr(self, 'btn_effacer_filtre'):
+            self.btn_effacer_filtre.setVisible(False)
+        # Un chargeur d'un seul compte encore en route est ignoré
+        self._generation_chargeur_messages += 1
+        self.messages = []
+        self.liste_messages.clear()
+        self._vider_cef()
+        self._maj_label_dossier()
+        self._effacer_selection_arbre()
+        self.label_statut.setText("  Chargement...")
+        self._arreter_idle()
+        self._demarrer_idle_permanents()
+        print("[NON-LUS-UNIFIE] boîte NON LUS ouverte")
+        self._rafraichir_non_lus(immediat=True, ouverture=True)
+
+    def _quitter_vue_non_lus(self):
+        if not getattr(self, '_vue_non_lus', False):
+            return
+        self._vue_non_lus = False
+        self._non_lus_gardes = set()
+        self._generation_non_lus = getattr(self, '_generation_non_lus', 0) + 1
+        self._apres_non_lus = []
+        timer = getattr(self, '_timer_non_lus', None)
+        if timer is not None:
+            timer.stop()
+        print("[NON-LUS-UNIFIE] boîte NON LUS quittée")
+
+    def _activer_compte_mail(self, item):
+        """Rend actifs le compte et la boîte de réception du mail `item` de
+        la liste NON LUS. False si l'item n'est plus valide ou si son compte
+        n'existe plus."""
+        try:
+            adresse = item.data(ROLE_COMPTE_MAIL)
+            dossier = item.data(ROLE_NOM_SAFE)
+        except RuntimeError:
+            return False
+        if not adresse:
+            # Ligne qui n'est pas de la boîte NON LUS (résultat du filtre 👤
+            # ou d'une recherche affichés par-dessus) : compte actif inchangé
+            return True
+        compte = next((c for c in COMPTES if c.get("adresse") == adresse), None)
+        if compte is None or not dossier:
+            return False
+        if not self.compte_actif or self.compte_actif.get("adresse") != adresse:
+            try:
+                self._sauvegarder_etat_arbre()
+            except Exception:
+                pass
+            self.compte_actif = compte
+            # Même enchaînement que on_compte_change : correspondance des
+            # dossiers vidée puis rechargée (cache disque tout de suite)
+            self._map_imap = {}
+            self.dossier_actif = dossier
+            self.charger_dossiers()
+            if hasattr(self, 'btn_timing'):
+                self._btns_timing[adresse] = self.btn_timing
+                self._maj_boutons_timing(adresse)
+        self.dossier_actif = dossier
+        return True
+
+    def _item_mail_courant_non_lus(self):
+        """Boîte NON LUS : la ligne réellement sélectionnée (le même numéro
+        de mail peut exister dans deux comptes). None hors de cette boîte."""
+        if not getattr(self, '_vue_non_lus', False):
+            return None
+        it = self.liste_messages.currentItem()
+        if it is None or it.data(ROLE_SEPARATEUR):
+            return None
+        if it.data(Qt.ItemDataRole.UserRole) != self._item_selectionne:
+            return None
+        return it
+
+    def _avertir_non_lus_plusieurs_comptes(self):
+        from PySide6.QtWidgets import QMessageBox
+        boite = QMessageBox(QMessageBox.Information, "NON LUS",
+                            "Ces mails viennent de plusieurs comptes.\n\n"
+                            "Chaque compte a ses propres dossiers : déplacez-les compte par compte.",
+                            QMessageBox.Ok, self)
+        boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
+                            "QLabel { color: white; }" + STYLE_BOUTON)
+        boite.exec()
+
+    def _repartir_par_compte_non_lus(self, items, action):
+        """Boîte NON LUS : applique `action` (suppression, SPAM) aux mails
+        de chaque compte séparément, le compte rendu actif à chaque fois.
+        True si c'est fait ici (l'appelant n'a plus rien à faire)."""
+        if not getattr(self, '_vue_non_lus', False) or getattr(self, '_repartition_non_lus', False):
+            return False
+        groupes = {}
+        for it in items:
+            try:
+                if it is None or it.data(ROLE_SEPARATEUR):
+                    continue
+                adresse = it.data(ROLE_COMPTE_MAIL)
+            except RuntimeError:
+                continue
+            if adresse:
+                groupes.setdefault(adresse, []).append(it)
+        if not groupes:
+            return False
+        self._repartition_non_lus = True
+        try:
+            for adresse, its in groupes.items():
+                if self._activer_compte_mail(its[0]):
+                    action(its)
+        finally:
+            self._repartition_non_lus = False
+        return True
+
+    def _recevoir_tous_les_comptes(self, item):
+        """Rond de la ligne NON LUS : relève de chaque compte, l'un après
+        l'autre (petit écart pour ne pas ouvrir toutes les connexions d'un coup)."""
+        try:
+            item.setIcon(QIcon(self._pixmap_rond("#c0392b")))
+        except RuntimeError:
+            return
+
+        def _gris():
+            ligne = self._ligne_non_lus()
+            if ligne is not None:
+                ligne.setIcon(QIcon(self._pixmap_rond("#666666")))
+
+        def _recevoir(adresse):
+            lc = self.liste_comptes
+            for i in range(lc.count()):
+                it = lc.item(i)
+                data = it.data(Qt.ItemDataRole.UserRole) if it else None
+                if isinstance(data, tuple) and len(data) == 2 and isinstance(data[1], dict) \
+                        and data[1].get("adresse") == adresse:
+                    self._recevoir_un_compte(data[1], it)
+                    return
+
+        delai = 0
+        for compte in COMPTES:
+            if est_compte_factice(compte):
+                continue
+            QTimer.singleShot(delai, lambda a=compte.get("adresse"): _recevoir(a))
+            delai += 800
+        QTimer.singleShot(max(1500, delai), _gris)
+
+    def _rafraichir_non_lus(self, apres=None, immediat=False, ouverture=False):
+        """Relit la liste NON LUS (regroupé : plusieurs demandes rapprochées
+        ne font qu'une lecture). `apres` : appelé une fois la liste affichée."""
+        if not getattr(self, '_vue_non_lus', False):
+            return
+        if apres is not None:
+            self._apres_non_lus = getattr(self, '_apres_non_lus', []) + [apres]
+        if ouverture:
+            self._ouverture_non_lus = True
+        timer = getattr(self, '_timer_non_lus', None)
+        if timer is None:
+            timer = QTimer(self)
+            timer.setSingleShot(True)
+            timer.timeout.connect(self._lancer_chargeur_non_lus)
+            self._timer_non_lus = timer
+        timer.start(0 if immediat else 250)
+
+    def _lancer_chargeur_non_lus(self):
+        if not getattr(self, '_vue_non_lus', False):
+            return
+        if not hasattr(self, '_chargeurs_liste_non_lus'):
+            self._chargeurs_liste_non_lus = []
+        if any(t.isRunning() for t in self._chargeurs_liste_non_lus):
+            self._non_lus_a_refaire = True   # relancé dès la fin du précédent
+            return
+        self._generation_non_lus = getattr(self, '_generation_non_lus', 0) + 1
+        t = ChargeurListeNonLus(COMPTES, self._non_lus_gardes, self._generation_non_lus)
+        t.messages_charges.connect(self._on_liste_non_lus_chargee)
+        t.finished.connect(lambda th=t: self._fin_chargeur_non_lus(th))
+        self._chargeurs_liste_non_lus.append(t)
+        t.start()
+
+    def _fin_chargeur_non_lus(self, thread):
+        try:
+            self._chargeurs_liste_non_lus.remove(thread)
+        except (AttributeError, ValueError):
+            pass
+        thread.deleteLater()
+        if getattr(self, '_non_lus_a_refaire', False):
+            self._non_lus_a_refaire = False
+            self._rafraichir_non_lus()
+
+    def _on_liste_non_lus_chargee(self, messages, generation):
+        if not getattr(self, '_vue_non_lus', False) or generation != getattr(self, '_generation_non_lus', 0):
+            return
+        ouverture = getattr(self, '_ouverture_non_lus', False)
+        self._ouverture_non_lus = False
+        apres = getattr(self, '_apres_non_lus', [])
+        self._apres_non_lus = []
+        self._afficher_liste_non_lus(messages, ouverture)
+        for cb in apres:
+            try:
+                cb()
+            except Exception as e:
+                print(f"[NON-LUS-UNIFIE] rappel après affichage : {type(e).__name__}: {e}")
+
+    def _afficher_liste_non_lus(self, messages, ouverture=False):
+        """Remplit la liste des mails avec la boîte NON LUS : mêmes lignes
+        que pour un dossier (mêmes rôles, même tri, mêmes séparateurs), plus
+        le compte de chaque mail ; la sélection est retrouvée par compte ET
+        numéro de mail."""
+        lm = self.liste_messages
+        if getattr(lm, '_drag_en_cours', False):
+            QTimer.singleShot(1000, self._rafraichir_non_lus)
+            return
+        if getattr(self, '_filtre_actif', None) or getattr(self, '_items_sauvegardes', None):
+            return   # filtre 👤 ou recherche affichés : la liste n'est pas la boîte
+
+        def _u(u):
+            return u.decode() if isinstance(u, bytes) else str(u)
+
+        def _cle_msg(m):
+            return (m.get("adresse"), _u(m["uid"]))
+
+        voulu = {_cle_msg(m): (m.get("sujet") or "(sans sujet)", m.get("de"),
+                               not m.get("lu", False), bool(m.get("epingle")),
+                               bool(m.get("repondu")), bool(m.get("a_pj")))
+                 for m in messages}
+        affiche = {}
+        for i in range(lm.count()):
+            it = lm.item(i)
+            if not it or it.data(ROLE_SEPARATEUR):
+                continue
+            affiche[(it.data(ROLE_COMPTE_MAIL), _u(it.data(Qt.ItemDataRole.UserRole)))] = (
+                it.data(Qt.ItemDataRole.UserRole + 2), it.data(ROLE_EXPEDITEUR_BRUT),
+                bool(it.data(Qt.ItemDataRole.UserRole + 4)), bool(it.data(Qt.ItemDataRole.UserRole + 5)),
+                bool(it.data(Qt.ItemDataRole.UserRole + 7)), bool(it.data(Qt.ItemDataRole.UserRole + 8)))
+        if not ouverture and voulu == affiche:
+            self.messages = messages
+            self._maj_statut()
+            return
+
+        # Sélection et position avant reconstruction
+        selection = None
+        courant = lm.currentItem()
+        if courant is not None and not courant.data(ROLE_SEPARATEUR):
+            selection = (courant.data(ROLE_COMPTE_MAIL), _u(courant.data(Qt.ItemDataRole.UserRole)))
+        elif self._item_selectionne is not None and self.compte_actif:
+            selection = (self.compte_actif.get("adresse"), _u(self._item_selectionne))
+        ligne_avant = lm.currentRow()
+        defilement = lm.verticalScrollBar().value()
+
+        self.messages = messages
+        cible = None
+        lm.setUpdatesEnabled(False)
+        try:
+            lm.blockSignals(True)
+            lm.clear()
+            for msg in messages:
+                expediteur = msg["de"].split("<")[0].strip() or msg["de"]
+                item = QListWidgetItem()
+                item.setData(Qt.ItemDataRole.UserRole, msg["uid"])
+                item.setData(Qt.ItemDataRole.UserRole + 1, expediteur)
+                item.setData(ROLE_EXPEDITEUR_BRUT, msg["de"])
+                item.setData(Qt.ItemDataRole.UserRole + 2, msg["sujet"] or "(sans sujet)")
+                item.setData(Qt.ItemDataRole.UserRole + 3, self._formater_date(msg.get("date", "")))
+                item.setData(Qt.ItemDataRole.UserRole + 4, not msg.get("lu", False))
+                item.setData(Qt.ItemDataRole.UserRole + 5, msg.get("epingle", False))
+                # Dossier réel du mail (sa boîte de réception), comme pour un
+                # résultat de recherche : lecture et actions y vont directement
+                item.setData(Qt.ItemDataRole.UserRole + 6, msg["nom_safe"])
+                item.setData(ROLE_NOM_SAFE, msg["nom_safe"])
+                item.setData(Qt.ItemDataRole.UserRole + 7, msg.get("repondu", False))
+                item.setData(Qt.ItemDataRole.UserRole + 8, msg.get("a_pj", False))
+                item.setData(ROLE_DATE_SUPPRESSION, 0)
+                item.setData(ROLE_COMPTE_MAIL, msg["adresse"])
+                item.setData(ROLE_NOM_COMPTE_MAIL, msg.get("nom_compte") or msg["adresse"])
+                item.setSizeHint(QSize(0, 48))
+                lm.addItem(item)
+            lm.blockSignals(False)
+            self._reordonner_messages()
+            lm.blockSignals(True)
+            if selection is not None:
+                for i in range(lm.count()):
+                    it = lm.item(i)
+                    if it and not it.data(ROLE_SEPARATEUR) and \
+                            (it.data(ROLE_COMPTE_MAIL), _u(it.data(Qt.ItemDataRole.UserRole))) == selection:
+                        cible = it
+                        break
+            lm.clearSelection()
+            if cible is not None:
+                lm.setCurrentItem(cible)
+                cible.setSelected(True)
+            else:
+                lm.setCurrentRow(-1)
+            lm.blockSignals(False)
+        finally:
+            lm.blockSignals(False)
+            lm.setUpdatesEnabled(True)
+
+        if cible is not None:
+            lm.verticalScrollBar().setValue(defilement)
+            self._item_selectionne = cible.data(Qt.ItemDataRole.UserRole)
+            # L'item affiché vient d'être recréé : le panneau de lecture
+            # garde son mail (même clé, rien n'est rechargé)
+            if hasattr(self, '_timer_affichage_message'):
+                self._timer_affichage_message.stop()
+            self._item_a_afficher = cible
+            QTimer.singleShot(0, self._afficher_message_selectionne_differe)
+        elif not self._liste_sans_mail():
+            # Ouverture, ou mail affiché disparu (supprimé, déplacé ailleurs) :
+            # premier mail non épinglé, ou le voisin du mail disparu
+            depart = 0 if (ouverture or selection is None) else max(0, min(ligne_avant, lm.count() - 1))
+            choisi = None
+            for i in list(range(depart, lm.count())) + list(range(depart - 1, -1, -1)):
+                it = lm.item(i)
+                if not it or it.data(ROLE_SEPARATEUR):
+                    continue
+                if ouverture and it.data(Qt.ItemDataRole.UserRole + 5):
+                    continue   # jamais un épinglé par défaut (voir _on_messages_charges_liste)
+                choisi = it
+                break
+            if choisi is None and ouverture:
+                choisi = next((lm.item(i) for i in range(lm.count())
+                               if not lm.item(i).data(ROLE_SEPARATEUR)), None)
+            if choisi is not None and (ouverture or selection is not None):
+                self._item_selectionne = None
+                lm.blockSignals(True)
+                lm.setCurrentItem(choisi)
+                choisi.setSelected(True)
+                lm.blockSignals(False)
+                self.on_message_change(choisi)
+        lm.viewport().update()
+        self._maj_statut()
+        if self._liste_sans_mail():
+            self._item_selectionne = None
+            self._afficher_panneau_vide()
+
     def on_compte_change(self, item):
         if not item:
+            return
+        # Ligne NON LUS [NON-LUS-UNIFIE]
+        if item.data(ROLE_LIGNE_NON_LUS):
+            self._ouvrir_vue_non_lus()
             return
         try:
             self._sauvegarder_etat_arbre()
@@ -44002,6 +44836,7 @@ if (typeof module === 'object') {
             dossier, compte = item.data(Qt.ItemDataRole.UserRole)
         except Exception:
             return
+        self._quitter_vue_non_lus()
         # Recalculé à chaque clic plutôt que de faire confiance à la valeur
         # figée dans l'item (03/09/2026, corrigé) : pour un compte Graph,
         # cette valeur peut avoir été fixée à "INBOX" (repli) si le
@@ -44111,6 +44946,13 @@ if (typeof module === 'object') {
         (sinon le bandeau gardait le nom du dernier dossier visité avant
         la recherche, ce qui ne correspondait plus à ce qui était affiché)."""
         if not hasattr(self, 'lbl_messages'):
+            return
+        # Boîte NON LUS [NON-LUS-UNIFIE]
+        if getattr(self, '_vue_non_lus', False):
+            self.lbl_messages.setText("  NON LUS  –  tous les comptes")
+            self._maj_visibilite_bouton_non_spam()
+            if hasattr(self, "barre_garder"):
+                self.barre_garder.setVisible(False)
             return
         # Nom court du compte
         noms = charger_noms_comptes()
@@ -44250,6 +45092,10 @@ if (typeof module === 'object') {
         chemin_item = item.data(0, Qt.ItemDataRole.UserRole)
         if chemin_item and chemin_item.split(".")[-1].startswith(PREFIXE_SEPARATEUR):
             return
+        # Un dossier choisi dans l'arbre quitte la boîte NON LUS : l'arbre
+        # montre les dossiers du compte du dernier mail lu [NON-LUS-UNIFIE]
+        if chemin_item:
+            self._quitter_vue_non_lus()
         # Désélectionner les comptes
         self.liste_comptes.blockSignals(True)
         self.liste_comptes.clearSelection()
@@ -44428,9 +45274,9 @@ if (typeof module === 'object') {
         return f"{self.NOMS_MOIS[jour_message.month - 1].capitalize()} {jour_message.year}"
 
     def _reordonner_messages(self):
-        """Remet les épinglés en haut de la liste. En tri "expéditeur", sur
-        un compte donné et hors boîte de réception, insère en plus des
-        séparateurs avec le nom de l'expéditeur entre chaque groupe."""
+        """Remet les épinglés en haut de la liste. En tri "expéditeur", insère
+        en plus des séparateurs avec le nom de l'expéditeur entre chaque
+        groupe (tous comptes, tous dossiers depuis le 08/12/2026)."""
         import time
 
         # Retirer d'abord tout séparateur déjà présent : sans UID exploitable,
@@ -44485,7 +45331,12 @@ if (typeof module === 'object') {
         epingles_items.sort(key=lambda x: -x[1])
         tri = self._tri_dossiers.get(self.dossier_actif, "chrono")
         if tri == "expediteur":
-            non_epingles_items.sort(key=lambda x: (x[3].data(Qt.ItemDataRole.UserRole + 1) or "").lower())
+            # 08/12/2026 (remonté par l'utilisateur) : le nom brut gardait ses
+            # guillemets et chevrons ("Jeannette…", <brice…@gmail.com>), rangés
+            # avant toutes les lettres, et les accents allaient après Z.
+            # Ponctuation de tête retirée + tri à la française (cle_tri_alpha).
+            non_epingles_items.sort(key=lambda x: cle_tri_alpha(
+                (x[3].data(Qt.ItemDataRole.UserRole + 1) or "").strip().lstrip("\"'<«( ").rstrip("\"'>») ")))
         elif tri == "suppression":
             # Plus récemment supprimé en premier — pour retrouver vite un
             # épinglé supprimé par erreur.
@@ -44524,13 +45375,10 @@ if (typeof module === 'object') {
         for ep, date_ts, ancien_i, it in sorted(items_data, key=lambda x: -x[2]):
             self.liste_messages.takeItem(self.liste_messages.row(it))
 
-        # Séparateurs par expéditeur : seulement en tri "expéditeur", sur le
-        # compte donné, hors boîte de réception (demande explicite).
-        afficher_separateurs_expediteur = (
-            tri == "expediteur"
-            and False
-            and self.dossier_actif != "INBOX"
-        )
+        # Séparateurs par expéditeur : en tri "expéditeur", dans tous les comptes
+        # et tous les dossiers (08/12/2026, demandé ; avant : un seul compte,
+        # hors boîte de réception).
+        afficher_separateurs_expediteur = (tri == "expediteur")
         # Séparateurs par ancienneté : en tri "chrono", dans tous les dossiers
         # (INBOX, Envoyés, Poubelle, dossiers personnalisés...).
         afficher_separateurs_age = (
@@ -44546,8 +45394,9 @@ if (typeof module === 'object') {
             groupe_actuel = None
             texte_separateur = None
             if afficher_separateurs_expediteur and not ep:
-                expediteur_courant = (it.data(Qt.ItemDataRole.UserRole + 1) or "").strip()
-                groupe_actuel = ("expediteur", expediteur_courant.lower())
+                expediteur_courant = ((it.data(Qt.ItemDataRole.UserRole + 1) or "").strip()
+                                      .lstrip("\"'<«( ").rstrip("\"'>») "))
+                groupe_actuel = ("expediteur", cle_tri_alpha(expediteur_courant)[0])
                 texte_separateur = expediteur_courant or "(expéditeur inconnu)"
             elif afficher_separateurs_age and not ep:
                 libelle_age = self._palier_age_message(date_ts, maintenant_ts)
@@ -44661,6 +45510,11 @@ if (typeof module === 'object') {
         (demandé), y compris à l'ouverture d'un dossier déjà vide. Ici
         plutôt que dans _on_messages_charges_liste, qui a plusieurs sorties
         anticipées (liste déjà à jour, glisser-déposer en cours…)."""
+        # Liste d'un seul compte arrivée pendant la boîte NON LUS (chargeur
+        # lancé juste avant de l'ouvrir) : jamais affichée [NON-LUS-UNIFIE]
+        if getattr(self, '_vue_non_lus', False):
+            self._rafraichir_non_lus()
+            return None
         resultat = self._on_messages_charges_liste(messages, confirmation_silencieuse)
         if (not getattr(self.liste_messages, '_drag_en_cours', False)
                 and not getattr(self, '_filtre_actif', False)
@@ -45386,9 +46240,24 @@ if (typeof module === 'object') {
         # plus bas, l'item reste un objet Python valide, mais autant ne pas
         # dépendre de son .data() une fois retiré de la liste.
         items_trouves = []       # [(uid_str, item, dossier_source_affiche), ...]
+        # Boîte NON LUS [NON-LUS-UNIFIE] : les mails viennent de plusieurs
+        # comptes, mais l'arbre des dossiers est celui d'un seul (le compte
+        # du mail sélectionné) — on ne déplace que vers le même compte.
+        adresse_non_lus = None
+        if getattr(self, '_vue_non_lus', False):
+            adresse_non_lus = self.compte_actif.get("adresse", "")
+            comptes_sel = {it.data(ROLE_COMPTE_MAIL) for it in self.liste_messages.selectedItems()
+                           if it and not it.data(ROLE_SEPARATEUR)} - {None}
+            if comptes_sel - {adresse_non_lus}:
+                self._avertir_non_lus_plusieurs_comptes()
+                return
+            if not comptes_sel:
+                adresse_non_lus = None   # filtre 👤 / recherche affichés : déplacement habituel
         for uid_str_single in uid_list:
             for i in range(self.liste_messages.count()):
                 it = self.liste_messages.item(i)
+                if adresse_non_lus is not None and it.data(ROLE_COMPTE_MAIL) != adresse_non_lus:
+                    continue
                 uid_bytes = it.data(Qt.ItemDataRole.UserRole)
                 uid = uid_bytes.decode() if isinstance(uid_bytes, bytes) else str(uid_bytes)
                 if uid == uid_str_single:
@@ -45570,6 +46439,8 @@ if (typeof module === 'object') {
         self.liste_comptes.blockSignals(True)
         self.liste_comptes.setCurrentItem(None)
         self.liste_comptes.blockSignals(False)
+        if getattr(self, '_vue_non_lus', False):
+            self._surligner_ligne_non_lus()   # [NON-LUS-UNIFIE]
 
         # ── 2) Faire le vrai travail IMAP en arrière-plan ──
         if not hasattr(self, '_deplaceurs_en_cours'):
@@ -46604,10 +47475,12 @@ if (typeof module === 'object') {
         else:
             nom_court = nom_affichage_dossier(dossier.split(".")[-1])
         texte = f"Connecté — {self.compte_actif['adresse']}   |   {nom_court}  :  {nb} message(s)"
+        if getattr(self, '_vue_non_lus', False):
+            texte = f"NON LUS — tous les comptes  :  {nb} message(s)"   # [NON-LUS-UNIFIE]
         # Ménage automatique en cours sur ce dossier (tous comptes,
         # 16/10/2026) : en TÊTE de la barre — ajouté en fin de ligne, il
         # était coupé par la largeur de la barre et restait invisible
-        en_cours = getattr(self, "_etat_purges", {}).get(
+        en_cours = None if getattr(self, '_vue_non_lus', False) else getattr(self, "_etat_purges", {}).get(
             (self.compte_actif.get("adresse", ""), self._nom_imap(dossier)))
         if en_cours:
             texte = (f"⟳ Ménage automatique : {en_cours[0]:,} / {en_cours[1]:,} anciens mails "
@@ -46709,6 +47582,9 @@ if (typeof module === 'object') {
             for i in range(self.liste_messages.count()):
                 self.liste_messages.item(i).setHidden(False)
         self._maj_statut()
+        # Boîte NON LUS : rattraper ce qui a changé pendant le filtre [NON-LUS-UNIFIE]
+        if getattr(self, '_vue_non_lus', False):
+            self._rafraichir_non_lus()
 
     def ouvrir_recherche(self):
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLineEdit, QCheckBox, QLabel, QRadioButton, QButtonGroup
@@ -48435,6 +49311,11 @@ if (typeof module === 'object') {
                     rect = self.liste_comptes.visualItemRect(item)
                     rect_icone = QRect(rect.left(), rect.top(), 24, rect.height())
                     if rect_icone.contains(event.position().toPoint()):
+                        if item.data(ROLE_LIGNE_NON_LUS):
+                            # Rond de la ligne NON LUS : relève de tous les
+                            # comptes [NON-LUS-UNIFIE]
+                            self._recevoir_tous_les_comptes(item)
+                            return True
                         data = item.data(Qt.ItemDataRole.UserRole)
                         if data:
                             _, compte_cible = data
@@ -48458,12 +49339,13 @@ if (typeof module === 'object') {
         uid_sel = getattr(self, '_item_selectionne', None)
         if uid_sel is None:
             return
-        item = None
-        for i in range(self.liste_messages.count()):
-            it = self.liste_messages.item(i)
-            if it and it.data(Qt.ItemDataRole.UserRole) == uid_sel:
-                item = it
-                break
+        item = self._item_mail_courant_non_lus()   # [NON-LUS-UNIFIE]
+        if item is None:
+            for i in range(self.liste_messages.count()):
+                it = self.liste_messages.item(i)
+                if it and it.data(Qt.ItemDataRole.UserRole) == uid_sel:
+                    item = it
+                    break
         if item:
             self._supprimer_items([item])
 
@@ -48499,6 +49381,9 @@ if (typeof module === 'object') {
         immédiatement ; les opérations IMAP (copie corbeille + expunge)
         s'exécutent ensuite en arrière-plan sans bloquer l'interface."""
         if not items:
+            return
+        # Boîte NON LUS : chaque compte supprime ses propres mails [NON-LUS-UNIFIE]
+        if self._repartir_par_compte_non_lus(items, self._supprimer_items):
             return
         import time as _time_suppr
         _t_debut_suppr = _time_suppr.time()
@@ -48874,12 +49759,13 @@ if (typeof module === 'object') {
         uid_sel = getattr(self, '_item_selectionne', None)
         if uid_sel is None:
             return
-        item = None
-        for i in range(self.liste_messages.count()):
-            it = self.liste_messages.item(i)
-            if it and it.data(Qt.ItemDataRole.UserRole) == uid_sel:
-                item = it
-                break
+        item = self._item_mail_courant_non_lus()   # [NON-LUS-UNIFIE]
+        if item is None:
+            for i in range(self.liste_messages.count()):
+                it = self.liste_messages.item(i)
+                if it and it.data(Qt.ItemDataRole.UserRole) == uid_sel:
+                    item = it
+                    break
         if item:
             self._marquer_spam_items([item])
 
@@ -48895,6 +49781,9 @@ if (typeof module === 'object') {
         Même principe de déplacement optimiste que _supprimer_items :
         l'UI est mise à jour immédiatement, le travail IMAP en arrière-plan."""
         if not items:
+            return
+        # Boîte NON LUS : chaque compte traite ses propres mails [NON-LUS-UNIFIE]
+        if self._repartir_par_compte_non_lus(items, self._marquer_spam_items):
             return
         uids = [it.data(Qt.ItemDataRole.UserRole) for it in items if it.data(Qt.ItemDataRole.UserRole)]
         dossier_imap = self._nom_imap(self.dossier_actif)
@@ -49453,6 +50342,16 @@ if (typeof module === 'object') {
             return
         if getattr(self, '_suppression_en_cours', False):
             return
+        # Boîte NON LUS [NON-LUS-UNIFIE] : le compte et le dossier actifs
+        # deviennent ceux du mail sélectionné — lecture, marquage lu,
+        # réponse, suppression, déplacement visent ainsi le bon compte. Le
+        # mail reste dans la liste (lu) jusqu'à ce qu'on quitte la boîte.
+        if getattr(self, '_vue_non_lus', False):
+            if not self._activer_compte_mail(item):
+                return
+            u = item.data(Qt.ItemDataRole.UserRole)
+            self._non_lus_gardes.add((item.data(ROLE_COMPTE_MAIL),
+                                      u.decode() if isinstance(u, bytes) else str(u)))
 
         # Garde-fou (09/08/2026, bug remonté par l'utilisateur : la
         # sélection multiple Maj+flèches se faisait désélectionner en
@@ -49529,8 +50428,13 @@ if (typeof module === 'object') {
         uid_cible = getattr(self, '_item_selectionne', None)
         if uid_cible is None:
             return
+        # Boîte NON LUS : le même numéro peut exister dans deux comptes [NON-LUS-UNIFIE]
+        adresse_cible = (self.compte_actif.get("adresse")
+                         if getattr(self, '_vue_non_lus', False) and self.compte_actif else None)
         for i in range(self.liste_messages.count()):
             it = self.liste_messages.item(i)
+            if adresse_cible and it and it.data(ROLE_COMPTE_MAIL) != adresse_cible:
+                continue
             if it and it.data(Qt.ItemDataRole.UserRole) == uid_cible:
                 self._item_a_afficher = it
                 QTimer.singleShot(0, self._afficher_message_selectionne_differe)
@@ -49564,6 +50468,9 @@ if (typeof module === 'object') {
             return
         try:
             uid = item.data(Qt.ItemDataRole.UserRole)
+            # Boîte NON LUS : compte du mail à afficher [NON-LUS-UNIFIE]
+            if getattr(self, '_vue_non_lus', False) and not self._activer_compte_mail(item):
+                return
             # Dossier source : soit celui de l'item (recherche globale) soit le dossier actif
             dossier_item = item.data(Qt.ItemDataRole.UserRole + 6) or self.dossier_actif
             # nom_safe : nom du dossier sur disque (résultats recherche cache)
@@ -50424,6 +51331,7 @@ if (typeof module === 'object') {
         liste et sélectionne le mail — même enchaînement que l'ouverture du
         mail de réponse (_ouvrir_mail_reponse_depuis_js)."""
         uid = uid.decode() if isinstance(uid, bytes) else str(uid)
+        self._quitter_vue_non_lus()   # [NON-LUS-UNIFIE]
         self.showNormal() if self.isMinimized() else None
         self.raise_()
         self.activateWindow()
@@ -50583,6 +51491,7 @@ if (typeof module === 'object') {
         # redéclenche alors jamais currentItemChanged (Qt ne signale que les
         # changements réels) — d'où le compte qui "ne répond pas" au premier
         # clic, débloqué seulement en passant par un autre compte avant.
+        self._quitter_vue_non_lus()   # [NON-LUS-UNIFIE]
         self.liste_comptes.blockSignals(True)
         self.liste_comptes.clearSelection()
         self.liste_comptes.setCurrentRow(-1)
@@ -50786,6 +51695,7 @@ if (typeof module === 'object') {
             self.arbre_dossiers.setCurrentItem(item_cible)
             self.arbre_dossiers.blockSignals(False)
 
+        self._quitter_vue_non_lus()   # [NON-LUS-UNIFIE]
         self.liste_comptes.blockSignals(True)
         self.liste_comptes.clearSelection()
         self.liste_comptes.setCurrentRow(-1)
@@ -57453,6 +58363,21 @@ __JS_TRADUCTION__
         btn_ok_defilement.clicked.connect(_changer_defilement)
         ligne_defilement.insertWidget(ligne_defilement.count() - 1, btn_ok_defilement)
         layout.addLayout(ligne_defilement)
+        # Boîte NON LUS en tête de la liste des comptes : afficher ou non
+        # (09/12/2026, demandé) [NON-LUS-UNIFIE]
+        from PySide6.QtWidgets import QCheckBox
+        case_non_lus = QCheckBox("Afficher la boîte NON LUS (les non lus de tous les comptes, "
+                                 "en tête de la liste des comptes)")
+        case_non_lus.setChecked(charger_afficher_boite_non_lus())
+        case_non_lus.setMinimumHeight(case_non_lus.sizeHint().height())
+
+        def _changer_boite_non_lus(coche):
+            sauver_afficher_boite_non_lus(coche)
+            self._appliquer_affichage_boite_non_lus()
+            lbl_statut_comptes.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
+            lbl_statut_comptes.setText("Boîte NON LUS affichée." if coche else "Boîte NON LUS masquée.")
+        case_non_lus.toggled.connect(_changer_boite_non_lus)
+        layout.addWidget(case_non_lus)
         layout.addWidget(btn_export_android)
 
         # Retour visuel après Ajouter/Modifier/Supprimer (15/08/2026,
@@ -57569,7 +58494,7 @@ __JS_TRADUCTION__
             # Comme après une suppression : la fenêtre principale bascule sur
             # le compte restant au lieu de garder l'arborescence du factice.
             if factice_actif and self.liste_comptes.count() > 0:
-                self.liste_comptes.setCurrentRow(0)
+                self._selectionner_premier_compte()
 
         def _ajouter_comptes_importes(nouveaux, nb_ignores):
             """Ajoute les comptes choisis dans un import, avec le même retrait
@@ -57589,7 +58514,7 @@ __JS_TRADUCTION__
                 _remplir_liste()
                 self._maj_liste_comptes()
                 if factice_actif and self.liste_comptes.count() > 0:
-                    self.liste_comptes.setCurrentRow(0)
+                    self._selectionner_premier_compte()
             texte = f"Comptes importés : {len(nouveaux)}"
             if nb_ignores:
                 texte += f" ({nb_ignores} non importé(s), mot de passe ou connexion manquant)"
@@ -57650,7 +58575,7 @@ __JS_TRADUCTION__
             # ici, ça déclenche le même rafraîchissement naturellement,
             # sans attendre une action de l'utilisateur.
             if etait_actif and self.liste_comptes.count() > 0:
-                self.liste_comptes.setCurrentRow(0)
+                self._selectionner_premier_compte()
 
         def vider_cache_html():
             row = liste.currentRow()
@@ -58227,10 +59152,24 @@ __JS_TRADUCTION__
         ex : limite de connexions atteinte) garde son affichage précédent
         inchangé plutôt que d'être remis à zéro à tort."""
         noms = charger_noms_comptes()
-        for i, compte in enumerate(COMPTES):
+        # Ligne NON LUS en tête [NON-LUS-UNIFIE] : les lignes ne correspondent
+        # plus à COMPTES par leur numéro, on retrouve chaque compte par son adresse
+        items_par_adresse = {}
+        for i in range(self.liste_comptes.count()):
+            it = self.liste_comptes.item(i)
+            data = it.data(Qt.ItemDataRole.UserRole) if it else None
+            if isinstance(data, tuple) and len(data) == 2 and isinstance(data[1], dict):
+                items_par_adresse[data[1].get("adresse")] = it
+        if not hasattr(self, '_derniers_compteurs_non_lus'):
+            self._derniers_compteurs_non_lus = {}
+        self._derniers_compteurs_non_lus.update(resultats)
+        self._maj_ligne_non_lus()
+        if getattr(self, '_vue_non_lus', False):
+            self._rafraichir_non_lus()
+        for compte in COMPTES:
             if compte["adresse"] not in resultats:
                 continue
-            item = self.liste_comptes.item(i)
+            item = items_par_adresse.get(compte["adresse"])
             if not item:
                 continue
             nom = noms.get(compte["adresse"], compte["nom"].split(" - ")[0])
@@ -58252,9 +59191,14 @@ __JS_TRADUCTION__
         liste : le compte affiché, les ronds et les non-lus restent."""
         lc = self.liste_comptes
         n = len(COMPTES)
-        if not (0 <= row < n) or not (0 <= nouvelle_row < n) or row == nouvelle_row or lc.count() != n:
+        # Ligne NON LUS en tête [NON-LUS-UNIFIE] : elle ne se déplace pas, et
+        # aucun compte ne passe au-dessus d'elle ; COMPTES[i] est à la ligne i+1
+        if row == 0 or lc.count() != n + 1:
             return
-        COMPTES.insert(nouvelle_row, COMPTES.pop(row))
+        nouvelle_row = max(1, nouvelle_row)
+        if not (1 <= row <= n) or not (1 <= nouvelle_row <= n) or row == nouvelle_row:
+            return
+        COMPTES.insert(nouvelle_row - 1, COMPTES.pop(row - 1))
         sauvegarder_comptes(COMPTES)
         courant = lc.currentItem()
         modele_sel = lc.selectionModel()
@@ -58284,6 +59228,7 @@ __JS_TRADUCTION__
         """Recharge la liste des comptes affichés."""
         noms = charger_noms_comptes()
         self.liste_comptes.clear()
+        self.liste_comptes.addItem(self._creer_ligne_non_lus())   # [NON-LUS-UNIFIE]
         for compte in COMPTES:
             nom = noms.get(compte["adresse"], compte["nom"].split(" - ")[0])
             item = QListWidgetItem(QIcon(self._pixmap_rond("#666666")), f"  {nom}")
@@ -58291,6 +59236,11 @@ __JS_TRADUCTION__
             self.liste_comptes.addItem(item)
             item.setHidden(est_compte_factice(compte))
         self._ajuster_hauteur_liste_comptes()
+        # Boîte NON LUS affichée : sa ligne reste en surbrillance
+        if getattr(self, '_vue_non_lus', False):
+            self._surligner_ligne_non_lus()
+        # Compteurs remis tout de suite (la liste vient d'être recréée sans eux)
+        QTimer.singleShot(0, self._maj_compteurs_non_lus)
 
     # ── Volet des comptes repliable (06/12/2026) [VOLET-REPLIE] ──────────
     LARGEUR_BANDE_COMPTES = 92
@@ -58603,8 +59553,10 @@ __JS_TRADUCTION__
         lignes = [i for i in range(self.liste_comptes.count())
                   if not self.liste_comptes.item(i).isHidden()]
         # Au-delà du réglage, seules les N premières lignes sont
-        # affichées, le reste défile [DEFILEMENT-COMPTES]
-        nb = nb_comptes_affiches(len(lignes))
+        # affichées, le reste défile [DEFILEMENT-COMPTES] ; la ligne NON LUS
+        # s'ajoute aux N comptes, elle ne compte pas parmi eux [NON-LUS-UNIFIE]
+        nb_non_lus = sum(1 for i in lignes if self.liste_comptes.item(i).data(ROLE_LIGNE_NON_LUS))
+        nb = nb_comptes_affiches(len(lignes) - nb_non_lus) + nb_non_lus
         h = (self.liste_comptes.sizeHintForRow(lignes[0]) * nb if lignes else 0) + 2
         self.liste_comptes.setFixedHeight(h)
         if self.liste_comptes.currentItem() is not None:
@@ -59203,7 +60155,12 @@ if __name__ == "__main__":
     # le symptôme d'images blanches du 16/07 revenait, réintroduire
     # --disable-gpu-compositing SEUL dans cette variable (jamais les deux
     # correctifs mélangés sans le retester).
-    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-features=CalculateNativeWinOcclusion"
+    if EST_WINDOWS:
+        os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = "--disable-features=CalculateNativeWinOcclusion"
+    else:
+        # [LINUX] 08/12/2026 : garder les réglages passés par le lanceur
+        # (ex. --disable-gpu sous WSL, où le GPU de Chromium échoue).
+        print(f"[LINUX] réglages Chromium : {os.environ.get('QTWEBENGINE_CHROMIUM_FLAGS', '(aucun)')}")
     # Dictionnaires de la vérification orthographique (voir activer_orthographe) :
     # QtWebEngine ne lit cette variable qu'à son démarrage.
     os.environ["QTWEBENGINE_DICTIONARIES_PATH"] = DOSSIER_DICTIONNAIRES
@@ -59345,7 +60302,7 @@ if __name__ == "__main__":
             return False
 
     _ajusteur_taille_ecran = _AjusteurTailleEcran(app)
-    app.installEventFilter(_ajusteur_taille_ecran)
+    installer_filtre_global(_ajusteur_taille_ecran)  # [LINUX] voir installer_filtre_global
 
     # [SURVOL-OR] Tous les boutons passent en or au survol (05/12/2026,
     # demandé : « le bouton survolé est susceptible d'être allumé », même or
@@ -59383,7 +60340,7 @@ if __name__ == "__main__":
             return False
 
     _survol_or = _SurvolOr(app)
-    app.installEventFilter(_survol_or)
+    installer_filtre_global(_survol_or)  # [LINUX] voir installer_filtre_global
 
     # Boutons standard de Qt en français (07/10/2026, remonté par
     # l'utilisateur : "Yes"/"No"/"Cancel" dans les confirmations) :
