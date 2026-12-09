@@ -776,7 +776,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-09 16h52"
+VERSION_BUILD = "2026-12-09 21h56"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -37604,7 +37604,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.104")
+        self.setWindowTitle("COURRIER ADRIEN 1.105")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -43805,7 +43805,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.104 du 09/12/2026 à 16h52")
+        lbl_version = QLabel("Version 1.105 du 09/12/2026 à 21h56")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -46310,6 +46310,12 @@ if (typeof module === 'object') {
         from collections import defaultdict
         par_dossier_imap = defaultdict(list)
         dossier_a_restaurer = self.dossier_actif
+        # Compte et nom serveur de la destination figés dès maintenant
+        # (09/12/2026, même bug que _supprimer_items) : dans la boîte NON
+        # LUS, le passage au mail suivant peut rendre actif un AUTRE compte
+        # (et vider _map_imap) avant le lancement du déplacement [NON-LUS-UNIFIE]
+        compte_depl = self.compte_actif
+        nom_imap_dest = self._nom_imap(dossier_destination)
         for uid_item, _it, dossier_src in items_trouves:
             uid_str = uid_item.decode() if isinstance(uid_item, bytes) else str(uid_item)
             par_dossier_imap[self._nom_imap(dossier_src)].append(uid_str)
@@ -46432,8 +46438,11 @@ if (typeof module === 'object') {
         # le 28/07/2026 : le mail restait affiché malgré la désélection).
         # Le rechargement réel se fait maintenant dans on_termine, une
         # fois le déplacement effectivement terminé.
-        self.dossier_actif = dossier_a_restaurer
-        self._restaurer_selection_arbre()
+        if not getattr(self, '_vue_non_lus', False):
+            # (Boîte NON LUS : dossier actif = celui du mail affiché, déjà
+            # réglé par le passage au mail suivant [NON-LUS-UNIFIE])
+            self.dossier_actif = dossier_a_restaurer
+            self._restaurer_selection_arbre()
         # Réinitialiser liste_comptes à None pour que le prochain clic
         # sur un favori/compte émette bien currentItemChanged
         self.liste_comptes.blockSignals(True)
@@ -46450,10 +46459,9 @@ if (typeof module === 'object') {
         # l'IDLE permanente encore active sur ce compte pendant l'opération —
         # on_termine relance déjà l'IDLE ci-dessous une fois terminé, mais
         # rien n'arrêtait celle en cours PENDANT le déplacement.
-        if self.idle_thread is not None:
+        if self.idle_thread is not None and self._adresse_compte_affiche() == compte_depl.get("adresse"):
             self._arreter_idle()
-        deplaceur = DeplaceurMessages(self.compte_actif, self._nom_imap(dossier_destination),
-                                       dict(par_dossier_imap))
+        deplaceur = DeplaceurMessages(compte_depl, nom_imap_dest, dict(par_dossier_imap))
         self._deplaceurs_en_cours.append(deplaceur)
 
         def on_termine(ok, message_erreur, t=deplaceur, dossier=dossier_a_restaurer, dest=dossier_destination):
@@ -46503,6 +46511,22 @@ if (typeof module === 'object') {
             if self._deplaceurs_en_cours:
                 return
             self._deplacement_en_cours = False
+            # Boîte NON LUS : sa liste est relue, puis le cache de la
+            # destination est préchauffé avec le compte du déplacement
+            # (le compte actif a pu changer entre-temps) [NON-LUS-UNIFIE]
+            if getattr(self, '_vue_non_lus', False) or not self.compte_actif \
+                    or self.compte_actif.get("adresse") != compte_depl.get("adresse"):
+                if getattr(self, '_vue_non_lus', False):
+                    self._rafraichir_non_lus()
+                if not hasattr(self, '_chargeurs_fond_deplacement'):
+                    self._chargeurs_fond_deplacement = []
+                chargeur_fond_nl = ChargeurMessages(compte_depl, nom_imap_dest)
+                self._chargeurs_fond_deplacement.append(chargeur_fond_nl)
+                chargeur_fond_nl.finished.connect(
+                    lambda t=chargeur_fond_nl: t in self._chargeurs_fond_deplacement
+                    and self._chargeurs_fond_deplacement.remove(t))
+                chargeur_fond_nl.start()
+                return
             # Ne recharger/relancer IDLE (donc toucher l'AFFICHAGE) que si
             # l'utilisateur est toujours sur le dossier source ou sur le
             # dossier de destination — sinon inutile, et ça pourrait
@@ -49405,8 +49429,16 @@ if (typeof module === 'object') {
             dans_corbeille = True
         uids = [it.data(Qt.ItemDataRole.UserRole) for it in items if it.data(Qt.ItemDataRole.UserRole)]
         dossier_imap = self._nom_imap(self.dossier_actif)
+        # Compte figé dès maintenant (09/12/2026, bug remonté : dans la boîte
+        # NON LUS, des mails supprimés revenaient) : le passage au mail
+        # suivant (on_message_change, étape 3) rend actif le compte du mail
+        # SUIVANT ; la suppression serveur partait alors vers ce compte-là,
+        # avec les numéros des mails supprimés (mauvais mail à la corbeille
+        # là-bas, vrai mail resté sur son serveur) [NON-LUS-UNIFIE]
+        compte_suppr = self.compte_actif
+        dossier_actif_suppr = self.dossier_actif
         print(f"[SUPPR-DEBUG] {len(uids)} mail(s) à supprimer dans {dossier_imap} "
-              f"à {_time_suppr.strftime('%H:%M:%S')}")
+              f"({compte_suppr.get('adresse', '?')}) à {_time_suppr.strftime('%H:%M:%S')}")
 
         # Garde-fou (01/08/2026, bug remonté : mail supprimé restant visible
         # dans la liste avec le panneau bloqué sur "Chargement...", disparaissant
@@ -49591,14 +49623,14 @@ if (typeof module === 'object') {
         # ne peut pas être ignorée : on suspend l'IDLE le temps de
         # l'opération puis on la relance une fois le thread terminé.
         dossier_idle_suspendu = None
-        if self.idle_thread is not None:
-            dossier_idle_suspendu = self.dossier_actif
+        if self.idle_thread is not None and self._adresse_compte_affiche() == compte_suppr.get("adresse"):
+            dossier_idle_suspendu = dossier_actif_suppr
             self._arreter_idle()
-        compte_suppression = self.compte_actif
-        if self.compte_actif.get("protocole") == "graph":
-            suppresseur = SupprimeurMessagesGraph(self.compte_actif, uids, dans_corbeille)
+        compte_suppression = compte_suppr
+        if compte_suppr.get("protocole") == "graph":
+            suppresseur = SupprimeurMessagesGraph(compte_suppr, uids, dans_corbeille)
         else:
-            suppresseur = SupprimeurMessages(self.compte_actif, dossier_imap, uids, dans_corbeille,
+            suppresseur = SupprimeurMessages(compte_suppr, dossier_imap, uids, dans_corbeille,
                                              dates_reponse=dates_reponse_par_uid,
                                              message_ids=message_ids_par_uid)
         def on_termine(ok, t=suppresseur):
@@ -49787,6 +49819,12 @@ if (typeof module === 'object') {
             return
         uids = [it.data(Qt.ItemDataRole.UserRole) for it in items if it.data(Qt.ItemDataRole.UserRole)]
         dossier_imap = self._nom_imap(self.dossier_actif)
+        # Compte figé dès maintenant (09/12/2026, bug de la boîte NON LUS) :
+        # le passage au mail suivant (on_message_change, plus bas) peut
+        # rendre actif le compte d'un AUTRE mail avant le lancement du
+        # travail serveur [NON-LUS-UNIFIE]
+        compte_spam = self.compte_actif
+        dossier_actif_spam = self.dossier_actif
 
         # Mémoriser les adresses expéditeur AVANT de retirer les mails de
         # la liste — le champ From complet (nom + <adresse>) est stocké
@@ -49841,6 +49879,10 @@ if (typeof module === 'object') {
                 it = self.liste_messages.item(i)
                 if it is None or id(it) in items_deja_pris or it.data(ROLE_SEPARATEUR):
                     continue
+                # Boîte NON LUS : seulement les mails de CE compte [NON-LUS-UNIFIE]
+                compte_it = it.data(ROLE_COMPTE_MAIL)
+                if compte_it and compte_it != compte_spam.get("adresse"):
+                    continue
                 expediteur_autre = it.data(ROLE_EXPEDITEUR_BRUT) or it.data(Qt.ItemDataRole.UserRole + 1) or ""
                 if extraire_adresse_pure(expediteur_autre) in adresses:
                     items_supplementaires.append(it)
@@ -49857,7 +49899,7 @@ if (typeof module === 'object') {
         for uid in uids:
             self._invalider_cache_html(uid)
             try:
-                chemin = chemin_cache_eml(self.compte_actif, dossier_imap, uid)
+                chemin = chemin_cache_eml(compte_spam, dossier_imap, uid)
                 if os.path.exists(chemin):
                     os.remove(chemin)
                 supprimer_cache_html_disque(chemin)
@@ -49926,10 +49968,10 @@ if (typeof module === 'object') {
         if not hasattr(self, '_deplaceurs_spam_en_cours'):
             self._deplaceurs_spam_en_cours = []
         dossier_idle_suspendu_spam = None
-        if self.idle_thread is not None:
-            dossier_idle_suspendu_spam = self.dossier_actif
+        if self.idle_thread is not None and self._adresse_compte_affiche() == compte_spam.get("adresse"):
+            dossier_idle_suspendu_spam = dossier_actif_spam
             self._arreter_idle()
-        deplaceur_spam = DeplaceurVersSpam(self.compte_actif, dossier_imap, uids)
+        deplaceur_spam = DeplaceurVersSpam(compte_spam, dossier_imap, uids)
         self._deplaceurs_spam_en_cours.append(deplaceur_spam)
         def on_termine_spam(ok, t=deplaceur_spam):
             if t in self._deplaceurs_spam_en_cours:
@@ -59745,6 +59787,16 @@ __JS_TRADUCTION__
 
 
     def closeEvent(self, event):
+        # [AGENDA-COMPLET] 09/12/2026 (demandé) : AGENDA ouvert → fermé d'abord,
+        # avec sa copie de sauvegarde et son message « ✓ Agenda sauvegardé »,
+        # comme TEXTE et TABLEUR ; COURRIER se referme ensuite tout seul.
+        agenda = getattr(self, "_fenetre_agenda_complet", None)
+        if agenda is not None and agenda.isVisible():
+            from PySide6.QtCore import QTimer
+            agenda.finished.connect(lambda _r=None: QTimer.singleShot(0, self.close))
+            agenda.close()
+            event.ignore()
+            return
         # Applis intégrées (TABLEUR...) fermées d'abord, avec leur sauvegarde
         # automatique et leur message ; COURRIER se referme ensuite tout seul
         # (03/12/2026). Si une appli refuse (question annulée), COURRIER reste.
