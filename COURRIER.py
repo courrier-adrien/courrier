@@ -776,7 +776,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-10 14h35"
+VERSION_BUILD = "2026-12-10 15h53"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -7044,6 +7044,14 @@ def connecter_adresse_bloquant(adresse):
     if "authenticate" in sortie or etat == "unauthorized":
         return False, ("Le téléphone ne reconnaît pas cet ordinateur : associez-le d'abord "
                        "(bouton « Associer un téléphone… »).")
+    if "failed to connect" in sortie:
+        # 10/12/2026 (testeur) : le port répond mais le téléphone refuse la
+        # liaison chiffrée d'un ordinateur qu'il ne connaît pas
+        return False, ("Le téléphone répond, mais refuse la connexion : cet ordinateur n'est pas "
+                       "(ou plus) associé. Cliquez sur « Associer un téléphone… » et associez-le "
+                       "avec le code à 6 chiffres, en tapant l'adresse affichée SOUS LE CODE, puis "
+                       "revenez à cette adresse-ci.\n\n"
+                       f"Détail : {sortie.strip()}")
     return False, f"Connexion refusée. Détail : {sortie.strip() or 'pas de réponse'}"
 
 
@@ -9060,7 +9068,7 @@ class LigneAdresseTelephone(QWidget):
     téléphone quand la détection automatique échoue [IP-MANUELLE].
     si_connecte(serie) est appelée une fois le téléphone relié."""
 
-    def __init__(self, parent, si_connecte, largeur=500, repliee=False):
+    def __init__(self, parent, si_connecte, largeur=500, repliee=False, apres_association=False):
         super().__init__(parent)
         self._si_connecte = si_connecte
         self._relais = _RelaisGuet(self)
@@ -9075,10 +9083,15 @@ class LigneAdresseTelephone(QWidget):
         self._contenu = QWidget(self)
         self._contenu.setVisible(not repliee)
         explication = QLabel(
-            "<b>Toujours introuvable alors que le Débogage sans fil est allumé ?</b> Certaines "
-            "box bloquent la détection automatique. Sur le téléphone, touchez le <u>texte</u> "
-            "« Débogage sans fil » et tapez ici l'<b>adresse IP et le port</b> affichés "
-            "(ex. 192.168.1.23:41235) :")
+            ("<b>Une fois le téléphone associé, s'il n'est toujours pas détecté :</b> fermez la "
+             "fenêtre du code sur le téléphone ; l'écran « Débogage sans fil » affiche alors "
+             "l'<b>adresse IP et le port</b> de connexion (ex. 192.168.1.23:41235). Tapez-les "
+             "ici :" if apres_association else
+             "<b>Toujours introuvable alors que le Débogage sans fil est allumé ?</b> Certaines "
+             "box bloquent la détection automatique. Sur le téléphone, touchez le <u>texte</u> "
+             "« Débogage sans fil » et tapez ici l'<b>adresse IP et le port</b> affichés "
+             "(ex. 192.168.1.23:41235). Cela ne marche qu'avec un téléphone <b>déjà associé</b> "
+             "à cet ordinateur :"))
         explication.setTextFormat(Qt.RichText)
         explication.setWordWrap(True)
         explication.setFixedWidth(largeur)
@@ -10094,12 +10107,15 @@ class DialogueAssociationTelephone(QDialog):
         ligne_code.addWidget(btn_code)
         ligne_code.addStretch()
         lbl_ip_code = QLabel("Le téléphone n'est pas détecté ? Tapez aussi l'adresse IP et le port "
-                             "affichés <b>sous le code</b> (ex. 192.168.1.23:37145).")
+                             "affichés <b>sous le code</b> (ex. 192.168.1.23:37145). Attention : "
+                             "ce port n'est <b>pas</b> celui de l'écran « Débogage sans fil », "
+                             "il change à chaque ouverture de la fenêtre du code.")
         lbl_ip_code.setTextFormat(Qt.RichText)
         lbl_ip_code.setWordWrap(True)
         lbl_ip_code.setStyleSheet(f"color: {COULEUR_TEL_DISCRET};")
         # Connexion par adresse, après l'association [IP-MANUELLE]
-        self._ligne_ip = LigneAdresseTelephone(self, self._connecte, largeur=700)
+        self._ligne_ip = LigneAdresseTelephone(self, self._connecte, largeur=700,
+                                               apres_association=True)
 
         # Oubli automatique au bout de 7 jours (14/10/2026) : choix visible
         # de l'utilisateur, appliqué à chaque connexion (_memoriser_telephone)
@@ -10199,6 +10215,15 @@ class DialogueAssociationTelephone(QDialog):
                 return
             if self._en_cours:
                 return
+            # Port de connexion tapé à la place du port d'association
+            # (10/12/2026, testeur : « protocol fault »)
+            connues = {normaliser_adresse_tel(self._ligne_ip.champ.text()),
+                       (lire_telephone_associe() or {}).get("adresse_ip")}
+            if adresse in connues:
+                self._statut("Cette adresse est celle de l'écran « Débogage sans fil ». Pour "
+                             "l'association, il faut le port affiché SOUS LE CODE à 6 chiffres "
+                             "(même adresse IP, port différent).", COULEUR_TEL_ERREUR)
+                return
             self.champ_ip_code.setText(adresse)
             self._par_adresse = True
             self._associer(adresse, code)
@@ -10226,6 +10251,21 @@ class DialogueAssociationTelephone(QDialog):
         self._adresse_code = self._code_en_attente = None
         if not reussi:
             self._en_cours = False
+            # 10/12/2026 (testeur) : causes reconnaissables [IP-MANUELLE]
+            if "protocol fault" in sortie:
+                self._statut("L'association a échoué : ce n'est pas le bon port. Il faut celui "
+                             "affiché SOUS LE CODE à 6 chiffres, dans la fenêtre « Associer "
+                             "l'appareil avec un code d'association » (même adresse IP, mais un "
+                             "port différent de celui de l'écran « Débogage sans fil »). Laissez "
+                             "cette fenêtre ouverte sur le téléphone pendant l'association.\n\n"
+                             f"Détail : {sortie}", COULEUR_TEL_ERREUR)
+                return
+            if "wrong password" in sortie.lower():
+                self._statut("L'association a échoué : le code à 6 chiffres ne correspond pas. "
+                             "Le téléphone en affiche un nouveau à chaque ouverture de la fenêtre "
+                             "du code : tapez celui qui est affiché en ce moment.\n\n"
+                             f"Détail : {sortie}", COULEUR_TEL_ERREUR)
+                return
             self._statut(f"L'association a échoué. Recommencez l'étape 3 (pour le code à 6 "
                          f"chiffres, vérifiez-le). Le téléphone doit être sur le Wi-Fi de la "
                          f"maison, pas sur un Wi-Fi « invité » ni en 4G/5G.\n\n"
@@ -37842,7 +37882,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.108")
+        self.setWindowTitle("COURRIER ADRIEN 1.109")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -44043,7 +44083,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.108 du 10/12/2026 à 14h35")
+        lbl_version = QLabel("Version 1.109 du 10/12/2026 à 15h53")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -47925,6 +47965,11 @@ if (typeof module === 'object') {
             layout.addWidget(case)
             cases_comptes.append((case, adresse_c))
         options = (rb_actuel, rb_tous, rb_comptes)
+        # [PERIMETRE-DECOCHABLE] 10/12/2026 (remonté : une option cliquée ne
+        # se décochait plus) : options non exclusives pour Qt, un second clic
+        # les décoche ; l'exclusivité est gérée à la main dans _sur_option.
+        for rb in options:
+            rb.setAutoExclusive(False)
 
         def _cocher_comptes(etat):
             maj_cases["en_cours"] = True
@@ -47939,9 +47984,7 @@ if (typeof module === 'object') {
             maj_cases["en_cours"] = True
             try:
                 for rb in options:
-                    rb.setAutoExclusive(False)
                     rb.setChecked(False)
-                    rb.setAutoExclusive(True)
             finally:
                 maj_cases["en_cours"] = False
 
@@ -47958,8 +48001,21 @@ if (typeof module === 'object') {
                 _eteindre_options()
 
         def _sur_option(rb, coche):
-            if maj_cases["en_cours"] or not coche:
+            if maj_cases["en_cours"]:
                 return
+            if not coche:
+                # « Tous les comptes » décoché : ses comptes s'éteignent avec lui
+                if rb is rb_comptes:
+                    _cocher_comptes(False)
+                return
+            # Une seule option allumée à la fois
+            maj_cases["en_cours"] = True
+            try:
+                for autre in options:
+                    if autre is not rb:
+                        autre.setChecked(False)
+            finally:
+                maj_cases["en_cours"] = False
             _cocher_comptes(rb is rb_comptes)   # tous allumés, ou tous éteints
 
         for case, _a in cases_comptes:
@@ -48039,22 +48095,29 @@ if (typeof module === 'object') {
                 titre = f"le compte {self._nom_compte_recherche(compte['adresse'])}"
             self._lbl_recherche_progress.setText("Recherche en cours...")
             QApplication.processEvents()
-            if etat_index_recherche() or cb_corps.isChecked() or cb_pj.isChecked():
-                resultats = self._completer_resultats_index(
-                    rechercher_dans_index(terme, champs, adresses=adresses, dossier=dossier), terme)
-            else:
+            par_index = bool(etat_index_recherche() or cb_corps.isChecked() or cb_pj.isChecked())
+
+            # [NOUVELLE-RECHERCHE] 10/12/2026 (demandé) : même périmètre et
+            # mêmes cases, réutilisé par le champ de la fenêtre des résultats
+            # pour enchaîner les recherches sans repasser par ce dialogue.
+            def _executer(t):
+                if par_index or etat_index_recherche():
+                    return self._completer_resultats_index(
+                        rechercher_dans_index(t, champs, adresses=adresses, dossier=dossier), t)
                 # Index pas encore construit (tout premier lancement) :
                 # ancienne recherche sur le disque, compte affiché seulement
                 # (18/09/2026 : jamais le serveur, jamais un mail pas prêt).
-                terme_min = terme.lower()
-                resultats = [r for r in self._recherche_cache_globale(terme, "de" in champs, "sujet" in champs,
-                                                                      dans_destinataire="a" in champs)
-                             if dossier is None or r["nom_safe"] == dossier]
-                for r in resultats:
+                t_min = t.lower()
+                res = [r for r in self._recherche_cache_globale(t, "de" in champs, "sujet" in champs,
+                                                                dans_destinataire="a" in champs)
+                       if dossier is None or r["nom_safe"] == dossier]
+                for r in res:
                     r.update(adresse=compte["adresse"], id=None,
-                             trouve_dans=[c for c in ("de", "a", "sujet") if terme_min in (r.get(c) or "").lower()])
+                             trouve_dans=[c for c in ("de", "a", "sujet") if t_min in (r.get(c) or "").lower()])
+                return res
+            resultats = _executer(terme)
             dlg.accept()
-            self._ouvrir_resultats_recherche(terme, champs, resultats, titre)
+            self._ouvrir_resultats_recherche(terme, champs, resultats, titre, relancer=_executer)
 
         btn_ok.clicked.connect(lancer_recherche)
         champ.returnPressed.connect(lancer_recherche)
@@ -48156,7 +48219,8 @@ if (typeof module === 'object') {
                     r["trouve_libelle"] = "texte" if ex[0] == "Texte du mail" else ex[0]
         return uniques
 
-    def _ouvrir_resultats_recherche(self, saisie, champs, resultats, titre="tous les comptes"):
+    def _ouvrir_resultats_recherche(self, saisie, champs, resultats, titre="tous les comptes",
+                                    relancer=None, geometrie=None):
         """Fenêtre des résultats, pour tous les périmètres (dossier, compte,
         tous les comptes — titre le précise) : une ligne par mail, le
         passage trouvé en dessous ; double-clic (ou Entrée, ou « Ouvrir le
@@ -48164,7 +48228,7 @@ if (typeof module === 'object') {
         son dossier. La fenêtre reste ouverte pour ouvrir les suivants."""
         import html as _html
         from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
-                                       QTreeWidget, QTreeWidgetItem, QHeaderView)
+                                       QTreeWidget, QTreeWidgetItem, QHeaderView, QLineEdit)
         fen = QDialog(None)
         fen.setWindowTitle(f"Recherche dans {titre} : {saisie}")
         fen.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowTitleHint |
@@ -48183,6 +48247,44 @@ if (typeof module === 'object') {
         lay = QVBoxLayout(fen)
         lay.setContentsMargins(12, 12, 12, 12)
         lay.setSpacing(8)
+
+        # [NOUVELLE-RECHERCHE] 10/12/2026 (demandé) : une autre recherche se
+        # lance d'ici, même périmètre et mêmes cases, sans fermer ni rouvrir.
+        # La nouvelle fenêtre prend la place de celle-ci.
+        if relancer is not None:
+            ligne_recherche = QHBoxLayout()
+            lbl_nouvelle = QLabel("Nouvelle recherche :")
+            champ_nouveau = QLineEdit(saisie)
+            champ_nouveau.setStyleSheet("QLineEdit { background-color: white; color: black; "
+                                        "border: 1px solid #5a5a5a; padding: 3px; font-size: 12px; }")
+            champ_nouveau.setMinimumHeight(champ_nouveau.sizeHint().height())
+            champ_nouveau.setMinimumWidth(260)
+            btn_chercher = QPushButton("  Rechercher  ")
+            btn_chercher.setStyleSheet(STYLE_BOUTON_JAUNE)
+            btn_chercher.setAutoDefault(False)
+            ligne_recherche.addWidget(lbl_nouvelle)
+            ligne_recherche.addWidget(champ_nouveau, 1)
+            ligne_recherche.addSpacing(8)
+            ligne_recherche.addWidget(btn_chercher)
+            lay.addLayout(ligne_recherche)
+
+            def _nouvelle_recherche():
+                t = champ_nouveau.text().strip()
+                if not t:
+                    return
+                if not termes_recherche(t):
+                    en_tete.setText("Tapez au moins un mot (lettres ou chiffres).")
+                    return
+                en_tete.setText("Recherche en cours…")
+                QApplication.processEvents()
+                nouveaux = relancer(t)
+                geo = fen.geometry()
+                fen.close()
+                self._ouvrir_resultats_recherche(t, champs, nouveaux, titre,
+                                                 relancer=relancer, geometrie=geo)
+
+            btn_chercher.clicked.connect(lambda *_a: _nouvelle_recherche())
+            champ_nouveau.returnPressed.connect(_nouvelle_recherche)
 
         en_tete = QLabel(f"{len(resultats)} résultat(s) pour « {_html.escape(saisie)} » — "
                          f"{_html.escape(self._texte_etat_index_recherche())}")
@@ -48353,6 +48455,9 @@ if (typeof module === 'object') {
         btn_fermer = QPushButton("  Fermer  ")
         for b in (btn_pj, btn_ouvrir, btn_fermer):
             b.setStyleSheet(STYLE_BOUTON)
+            # Entrée dans le champ « Nouvelle recherche » ne doit pas aussi
+            # déclencher un de ces boutons (bouton par défaut d'un QDialog)
+            b.setAutoDefault(False)
         btn_pj.setVisible(False)
         bas.addWidget(btn_pj)
         bas.addSpacing(8)
@@ -48430,14 +48535,23 @@ if (typeof module === 'object') {
         fen.ensurePolished()
         arbre.ensurePolished()
         _mesurer_colonnes()
-        fen.resize(max(700, sum(naturelles) + 24 + 32 + 6), 640)
+        if geometrie is not None:
+            # Nouvelle recherche lancée depuis une fenêtre de résultats :
+            # même place, même taille (pas de saut à l'écran)
+            fen.setGeometry(geometrie)
+        else:
+            fen.resize(max(700, sum(naturelles) + 24 + 32 + 6), 640)
         fen.show()
+        arbre.setFocus()    # Entrée ouvre le mail sélectionné, comme avant
 
         def _apres_affichage():
             # Nouvelle mesure avec la police réellement affichée, fenêtre
             # élargie d'autant, puis ramenée à l'écran et centrée.
             try:
                 _mesurer_colonnes()
+                if geometrie is not None:
+                    _ajuster_colonnes()
+                    return
                 fen.resize(max(700, sum(naturelles) + 24 + 32 + 6), fen.height())
                 _ajuster_colonnes()
                 centrer_fenetre_ecran(fen)
