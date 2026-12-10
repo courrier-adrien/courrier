@@ -776,7 +776,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-09 22h33"
+VERSION_BUILD = "2026-12-10 11h49"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -6968,7 +6968,83 @@ def chercher_telephone_wifi(delai=3.0):
             return adresse
         except (OSError, ValueError):
             print(f"[TELEPHONE] annonce Wi-Fi périmée ignorée : {instance} ({adresse})")
-    return trouves[0][0] if trouves else None
+    if trouves:
+        return trouves[0][0]
+    return adresse_ip_memorisee_joignable()
+
+
+# --- Adresse IP tapée à la main (10/12/2026, remontée d'un utilisateur) [IP-MANUELLE] ---
+# La détection repose sur l'annonce mDNS du téléphone, que certaines box,
+# réseaux maillés, VPN ou pare-feu (réseau Windows « public ») bloquent :
+# le téléphone restait alors introuvable. L'utilisateur peut maintenant
+# taper l'adresse IP et le port affichés par le téléphone : dans
+# l'assistant d'association (avec le code à 6 chiffres) et dans la boîte
+# « introuvable » (connexion). La dernière adresse jointe en Wi-Fi est
+# retenue (clé "adresse_ip" de telephone_associe.json) et réessayée quand
+# l'annonce manque ; Android change de port à chaque rallumage du Débogage
+# sans fil, elle ne sert donc que tant qu'il reste allumé.
+
+
+def _adresse_tel_valide(texte):
+    """"ip:port" (IPv4) bien formé ?"""
+    trouve = re.fullmatch(r"(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3}):(\d{1,5})", texte or "")
+    return bool(trouve) and all(int(n) <= 255 for n in trouve.groups()[:4]) \
+        and 0 < int(trouve.group(5)) <= 65535
+
+
+def normaliser_adresse_tel(texte):
+    """Adresse tapée par l'utilisateur -> "ip:port", ou None. Accepte les
+    espaces et une virgule, un point-virgule ou un espace à la place des
+    deux-points (« 192.168.1.23 : 41235 », « 192.168.1.23 41235 »)."""
+    texte = re.sub(r"\s*[:;,\s]\s*(?=\d+\s*$)", ":", (texte or "").strip())
+    texte = re.sub(r"\s+", "", texte)
+    return texte if _adresse_tel_valide(texte) else None
+
+
+def adresse_ip_memorisee_joignable():
+    """Dernière adresse IP du téléphone si elle répond encore (porte
+    ouverte), sinon None. Bloquant (1 s au plus)."""
+    import socket
+    adresse = (lire_telephone_associe() or {}).get("adresse_ip", "")
+    if not _adresse_tel_valide(adresse):
+        return None
+    ip, _, port = adresse.rpartition(":")
+    try:
+        socket.create_connection((ip, int(port)), timeout=1).close()
+    except OSError:
+        return None
+    print(f"[TELEPHONE] pas d'annonce Wi-Fi, adresse retenue joignable : {adresse}")
+    return adresse
+
+
+def connecter_adresse_bloquant(adresse):
+    """« adb connect » sur une adresse tapée : (True, "") si connecté,
+    sinon (False, explication pour l'utilisateur). Bloquant."""
+    import socket
+    ip, _, port = adresse.rpartition(":")
+    try:
+        socket.create_connection((ip, int(port)), timeout=3).close()
+    except ConnectionRefusedError:
+        return False, ("Le téléphone répond, mais pas sur ce port. Android change de port à "
+                       "chaque rallumage du Débogage sans fil : relisez l'adresse affichée.")
+    except OSError:
+        return False, ("Aucune réponse à cette adresse. Vérifiez l'adresse IP, que le Débogage "
+                       "sans fil est allumé et que le téléphone est sur le même Wi-Fi que "
+                       "l'ordinateur.")
+    sortie = _adb_bloquant("connect", adresse, delai=10)
+    etat = _etats_adb().get(adresse)
+    for _ in range(6):  # « offline » ou « authorizing » un instant après la connexion
+        if not _connexion_reussie(sortie) or etat in ("device", "unauthorized", None):
+            break
+        time.sleep(0.5)
+        etat = _etats_adb().get(adresse)
+    if _connexion_reussie(sortie) and etat == "device":
+        return True, ""
+    _adb_bloquant("disconnect", adresse, delai=5)
+    if "authenticate" in sortie or etat == "unauthorized":
+        return False, ("Le téléphone ne reconnaît pas cet ordinateur : associez-le d'abord "
+                       "(bouton « Associer un téléphone… »).")
+    return False, f"Connexion refusée. Détail : {sortie.strip() or 'pas de réponse'}"
 
 
 def chercher_service_mdns(service, delai=3.0, garder=None, tous=False):
@@ -7148,6 +7224,11 @@ def _memoriser_telephone(serie):
     l'ordinateur à ce moment-là (pour des messages précis en cas
     d'échec). Applique aussi le choix « ne pas oublier cet ordinateur » (voir
     plus bas). En arrière-plan : adb peut mettre une seconde à répondre."""
+    # Adresse IP et port du téléphone joint en Wi-Fi, réessayée quand la
+    # détection automatique échoue [IP-MANUELLE]
+    if _adresse_tel_valide(serie) and not serie.endswith(f":{PORT_ADB_MODEM}"):
+        _ecrire_telephone_associe(adresse_ip=serie)
+
     def _travail():
         def _shell(commande):
             return _adb_bloquant("-s", serie, "shell", commande, delai=10, erreurs=False).strip()
@@ -8974,6 +9055,117 @@ class _RelaisGuet(QObject):
     resultat = Signal(bool, str)   # association réussie ?, sortie d'adb
 
 
+class LigneAdresseTelephone(QWidget):
+    """Champ « adresse IP et port » + bouton Se connecter, pour joindre le
+    téléphone quand la détection automatique échoue [IP-MANUELLE].
+    si_connecte(serie) est appelée une fois le téléphone relié."""
+
+    def __init__(self, parent, si_connecte, largeur=500, repliee=False):
+        super().__init__(parent)
+        self._si_connecte = si_connecte
+        self._relais = _RelaisGuet(self)
+        self._relais.resultat.connect(self._resultat)
+        # Repliée : un simple lien qui la déplie (boîte « introuvable », déjà
+        # haute : elle ne tenait plus sur un petit écran)
+        self._lien = QLabel("<a href='#' style='color:#e08080'>Détection bloquée par la box ? "
+                            "Taper l'adresse IP du téléphone…</a>")
+        self._lien.setTextFormat(Qt.RichText)
+        self._lien.linkActivated.connect(lambda _l: self.deplier())
+        self._lien.setVisible(repliee)
+        self._contenu = QWidget(self)
+        self._contenu.setVisible(not repliee)
+        explication = QLabel(
+            "<b>Toujours introuvable alors que le Débogage sans fil est allumé ?</b> Certaines "
+            "box bloquent la détection automatique. Sur le téléphone, touchez le <u>texte</u> "
+            "« Débogage sans fil » et tapez ici l'<b>adresse IP et le port</b> affichés "
+            "(ex. 192.168.1.23:41235) :")
+        explication.setTextFormat(Qt.RichText)
+        explication.setWordWrap(True)
+        explication.setFixedWidth(largeur)
+        self.champ = QLineEdit()
+        self.champ.setPlaceholderText("192.168.1.23:41235")
+        self.champ.setFixedWidth(180)
+        self.champ.setText((lire_telephone_associe() or {}).get("adresse_ip", ""))
+        self.champ.returnPressed.connect(self._clic)
+        self.bouton = QPushButton("Se connecter")
+        self.bouton.setAutoDefault(False)
+        self.bouton.clicked.connect(self._clic)
+        self.lbl_statut = QLabel()
+        self.lbl_statut.setWordWrap(True)
+        self.lbl_statut.setFixedWidth(largeur)
+        self.lbl_statut.hide()
+        ligne = QHBoxLayout()
+        ligne.setContentsMargins(0, 0, 0, 0)
+        ligne.addWidget(self.champ)
+        ligne.addWidget(self.bouton)
+        ligne.addStretch()
+        colonne = QVBoxLayout(self._contenu)
+        colonne.setContentsMargins(0, 0, 0, 0)
+        colonne.addWidget(explication)
+        colonne.addLayout(ligne)
+        colonne.addWidget(self.lbl_statut)
+        tout = QVBoxLayout(self)
+        tout.setContentsMargins(0, 0, 0, 0)
+        tout.addWidget(self._lien)
+        tout.addWidget(self._contenu)
+
+    def deplier(self):
+        self._lien.hide()
+        self._contenu.show()
+        self.champ.setFocus()
+        self._ajuster()
+
+    def _ajuster(self):
+        """Agrandit la boîte à son nouveau contenu (texte apparu)."""
+        fenetre = self.window()
+        fenetre.layout().activate()
+        fenetre.resize(fenetre.width(), max(fenetre.height(), fenetre.sizeHint().height()))
+        # Agrandie vers le bas : la ramener dans l'écran si besoin
+        ecran = fenetre.screen().availableGeometry() if fenetre.screen() else None
+        if ecran is not None and fenetre.frameGeometry().bottom() > ecran.bottom():
+            fenetre.move(fenetre.x(), max(ecran.top(),
+                                          ecran.bottom() - fenetre.frameGeometry().height()))
+
+    def _statut(self, texte, couleur):
+        self.lbl_statut.setText(texte)
+        self.lbl_statut.setStyleSheet(f"color: {couleur};")
+        self.lbl_statut.show()
+        self._ajuster()
+
+    def _clic(self):
+        adresse = normaliser_adresse_tel(self.champ.text())
+        if not adresse:
+            self._statut("Adresse incomplète : il faut l'adresse IP ET le port, séparés par « : » "
+                         "(ex. 192.168.1.23:41235).", COULEUR_TEL_ERREUR)
+            return
+        self.champ.setText(adresse)
+        self.champ.setEnabled(False)
+        self.bouton.setEnabled(False)
+        self._statut(f"Connexion à {adresse}…", COULEUR_TEL_OK)
+        self._adresse = adresse
+
+        def _travail():
+            reussi, message = connecter_adresse_bloquant(adresse)
+            try:
+                self._relais.resultat.emit(reussi, message)
+            except RuntimeError:  # fenêtre déjà fermée
+                pass
+
+        _threading.Thread(target=_travail, daemon=True).start()
+
+    def _resultat(self, reussi, message):
+        self.champ.setEnabled(True)
+        self.bouton.setEnabled(True)
+        if not reussi:
+            print(f"[TELEPHONE] adresse tapée {self._adresse} : {message}")
+            self._statut(message, COULEUR_TEL_ERREUR)
+            return
+        print(f"[TELEPHONE] connecté à l'adresse tapée : {self._adresse}")
+        _ecrire_telephone_associe(adresse_ip=self._adresse)
+        self._statut("Connecté !", COULEUR_TEL_OK)
+        self._si_connecte(self._adresse)
+
+
 class DialogueTelephoneIntrouvable(QDialog):
     """Le téléphone n'a pas pu être joint : explique quoi faire selon `cas`
     ("jamais", "introuvable", "refuse", "non_autorise") et guette le
@@ -9010,6 +9202,10 @@ class DialogueTelephoneIntrouvable(QDialog):
         colonne.addWidget(texte)
         colonne.addSpacing(6)
         colonne.addWidget(self.lbl_statut)
+        # Adresse IP tapée à la main [IP-MANUELLE]
+        self._ligne_ip = LigneAdresseTelephone(self, self._connecte, repliee=True)
+        colonne.addSpacing(6)
+        colonne.addWidget(self._ligne_ip)
         haut = QHBoxLayout()
         haut.addWidget(icone)
         haut.addSpacing(10)
@@ -9883,10 +10079,27 @@ class DialogueAssociationTelephone(QDialog):
         btn_code = QPushButton("Associer avec ce code")
         btn_code.setAutoDefault(False)
         btn_code.clicked.connect(self._clic_code)
+        # Adresse de l'écran du code, facultative : sert quand la box bloque
+        # la détection automatique [IP-MANUELLE]
+        self.champ_ip_code = QLineEdit()
+        self.champ_ip_code.setPlaceholderText("adresse IP et port (facultatif)")
+        self.champ_ip_code.setToolTip(
+            "Si le téléphone n'est pas détecté : tapez l'adresse IP et le port affichés "
+            "sous le code à 6 chiffres (ex. 192.168.1.23:37145)")
+        self.champ_ip_code.setFixedWidth(230)
+        self.champ_ip_code.returnPressed.connect(self._clic_code)
         ligne_code = QHBoxLayout()
         ligne_code.addWidget(self.champ_code)
+        ligne_code.addWidget(self.champ_ip_code)
         ligne_code.addWidget(btn_code)
         ligne_code.addStretch()
+        lbl_ip_code = QLabel("Le téléphone n'est pas détecté ? Tapez aussi l'adresse IP et le port "
+                             "affichés <b>sous le code</b> (ex. 192.168.1.23:37145).")
+        lbl_ip_code.setTextFormat(Qt.RichText)
+        lbl_ip_code.setWordWrap(True)
+        lbl_ip_code.setStyleSheet(f"color: {COULEUR_TEL_DISCRET};")
+        # Connexion par adresse, après l'association [IP-MANUELLE]
+        self._ligne_ip = LigneAdresseTelephone(self, self._connecte, largeur=700)
 
         # Oubli automatique au bout de 7 jours (14/10/2026) : choix visible
         # de l'utilisateur, appliqué à chaque connexion (_memoriser_telephone)
@@ -9918,6 +10131,9 @@ class DialogueAssociationTelephone(QDialog):
         principal.addLayout(haut)
         principal.addWidget(lbl_code)
         principal.addLayout(ligne_code)
+        principal.addWidget(lbl_ip_code)
+        principal.addSpacing(6)
+        principal.addWidget(self._ligne_ip)
         principal.addSpacing(6)
         principal.addWidget(self.case_garder)
         principal.addWidget(lbl_garder)
@@ -9975,6 +10191,18 @@ class DialogueAssociationTelephone(QDialog):
         if len(code) != 6:
             self._statut("Le code doit faire 6 chiffres.", COULEUR_TEL_ERREUR)
             return
+        if self.champ_ip_code.text().strip():  # adresse tapée [IP-MANUELLE]
+            adresse = normaliser_adresse_tel(self.champ_ip_code.text())
+            if not adresse:
+                self._statut("Adresse incomplète : il faut l'adresse IP ET le port, séparés par "
+                             "« : » (ex. 192.168.1.23:37145).", COULEUR_TEL_ERREUR)
+                return
+            if self._en_cours:
+                return
+            self.champ_ip_code.setText(adresse)
+            self._par_adresse = True
+            self._associer(adresse, code)
+            return
         if self._adresse_code:
             self._associer(self._adresse_code, code)
         else:
@@ -10005,6 +10233,15 @@ class DialogueAssociationTelephone(QDialog):
                          COULEUR_TEL_ERREUR)
             return
         self._statut("Association réussie ! Connexion au téléphone…", COULEUR_TEL_OK)
+        if getattr(self, "_par_adresse", False):
+            # Détection bloquée par la box : la connexion se fera sans doute
+            # par l'adresse de l'écran « Débogage sans fil » [IP-MANUELLE]
+            self._statut("Association réussie ! Fermez l'écran du code sur le téléphone, puis "
+                         "tapez en bas l'adresse IP et le port affichés sur l'écran « Débogage "
+                         "sans fil » (ce n'est pas le même port que pour le code).",
+                         COULEUR_TEL_OK)
+            self._ligne_ip.champ.clear()
+            self._ligne_ip.champ.setFocus()
         # La connexion elle-même est faite par _surveiller : le téléphone
         # met un instant à s'annoncer pour la connexion.
         self.serie = None
@@ -10012,7 +10249,8 @@ class DialogueAssociationTelephone(QDialog):
         QTimer.singleShot(30000, self._connexion_lente)
 
     def _connexion_lente(self):
-        if not self.serie and not self._fini and not self._en_cours:
+        if (not self.serie and not self._fini and not self._en_cours
+                and not getattr(self, "_par_adresse", False)):
             self._statut("Le téléphone est associé, mais pas encore joignable. Vérifiez que le "
                          "« Débogage sans fil » est toujours activé : il sera détecté tout seul.",
                          COULEUR_TEL_ERREUR)
@@ -37604,7 +37842,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.106")
+        self.setWindowTitle("COURRIER ADRIEN 1.107")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -43805,7 +44043,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.106 du 09/12/2026 à 22h33")
+        lbl_version = QLabel("Version 1.107 du 10/12/2026 à 11h49")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -51372,6 +51610,29 @@ if (typeof module === 'object') {
                 print("[PJ-DEBUG] double-clic : index hors limites")
         except Exception as e:
             print(f"[PJ-DEBUG] EXCEPTION ouverture externe : {e}")
+
+    def ouvrir_eml(self, chemin):
+        """Mail .eml envoyé par la RECHERCHE d'un explorateur externe (09/12/2026,
+        demandé) : s'il fait partie du cache (Storage\\<compte>\\<dossier>\\
+        <n>.eml), il est sélectionné dans son compte et son dossier."""
+        self.showNormal() if self.isMinimized() else None
+        self.raise_()
+        self.activateWindow()
+        try:
+            rel = os.path.relpath(os.path.abspath(chemin), DOSSIER_STORAGE)
+        except ValueError:
+            rel = ".."
+        morceaux = rel.split(os.sep)
+        if rel.startswith("..") or len(morceaux) != 3 or not morceaux[2].lower().endswith(".eml"):
+            self.label_statut.setText("  Ce mail ne fait pas partie de vos comptes COURRIER.")
+            return
+        adresse_safe, dossier_safe, fichier = morceaux
+        compte = next((c for c in COMPTES
+                       if c.get("adresse", "").replace("@", "_at_").lower() == adresse_safe.lower()), None)
+        if compte is None:
+            self.label_statut.setText("  Le compte de ce mail n'existe plus dans COURRIER.")
+            return
+        self.aller_au_mail(compte, dossier_safe, uid_depuis_nom_fichier(fichier[:-4]))
 
     def aller_au_mail(self, compte, dossier_safe, uid):
         """Ouvre dans la fenêtre principale un mail précis, désigné par son
@@ -60425,6 +60686,13 @@ if __name__ == "__main__":
         if _arg.lower().startswith("mailto:"):
             _uri_mailto_initiale = _arg
             break
+    # Mail .eml à ouvrir, envoyé par la RECHERCHE d'un explorateur externe
+    # (09/12/2026, demandé) : « --eml <chemin> ».
+    _eml_initial = None
+    if "--eml" in sys.argv:
+        _i_eml = sys.argv.index("--eml")
+        if _i_eml + 1 < len(sys.argv):
+            _eml_initial = sys.argv[_i_eml + 1]
 
     if "--enregistrer-mailto" in sys.argv:
         # Action ponctuelle, jamais au démarrage normal : lancer une fois
@@ -60445,6 +60713,13 @@ if __name__ == "__main__":
             _socket_test_ipc.write(_uri_mailto_initiale.encode("utf-8"))
             _socket_test_ipc.waitForBytesWritten(1000)
         _socket_test_ipc.disconnectFromServer()
+        if _eml_initial:
+            _socket_eml = QLocalSocket()
+            _socket_eml.connectToServer("COURRIER2_ouvrir_eml")
+            if _socket_eml.waitForConnected(300):
+                _socket_eml.write(_eml_initial.encode("utf-8"))
+                _socket_eml.waitForBytesWritten(1000)
+                _socket_eml.disconnectFromServer()
         sys.exit(0)
     _socket_test_ipc.abort()
 
@@ -60580,6 +60855,29 @@ if __name__ == "__main__":
             socket_entrant.disconnectFromServer()
         socket_entrant.readyRead.connect(_lire_uri_mailto)
     _serveur_ipc_courrier.newConnection.connect(_sur_nouvelle_connexion_ipc_mailto)
+
+    # Canal à part pour les mails .eml envoyés par un explorateur externe
+    # (09/12/2026) : un canal distinct, pour qu'une ancienne version de
+    # COURRIER ne prenne jamais un chemin de fichier pour un lien mailto:.
+    QLocalServer.removeServer("COURRIER2_ouvrir_eml")
+    _serveur_ipc_eml = QLocalServer()
+    _serveur_ipc_eml.listen("COURRIER2_ouvrir_eml")
+
+    def _sur_nouvelle_connexion_ipc_eml():
+        socket_entrant = _serveur_ipc_eml.nextPendingConnection()
+        if socket_entrant is None:
+            return
+        def _lire_chemin_eml():
+            if socket_entrant.bytesAvailable() <= 0:
+                return
+            chemin = bytes(socket_entrant.readAll()).decode("utf-8", errors="ignore").strip()
+            if chemin:
+                fenetre.ouvrir_eml(chemin)
+            socket_entrant.disconnectFromServer()
+        socket_entrant.readyRead.connect(_lire_chemin_eml)
+    _serveur_ipc_eml.newConnection.connect(_sur_nouvelle_connexion_ipc_eml)
+    if _eml_initial:
+        QTimer.singleShot(1500, lambda: fenetre.ouvrir_eml(_eml_initial))
 
     # Lien mailto: passé en argument dès CE lancement (COURRIER pas encore
     # ouvert) : traité une fois la fenêtre principale prête, pas avant
