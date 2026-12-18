@@ -12,7 +12,12 @@ INSTALLATION
      tout le zip. Le programme est alors
      C:\COURRIER\COURRIER ADRIEN\COURRIER ADRIEN.exe
      Ne deplacez pas COURRIER ADRIEN.exe seul : il a besoin du dossier _internal.
-  2. Double-cliquez sur COURRIER ADRIEN.exe.
+  2. Double-cliquez sur COURRIER ADRIEN.exe. Au premier lancement, un
+     raccourci "COURRIER ADRIEN" est pose sur le Bureau : lancez-le ensuite
+     par ce raccourci. Pour la barre des taches : COURRIER ouvert, clic droit
+     sur son icone dans la barre des taches, "Epingler a la barre des taches".
+     Attention : decompressez bien le zip (clic droit > "Extraire tout..."),
+     ne lancez pas COURRIER depuis le zip ouvert comme un dossier.
   3. Si Windows affiche "Windows a protege votre ordinateur" (SmartScreen) :
      cliquez sur "Informations complementaires" puis "Executer quand meme".
      Ce message apparait car le programme n'est pas signe numeriquement.

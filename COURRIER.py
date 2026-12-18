@@ -776,7 +776,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-10 15h53"
+VERSION_BUILD = "2026-12-18 12h30"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -5406,11 +5406,266 @@ def fusionner_agendas(pc, sup_pc, tel, sup_tel):
             choisi = dict(a)
             choisi["declenche"] = bool(a.get("declenche") or b.get("declenche"))
             choisi["vu"] = bool(a.get("vu") or b.get("vu"))
-        resultat.append(dict(choisi))
+        choisi = dict(choisi)
+        # [AGENDA-TACHES-CATEGORIES] 15/12/2026 : le téléphone ne connaît pas (encore) la
+        # catégorie et rend ses tâches sans elle : celle du PC est gardée
+        if a is not None and "categorie" in a and "categorie" not in choisi:
+            choisi["categorie"] = a["categorie"]
+        if a is not None and "sans_rappel" in a and "sans_rappel" not in choisi:   # [TACHES-SANS-RAPPEL] idem
+            choisi["sans_rappel"] = a["sans_rappel"]
+        if a is not None and "son" in a and "son" not in choisi:   # [AGENDA-SON-PAR-RAPPEL] idem
+            choisi["son"] = a["son"]
+        resultat.append(choisi)
     final = {r["id"]: r for r in resultat}
-    venus = sum(1 for i in set(par_pc) | set(final) if _cle_rappel(par_pc.get(i)) != _cle_rappel(final.get(i)))
+    venus = sum(1 for i in set(par_pc) | set(final) if _cle_rappel(par_pc.get(i)) != _cle_rappel(final.get(i))
+                # son coupé sur le téléphone, sans autre changement : à enregistrer aussi (16/12/2026)
+                or bool((par_pc.get(i) or {}).get("son")) != bool((final.get(i) or {}).get("son")))
     partis = sum(1 for i in set(par_tel) | set(final) if _cle_rappel(par_tel.get(i)) != _cle_rappel(final.get(i)))
     return resultat, sup, venus, partis
+
+# [NOTES-SYNCHRO] 14/12/2026 (demandé) : NOTES de l'AGENDA synchronisées avec COURRIER ADRIEN ANDROID,
+# comme le TODO. notes.json reste la liste de notes_ag.py (id, titre, texte, cree, modifie, ordre…) ;
+# notes_synchro.json garde les notes supprimées (id → date) et la date du dernier rangement
+# (« ordre_modifie » : nouvelle note, A → Z, ▲ ▼, glisser-déposer), tenus par notes_ag.py.
+# Dates au format « 2026-12-14T00:29:57 » des deux côtés. Ne dépend pas de notes_ag (absent des builds).
+FICHIER_NOTES = os.path.join(DOSSIER_APP, "notes.json")
+FICHIER_NOTES_SYNCHRO = os.path.join(DOSSIER_APP, "notes_synchro.json")
+
+def _ordre_note(n):
+    try:
+        return float(n.get("ordre"))
+    except (TypeError, ValueError):
+        return float("inf")
+
+def charger_notes_synchro():
+    """(notes dans l'ordre choisi, suppressions, date du dernier rangement)."""
+    try:
+        with open(FICHIER_NOTES, "r", encoding="utf-8") as f:
+            brut = json.load(f)
+    except Exception:
+        brut = []
+    notes = [n for n in brut if isinstance(n, dict) and n.get("id")] if isinstance(brut, list) else []
+    notes.sort(key=lambda n: str(n.get("modifie", "")), reverse=True)
+    notes.sort(key=_ordre_note)
+    try:
+        with open(FICHIER_NOTES_SYNCHRO, "r", encoding="utf-8") as f:
+            meta = json.load(f)
+    except Exception:
+        meta = {}
+    sup = meta.get("supprimes") if isinstance(meta.get("supprimes"), dict) else {}
+    return notes, {str(k): str(v) for k, v in sup.items()}, str(meta.get("ordre_modifie") or "")
+
+def sauvegarder_notes_synchro(notes, sup, ordre_modifie, ecrire_notes=True):
+    from datetime import datetime as _dt, timedelta as _td
+    limite = (_dt.now() - _td(days=400)).isoformat(timespec="seconds")   # traces de plus de 400 jours oubliées
+    if ecrire_notes:
+        tmp = FICHIER_NOTES + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(notes, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, FICHIER_NOTES)
+    tmp = FICHIER_NOTES_SYNCHRO + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"supprimes": {k: v for k, v in sup.items() if v >= limite}, "ordre_modifie": ordre_modifie},
+                  f, ensure_ascii=False, indent=1)
+    os.replace(tmp, FICHIER_NOTES_SYNCHRO)
+
+# [NOTES-RAPPELS-SYNCHRO] 16/12/2026 (demandé) : les cloches des NOTES suivent des deux côtés. Un rappel
+# changé ne touche pas « modifie » : c'est l'état commun à la fin de la dernière synchro ({id: [date_heure,
+# periodicite] ou null}) qui dit quel côté l'a changé.
+FICHIER_NOTES_RAPPELS_BASE = os.path.join(DOSSIER_APP, "notes_rappels_synchro.json")
+
+def _rappel_note(n):
+    """[date_heure, periodicite] de la note, ou None."""
+    d = (n or {}).get("date_heure")
+    return [str(d)[:16], n.get("periodicite") or "aucune"] if d else None
+
+def charger_base_rappels_notes():
+    try:
+        with open(FICHIER_NOTES_RAPPELS_BASE, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+def sauvegarder_base_rappels_notes(notes):
+    tmp = FICHIER_NOTES_RAPPELS_BASE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({n["id"]: _rappel_note(n) for n in notes}, f, ensure_ascii=False)
+    os.replace(tmp, FICHIER_NOTES_RAPPELS_BASE)
+
+def _choisir_rappel_note(a, b, base):
+    """Note du PC (a) et du téléphone (b) aux rappels différents : rend celle dont le rappel est gardé.
+    Changé d'un seul côté : celui-là ; des deux (ou jamais synchronisé) : le PC, sauf s'il n'a pas de
+    rappel la première fois. Un rappel récurrent seulement passé à sa date suivante cède à un vrai changement."""
+    ra, rb = _rappel_note(a), _rappel_note(b)
+    if a["id"] not in base:
+        return b if ra is None else a
+    r0 = base[a["id"]]
+    if ra == r0 or rb == r0:
+        return b if ra == r0 else a
+
+    def _avance(r):
+        return bool(r0 and r and r0[1] != "aucune" and r[1] == r0[1] and r[0] > r0[0] and r[0][11:] == r0[0][11:])
+    if _avance(ra) and _avance(rb):
+        return a if ra[0] >= rb[0] else b
+    return b if _avance(ra) else a
+
+def fusionner_notes(pc, sup_pc, ordre_pc, tel, sup_tel, ordre_tel, rappels_tel=False, base_rappels=None):
+    """Fusion des notes du PC et du téléphone : la note modifiée le plus récemment l'emporte ; une note
+    supprimée d'un côté après sa dernière modification l'est des deux côtés ; l'ordre est celui du côté
+    rangé le plus récemment, les notes que ce côté ne connaît pas venant en tête (nouvelles).
+    rappels_tel : le téléphone envoie aussi ses rappels (appli du 16/12/2026 et après) ; base_rappels : voir
+    charger_base_rappels_notes.
+    Rend (notes, suppressions, ordre_modifie, venus_du_tel, partis_au_tel)."""
+    sup = dict(sup_pc)
+    for i, t in sup_tel.items():
+        sup[str(i)] = max(sup.get(str(i), ""), str(t or ""))
+    par_pc = {n["id"]: n for n in pc if isinstance(n, dict) and n.get("id")}
+    par_tel = {n["id"]: n for n in tel if isinstance(n, dict) and n.get("id")}
+    garde = {}
+    for i in list(par_pc) + [i for i in par_tel if i not in par_pc]:
+        a, b = par_pc.get(i), par_tel.get(i)
+        ma, mb = str((a or {}).get("modifie") or ""), str((b or {}).get("modifie") or "")
+        if i in sup and sup[i] >= max(ma, mb):
+            continue
+        sup.pop(i, None)
+        garde[i] = dict(a if b is None else b if a is None else (b if mb > ma else a))
+        # [AGENDA-NOTES-CATEGORIES] [AGENDA-NOTES-RAPPELS] 15/12/2026 : la catégorie du PC fait
+        # toujours foi ; son rappel aussi avec un téléphone qui n'envoie pas les siens
+        if a is not None:
+            for k in ("categorie", "date_heure", "periodicite", "declenche", "vu", "son"):
+                garde[i].pop(k, None)
+                if k in a:
+                    garde[i][k] = a[k]
+        if rappels_tel and a is not None and b is not None:     # [NOTES-RAPPELS-SYNCHRO]
+            n = garde[i]
+            if _rappel_note(a) == _rappel_note(b):
+                if n.get("date_heure"):
+                    n["declenche"] = bool(a.get("declenche") or b.get("declenche"))
+            elif _choisir_rappel_note(a, b, base_rappels or {}) is b:
+                for k in ("date_heure", "periodicite", "declenche", "vu"):
+                    n.pop(k, None)
+                if _rappel_note(b):
+                    n.update(date_heure=b["date_heure"], periodicite=b.get("periodicite") or "aucune",
+                             declenche=bool(b.get("declenche")), vu=bool(b.get("declenche")))
+                    if not _rappel_note(a) and not n.get("son"):
+                        n.pop("son", None)      # rappel né sur le téléphone : son choix du son reste le sien
+            if b.get("son") == "" and n.get("son"):
+                n["son"] = ""                   # son coupé sur le téléphone : coupé ici aussi
+    ids_pc, ids_tel = list(par_pc), list(par_tel)
+    premier, second = (ids_tel, ids_pc) if str(ordre_tel or "") > str(ordre_pc or "") else (ids_pc, ids_tel)
+    suite = [i for i in premier if i in garde]
+    ordre_final = [i for i in second if i in garde and i not in suite] + suite
+    notes = []
+    for k, i in enumerate(ordre_final):
+        n = garde[i]
+        n["ordre"] = k
+        notes.append(n)
+    final = {n["id"]: n for n in notes}
+
+    def _cle(n):
+        return None if n is None else (n.get("titre", ""), n.get("texte", "")) + (
+            (_rappel_note(n), bool(n.get("date_heure") and n.get("declenche"))) if rappels_tel else ())
+    venus = sum(1 for i in set(par_pc) | set(final) if _cle(par_pc.get(i)) != _cle(final.get(i))
+                or bool((par_pc.get(i) or {}).get("son")) != bool((final.get(i) or {}).get("son")))
+    partis = sum(1 for i in set(par_tel) | set(final) if _cle(par_tel.get(i)) != _cle(final.get(i)))
+    # un rangement différent compte pour un changement
+    if [i for i in ids_pc if i in final] != [i for i in ordre_final if i in par_pc]:
+        venus += 1
+    if [i for i in ids_tel if i in final] != [i for i in ordre_final if i in par_tel]:
+        partis += 1
+    return notes, sup, max(str(ordre_pc or ""), str(ordre_tel or "")), venus, partis
+
+# [CATEGORIES-SYNCHRO] 18/12/2026 (demandé) : les catégories des TÂCHES et des NOTES (listes et catégorie
+# de chaque tâche ou note) vont et viennent avec le téléphone (appli 1.35 et après, qui envoie « categories » ;
+# un téléphone plus ancien garde les siennes et le PC les siennes, comme avant). L'état commun à la fin de
+# la dernière synchro (categories_synchro.json) dit quel côté a changé quoi ; changé des deux côtés ou
+# jamais synchronisé : le PC fait foi.
+FICHIER_CATEGORIES_SYNCHRO = os.path.join(DOSSIER_APP, "categories_synchro.json")
+FICHIERS_CATEGORIES = {"taches": "categories_taches.json", "notes": "categories_notes.json"}
+
+def _normaliser_categories(liste):
+    return [{"id": str(e["id"]), "bg": str(e.get("bg") or "").upper(), "nom": str(e.get("nom") or "")}
+            for e in (liste if isinstance(liste, list) else []) if isinstance(e, dict) and e.get("id") and e.get("bg")]
+
+def charger_categories(genre):
+    try:
+        with open(os.path.join(DOSSIER_APP, FICHIERS_CATEGORIES[genre]), "r", encoding="utf-8") as f:
+            return _normaliser_categories(json.load(f))
+    except (OSError, ValueError):
+        return []
+
+def sauvegarder_categories(genre, liste):
+    chemin = os.path.join(DOSSIER_APP, FICHIERS_CATEGORIES[genre])
+    with open(chemin + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(liste, f, ensure_ascii=False, indent=1)
+    os.replace(chemin + ".tmp", chemin)
+
+def _base_categories():
+    try:
+        with open(FICHIER_CATEGORIES_SYNCHRO, "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+def fusionner_listes_categories(pc, tel, base):
+    """Listes de catégories [{"id", "bg", "nom"}] ; base : celle de la dernière synchro, ou None."""
+    bpar = {e["id"]: e for e in base or []}
+    ppar, tpar = {e["id"]: e for e in pc}, {e["id"]: e for e in tel}
+    garde = {}
+    for i in list(ppar) + [i for i in tpar if i not in ppar]:
+        a, b, o = ppar.get(i), tpar.get(i), bpar.get(i)
+        if a is not None and b is not None:
+            garde[i] = b if (a == o and base is not None) else a
+        elif (a or b) != o or o is None:     # nouvelle d'un côté, ou changée là-bas depuis : gardée
+            garde[i] = a or b
+    ids_pc, ids_tel, ids_base = [e["id"] for e in pc], [e["id"] for e in tel], [e["id"] for e in base or []]
+    pc_range = base is None or [i for i in ids_pc if i in bpar] != [i for i in ids_base if i in ppar]
+    premier, second = (ids_pc, ids_tel) if pc_range else (ids_tel, ids_pc)
+    ordre = [i for i in premier if i in garde]
+    ordre += [i for i in second if i in garde and i not in ordre]
+    return [garde[i] for i in ordre]
+
+def synchro_categories(genre, avant_pc, avant_tel, resultat, cats_tel, ecrire):
+    """Catégories des tâches (genre « taches ») ou des notes : liste fusionnée, catégorie de chaque élément
+    de resultat posée sur place. avant_pc / avant_tel : les éléments tels qu'envoyés de chaque côté.
+    Rend (liste, venus, partis) ; ecrire : enregistre la liste et l'état commun."""
+    toutes = _base_categories()
+    base = toutes.get(genre) if isinstance(toutes.get(genre), dict) else None
+    cats_pc, cats_tel = charger_categories(genre), _normaliser_categories(cats_tel)
+    liste = fusionner_listes_categories(cats_pc, cats_tel, base.get("liste") if base else None)
+    ids = {e["id"] for e in liste}
+    elts = base.get("elements") if base and isinstance(base.get("elements"), dict) else None
+    de_pc = {r["id"]: str(r.get("categorie") or "") for r in avant_pc if isinstance(r, dict) and r.get("id")}
+    de_tel = {r["id"]: str(r.get("categorie") or "") for r in avant_tel if isinstance(r, dict) and r.get("id")}
+    venus = partis = 0
+    for r in resultat:
+        i = r["id"]
+        a, b = de_pc.get(i), de_tel.get(i)
+        if a is None or b is None:
+            c = b if a is None else a
+        elif a == b or elts is None or i not in elts:
+            c = a or b
+        else:
+            c = b if a == str(elts.get(i) or "") else a
+        c = c if c in ids else ""
+        if c:
+            r["categorie"] = c
+        else:
+            r.pop("categorie", None)
+        venus += a is not None and c != a
+        partis += b is not None and c != b
+    venus += liste != cats_pc
+    partis += liste != cats_tel
+    if ecrire:
+        if liste != cats_pc:
+            sauvegarder_categories(genre, liste)
+        toutes[genre] = {"liste": liste, "elements": {r["id"]: r.get("categorie", "") for r in resultat}}
+        with open(FICHIER_CATEGORIES_SYNCHRO + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(toutes, f, ensure_ascii=False)
+        os.replace(FICHIER_CATEGORIES_SYNCHRO + ".tmp", FICHIER_CATEGORIES_SYNCHRO)
+    return liste, venus, partis
 
 def parser_mailto(uri):
     """Découpe un lien mailto: (RFC 6068) en ses composantes utiles
@@ -5599,9 +5854,43 @@ BOUTONS_MODULABLES = [
     ("rss",      "RSS to Email", "Recevoir les nouveautés de sites internet sous forme de mails"),
     ("tel",      "TÉL",          "Afficher et piloter l'écran du téléphone relié"),
     ("sms",      "SMS",          "Envoyer des SMS par le téléphone relié"),
+    # [MODE-AGENDA] 17/12/2026 (demandé) : AGENDA, TÂCHES, NOTES, TABLEUR
+    # (TÂCHES, NOTES et TABLEUR sont dans la fenêtre AGENDA : onglets de la
+    # colonne de gauche et vue TABLEUR ; sans agenda, TÂCHES = son bouton)
+    ("agenda",   "AGENDA",       "Agenda : jour, semaine, mois, année"),
+    ("taches",   "TÂCHES",       "Rappels programmés"),
+    ("notes",    "NOTES",        "Bloc-notes, dans l'agenda"),
+    ("tableur",  "TABLEUR",      "Vue tableur de l'agenda (saisie case par case)"),
+    ("compteurs", "COMPTEURS",   "Compteurs de l'agenda (heures, congés, frais, kilomètres…)"),
     ("console",  "CONSOLE",      "Fenêtre technique de diagnostic (barre du bas)"),
 ]
 MODES_AFFICHAGE = {"simple": "SIMPLE", "expert": "EXPERT", "perso": "PERSO"}
+# [MODE-AGENDA] SIMPLE cache tous les boutons avancés, sauf ceux-ci
+VISIBLES_EN_SIMPLE = {"agenda", "taches", "notes"}
+
+
+# [VERSION-SANS-TABLEUR] 18/12/2026 (demandé) : les utilisateurs ont l'agenda sans
+# TABLEUR (ni bouton, ni case dans MODE) ; l'export .xlsx reste. Chez l'auteur : True.
+# BUILD_DIFFUSION\patch.py le met à False dans la version diffusée.
+AGENDA_TABLEUR_DISPONIBLE = False
+
+
+def module_local_present(nom):
+    """[AGENDA-DANS-LA-BUILD] 18/12/2026 : nom.py à côté de courrier.py (en .py),
+    ou embarqué dans l'exe (version diffusée : pas de fichier .py à côté)."""
+    if getattr(sys, "frozen", False):
+        import importlib.util
+        try:
+            return importlib.util.find_spec(nom) is not None
+        except Exception:
+            return False
+    return os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), nom + ".py"))
+
+
+def agenda_complet_present():
+    """[MODE-AGENDA] agenda_complet.py à côté de courrier.py, ou dans l'exe
+    ([AGENDA-DANS-LA-BUILD]) : sinon pas d'AGENDA, ni NOTES ni TABLEUR à proposer."""
+    return module_local_present("agenda_complet")
 
 
 def charger_mode_affichage():
@@ -5706,18 +5995,55 @@ def charger_afficher_boite_non_lus():
         return True
 
 
-def sauver_afficher_boite_non_lus(afficher):
+def _lire_reglages_boite_non_lus():
+    try:
+        with open(FICHIER_BOITE_NON_LUS, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _ecrire_reglage_boite_non_lus(cle, valeur):
+    d = _lire_reglages_boite_non_lus()
+    d[cle] = valeur if isinstance(valeur, list) else bool(valeur)
     try:
         with open(FICHIER_BOITE_NON_LUS, "w", encoding="utf-8") as f:
-            json.dump({"afficher": bool(afficher)}, f)
+            json.dump(d, f)
     except Exception as e:
         print(f"[NON-LUS-UNIFIE] Enregistrement impossible : {e}")
+
+
+def sauver_afficher_boite_non_lus(afficher):
+    _ecrire_reglage_boite_non_lus("afficher", afficher)
+
+
+# NON LUS de chaque compte (12/12/2026, demandé) : une ligne « NON LUS » au
+# -dessus des dossiers du compte affiché, qui ne montre que SES non lus.
+# Réglé compte par compte (case « Afficher NON LUS pour ce compte » du
+# formulaire de la fenêtre COMPTES, cochée par défaut) : on retient les
+# adresses des comptes où elle est masquée. [NON-LUS-COMPTE]
+def charger_afficher_non_lus_par_compte(adresse):
+    if not adresse:
+        return False
+    sans = _lire_reglages_boite_non_lus().get("comptes_sans_non_lus", [])
+    return adresse.lower() not in {str(a).lower() for a in sans}
+
+
+def sauver_afficher_non_lus_par_compte(adresse, afficher):
+    if not adresse:
+        return
+    sans = [str(a) for a in _lire_reglages_boite_non_lus().get("comptes_sans_non_lus", [])
+            if str(a).lower() != adresse.lower()]
+    if not afficher:
+        sans.append(adresse)
+    _ecrire_reglage_boite_non_lus("comptes_sans_non_lus", sans)
 
 
 def boutons_caches_du_mode(config):
     """Ensemble des clés de BOUTONS_MODULABLES à cacher."""
     if config["mode"] == "simple":
-        return {b[0] for b in BOUTONS_MODULABLES}
+        return {b[0] for b in BOUTONS_MODULABLES} - VISIBLES_EN_SIMPLE
     if config["mode"] == "perso":
         return set(config["caches"])
     return set()
@@ -5776,6 +6102,10 @@ class DialogueModeAffichage(QDialog):
         layout.addWidget(QLabel("Boutons affichés (cochés) :"))
         self._cases = {}
         for cle, libelle, explication in BOUTONS_MODULABLES:
+            if cle in ("agenda", "notes", "tableur", "compteurs") and not agenda_complet_present():
+                continue                     # [MODE-AGENDA] rien à cacher sans agenda
+            if cle == "tableur" and not AGENDA_TABLEUR_DISPONIBLE:
+                continue                     # [VERSION-SANS-TABLEUR]
             case = QCheckBox(libelle)
             case.setMinimumHeight(case.sizeHint().height())
             case.toggled.connect(self._case_changee)
@@ -6477,6 +6807,52 @@ def article_rss_deja_depose(conn, adresse, message_id):
     return False
 
 
+# [RSS-REDEPOSES] 16/12/2026 (demandé) : observalgerie.com a changé d'un coup
+# l'identifiant (guid) de tous ses articles ; 30 articles déjà reçus sont
+# revenus non lus (30 = pile le seuil anti-avalanche, qui n'a pas joué). On
+# garde donc aussi, pour chaque article vu, sa date exacte et son titre
+# (flux["reperes"], propre à ce PC). Même règle dans COURRIER ADRIEN ANDROID.
+NB_MAX_REPERES_PAR_FLUX = 1000
+
+def _repere_article_rss(article):
+    """[date en texte, titre simplifié], ou None si l'article n'a pas de date."""
+    dt = _parser_date_flux(article.get("date_brute", ""))
+    if dt is None:
+        return None
+    return [dt.strftime("%Y-%m-%d %H:%M:%S"), " ".join(str(article.get("titre") or "").lower().split())]
+
+def articles_rss_redeposes(nouveaux, articles, reperes):
+    """guid des « nouveaux » déjà vus sous un autre identifiant : même date à la
+    seconde près ET même titre ; ou titre retouché, si cette date précise ne
+    désigne qu'un seul article (jamais une heure ronde, 00:00:00 ou 10:30:00 :
+    certains flux datent ainsi plusieurs articles différents)."""
+    titres = {}
+    for date, titre in reperes or []:
+        titres.setdefault(date, set()).add(titre)
+    dates = [r[0] for r in map(_repere_article_rss, articles) if r]
+    res = set()
+    for a in nouveaux:
+        r = _repere_article_rss(a)
+        if r is None or r[0] not in titres:
+            continue
+        if r[1] in titres[r[0]] or (not r[0].endswith(":00") and len(titres[r[0]]) == 1
+                                    and dates.count(r[0]) == 1):
+            res.add(a["guid"])
+    return res
+
+def memoriser_reperes_rss(flux, articles):
+    """À appeler une fois items_vus à jour : repères des articles vus."""
+    vus = set(flux.get("items_vus", []))
+    reperes = flux.get("reperes") or []
+    connus = {tuple(r) for r in reperes}
+    for a in articles:
+        r = _repere_article_rss(a) if a["guid"] in vus else None
+        if r and tuple(r) not in connus:
+            connus.add(tuple(r))
+            reperes.append(r)
+    flux["reperes"] = reperes[-NB_MAX_REPERES_PAR_FLUX:]
+
+
 class VerificateurRSS(QThread):
     """Vérifie tous les flux RSS/Atom abonnés en une passe et dépose chaque
     nouvel article directement dans l'INBOX du compte associé, via IMAP
@@ -6570,9 +6946,10 @@ class VerificateurRSS(QThread):
         # reçues sont mémorisées sur le flux lui-même, renvoyées telles
         # quelles à la vérification suivante.
         entetes = {"User-Agent": "Mozilla/5.0 (compatible; COURRIER RSS)"}
-        if flux.get("etag"):
+        # sans repères encore [RSS-REDEPOSES] : flux relu une fois en entier
+        if flux.get("etag") and "reperes" in flux:
             entetes["If-None-Match"] = flux["etag"]
-        if flux.get("last_modified"):
+        if flux.get("last_modified") and "reperes" in flux:
             entetes["If-Modified-Since"] = flux["last_modified"]
 
         try:
@@ -6620,7 +6997,16 @@ class VerificateurRSS(QThread):
 
         if premiere_verification:
             flux["items_vus"] = [a["guid"] for a in articles][:NB_MAX_ITEMS_VUS_PAR_FLUX]
+            memoriser_reperes_rss(flux, articles)
             return False
+
+        # Déjà reçus sous un autre identifiant [RSS-REDEPOSES] : vus, pas déposés
+        redeposes = articles_rss_redeposes(nouveaux, articles, flux.get("reperes"))
+        if redeposes:
+            print(f"[RSS] {flux.get('nom') or url} : {len(redeposes)} article(s) déjà reçu(s) "
+                  f"sous un autre identifiant, non redéposé(s)")
+            nouveaux = [a for a in nouveaux if a["guid"] not in redeposes]
+            items_vus |= redeposes
 
         # Coupe-circuit anti-avalanche (20/08/2026, suite à l'incident KTM
         # récurrent malgré la fenêtre items_vus déjà élargie à 5000) : un
@@ -6664,6 +7050,7 @@ class VerificateurRSS(QThread):
         else:
             deja_vus = list(items_vus) + [a["guid"] for a in nouveaux]
         flux["items_vus"] = deja_vus[-NB_MAX_ITEMS_VUS_PAR_FLUX:]
+        memoriser_reperes_rss(flux, articles)
         return bool(nouveaux)
 
     def _deposer_article(self, compte, flux, article):
@@ -6882,6 +7269,7 @@ class RecuperateurAnciensArticles(VerificateurRSS):
         items_vus = set(flux.get("items_vus", []))
         items_vus |= {a["guid"] for a in articles}
         flux["items_vus"] = list(items_vus)[-NB_MAX_ITEMS_VUS_PAR_FLUX:]
+        memoriser_reperes_rss(flux, articles)   # [RSS-REDEPOSES]
         sauvegarder_abonnements_rss(donnees)
         self.resultat.emit(True, f"{nb_deposes} article(s) récupéré(s) sur {len(a_recuperer)} demandé(s).")
 
@@ -7392,7 +7780,11 @@ def _repondre_synchro(client):
                 premiere = None
             if isinstance(premiere, dict) and premiere.get("format") == "courrier-adrien-defi-1":
                 defi = premiere.get("defi")
-                if not secret or not isinstance(defi, str) or not defi:
+                # [SECURITE-DEFI] 18/12/2026 (audit) : exactement les 32 chiffres hexa que le téléphone
+                # envoie. Avant, tout texte était scellé : une autre appli du téléphone y glissait une
+                # fausse demande (carnet, macros, spam…) et recevait un sceau valable en retour.
+                if not secret or not isinstance(defi, str) or not re.fullmatch(r"[0-9a-f]{32}", defi):
+                    print("[SECURITE] Défi de synchro refusé (pas au format du téléphone)")
                     client.sendall(b"REFUS\n")
                     return
                 client.sendall((json.dumps({"preuve": _sceau_synchro(secret, defi, "preuve-pc")}) + "\n").encode("utf-8"))
@@ -7415,6 +7807,10 @@ def _repondre_synchro(client):
                     reponse = _traiter_synchro_modeles(json.loads(ligne), secret)
                 elif sorte == "courrier-adrien-synchro-todo-1":
                     reponse = _traiter_synchro_todo(json.loads(ligne), secret)
+                elif sorte == "courrier-adrien-synchro-agenda-1":   # [AGENDA-SYNCHRO] 15/12/2026
+                    reponse = _traiter_synchro_agenda(json.loads(ligne), secret)
+                elif sorte == "courrier-adrien-synchro-notes-1":   # [NOTES-SYNCHRO] 14/12/2026
+                    reponse = _traiter_synchro_notes(json.loads(ligne), secret)
                 elif sorte == "courrier-adrien-synchro-macros-1":   # 18/11/2026
                     reponse = _traiter_synchro_macros(json.loads(ligne), secret)
                 elif sorte == "courrier-adrien-synchro-rss-1":
@@ -7505,7 +7901,8 @@ def _synchro_carnet_telephone(serie):
 _synchro_signaux = {}        # clé → [Event, bilan à afficher]
 _synchro_demandee = set()    # synchros lancées d'ici (MACROS : la fenêtre ouverte vient d'enregistrer)
 NOMS_SYNCHRO = {"spam": "spams", "sons": "sons", "macros": "macros", "rss": "RSS to Email",
-                "modeles": "modèles", "todo": "TODO", "adresses": "carnet"}
+                "modeles": "modèles", "todo": "TÂCHES", "adresses": "carnet", "notes": "NOTES",
+                "agenda": "AGENDA"}   # [AGENDA-SYNCHRO] 15/12/2026   # 14/12/2026 : TODO → TÂCHES, + NOTES
 
 def _signaler_synchro(cle, bilan):
     s = _synchro_signaux.get(cle)
@@ -7773,16 +8170,107 @@ def _traiter_synchro_todo(d, secret):
         sup_tel = tel.get("supprimes") if isinstance(tel.get("supprimes"), dict) else {}
     except (ValueError, KeyError, TypeError, AttributeError):
         return None
-    rappels, sup, venus, partis = fusionner_agendas(charger_rappels(), charger_rappels_supprimes(), rappels_tel, sup_tel)
+    avant_pc = charger_rappels()
+    rappels, sup, venus, partis = fusionner_agendas(avant_pc, charger_rappels_supprimes(), rappels_tel, sup_tel)
+    cats_tel = tel.get("categories")
+    liste_cats = None
+    if isinstance(cats_tel, list):      # [CATEGORIES-SYNCHRO] téléphone 1.35 et après
+        liste_cats, v, p = synchro_categories("taches", avant_pc, rappels_tel, rappels, cats_tel, ecrire=True)
+        venus, partis = venus + v, partis + p
     if venus:
         sauvegarder_rappels(rappels)
     sauvegarder_rappels_supprimes(sup)
     print(f"[SYNCHRO TODO] {len(rappels)} rappel(s), {venus} changement(s) venu(s) du téléphone, {partis} parti(s)")
-    _signaler_synchro("todo", f"TODO : {len(rappels)} rappel(s) ; du téléphone : {venus} changement(s), "
+    _signaler_synchro("todo", f"TÂCHES : {len(rappels)} rappel(s) ; du téléphone : {venus} changement(s), "
                               f"vers le téléphone : {partis}")
-    contenu = json.dumps({"agenda": {"rappels": rappels, "supprimes": sup}, "venus": venus, "partis": partis}, ensure_ascii=False)
+    agenda_rendu = {"rappels": rappels, "supprimes": sup}
+    if liste_cats is not None:
+        agenda_rendu["categories"] = liste_cats
+    contenu = json.dumps({"agenda": agenda_rendu, "venus": venus, "partis": partis}, ensure_ascii=False)
     return json.dumps({"contenu": contenu, "sceau": _sceau_synchro(secret, nonce, "reponse",
                        hashlib.sha256(contenu.encode("utf-8")).hexdigest())}, ensure_ascii=False)
+
+def _traiter_synchro_notes(d, secret):
+    """[NOTES-SYNCHRO] 14/12/2026 : le téléphone envoie ses notes, celles qu'il a supprimées et la date de
+    son dernier rangement ; on fusionne (fusionner_notes), on enregistre, il reçoit le résultat (identique)."""
+    lu = _verifier_demande(d, secret, "notes")
+    if lu is None or not isinstance(lu[1], dict):
+        return None
+    nonce, tel = lu
+    notes_tel = tel.get("notes") if isinstance(tel.get("notes"), list) else []
+    sup_tel = tel.get("supprimes") if isinstance(tel.get("supprimes"), dict) else {}
+    pc, sup_pc, ordre_pc = charger_notes_synchro()
+    rappels_tel = bool(tel.get("rappels"))      # [NOTES-RAPPELS-SYNCHRO]
+    notes, sup, ordre, venus, partis = fusionner_notes(pc, sup_pc, ordre_pc, notes_tel, sup_tel, tel.get("ordre_modifie"),
+                                                       rappels_tel, charger_base_rappels_notes())
+    liste_cats = None
+    if isinstance(tel.get("categories"), list):      # [CATEGORIES-SYNCHRO] téléphone 1.35 et après
+        liste_cats, v, p = synchro_categories("notes", pc, notes_tel, notes, tel["categories"], ecrire=True)
+        venus, partis = venus + v, partis + p
+    sauvegarder_notes_synchro(notes, sup, ordre, ecrire_notes=bool(venus))
+    if rappels_tel:
+        sauvegarder_base_rappels_notes(notes)
+    print(f"[SYNCHRO NOTES] {len(notes)} note(s), {venus} changement(s) venu(s) du téléphone, {partis} parti(s)")
+    _signaler_synchro("notes", f"NOTES : {len(notes)} note(s) ; du téléphone : {venus} changement(s), "
+                               f"vers le téléphone : {partis}")
+    notes_rendues = {"notes": notes, "supprimes": sup, "ordre_modifie": ordre, "rappels": rappels_tel}
+    if liste_cats is not None:
+        notes_rendues["categories"] = liste_cats
+    return _reponse_scellee(secret, nonce, {"notes": notes_rendues, "venus": venus, "partis": partis})
+
+# [AGENDA-SYNCHRO] 15/12/2026 (demandé) : AGENDA du téléphone ↔ agenda principal (AGENDAS\AGENDA.json).
+# La traduction lignes du tableur ↔ évènements et la fusion sont dans agenda_complet.py
+# (synchroniser_agenda). Fenêtre AGENDA ouverte ici : acceptée depuis le 17/12 (_RelaisAgenda).
+_AGENDA_OUVERT = [False]
+_relais_agenda = [None]
+
+class _RelaisAgenda(QObject):
+    """[AGENDA-SYNCHRO-OUVERT] Créé dans le fil de l'interface. enregistrer_fenetre : relié en
+    BlockingQueuedConnection à la fenêtre AGENDA ouverte (case en cours validée avant la fusion) ;
+    changees : elle relit AGENDA.json après."""
+    enregistrer_fenetre = Signal()
+    changees = Signal()
+
+def _module_agenda():
+    dossier = os.path.dirname(os.path.abspath(__file__))
+    if not agenda_complet_present():               # [AGENDA-DANS-LA-BUILD]
+        raise ValueError("pas d'AGENDA dans ce COURRIER")
+    if dossier not in sys.path:
+        sys.path.append(dossier)
+    import agenda_complet
+    return agenda_complet
+
+def _traiter_synchro_agenda(d, secret):
+    lu = _verifier_demande(d, secret, "agenda")
+    if lu is None or not isinstance(lu[1], dict):
+        return None
+    nonce, tel = lu
+    # [AGENDA-SYNCHRO-OUVERT] 17/12/2026 (demandé) : fenêtre AGENDA ouverte, comme MACROS : elle
+    # valide la case en cours AVANT la fusion (attente bloquante), puis relit AGENDA.json APRÈS.
+    # Avant, la synchro était refusée (« Fermez la fenêtre AGENDA… »).
+    relais = _relais_agenda[0] if _AGENDA_OUVERT[0] else None
+    if relais is not None:
+        try:
+            relais.enregistrer_fenetre.emit()
+        except RuntimeError:
+            relais = None
+    try:
+        r = _module_agenda().synchroniser_agenda(DOSSIER_APP, tel)
+    except Exception as e:
+        print(f"[SYNCHRO AGENDA] {e}")
+        _signaler_synchro("agenda", f"AGENDA : pas fait ({e})")
+        return _reponse_scellee(secret, nonce, {"erreur": str(e)[:300]})
+    finally:
+        if relais is not None:
+            try:
+                relais.changees.emit()
+            except RuntimeError:
+                pass
+    venus, partis = r.pop("venus"), r.pop("partis")
+    print(f"[SYNCHRO AGENDA] {len(r['evenements'])} évènement(s), {venus} changement(s) venu(s) du téléphone, {partis} parti(s)")
+    _signaler_synchro("agenda", f"AGENDA : {len(r['evenements'])} évènement(s) ; du téléphone : {venus} changement(s), "
+                                f"vers le téléphone : {partis}")
+    return _reponse_scellee(secret, nonce, {"agenda": r, "venus": venus, "partis": partis})
 
 # Synchro des macros et des flux RSS dans les deux sens (18/11/2026, demandé) : avant, simple
 # copie du PC vers le téléphone (une macro modifiée sur le téléphone était écrasée, une créée
@@ -8100,10 +8588,28 @@ def _apercu_synchro(cle, tel):
     def _n(bilan, *cles):
         return sum(len(bilan.get(k) or []) for k in cles)
     if cle == "todo":
+        avant_pc = charger_rappels()
+        rappels_tel = tel.get("rappels") if isinstance(tel.get("rappels"), list) else []
         _r, _s, venus, partis = fusionner_agendas(
-            charger_rappels(), charger_rappels_supprimes(),
-            tel.get("rappels") if isinstance(tel.get("rappels"), list) else [],
+            avant_pc, charger_rappels_supprimes(), rappels_tel,
             tel.get("supprimes") if isinstance(tel.get("supprimes"), dict) else {})
+        if isinstance(tel.get("categories"), list):     # [CATEGORIES-SYNCHRO] à blanc
+            _l, v, p = synchro_categories("taches", avant_pc, rappels_tel, _r, tel["categories"], ecrire=False)
+            venus, partis = venus + v, partis + p
+        return venus, partis
+    if cle == "agenda":   # [AGENDA-SYNCHRO] 15/12/2026 : à blanc
+        r = _module_agenda().synchroniser_agenda(DOSSIER_APP, tel, ecrire=False)
+        return r["venus"], r["partis"]
+    if cle == "notes":   # [NOTES-SYNCHRO] 14/12/2026
+        pc, sup_pc, ordre_pc = charger_notes_synchro()
+        notes_tel = tel.get("notes") if isinstance(tel.get("notes"), list) else []
+        _n2, _s, _o, venus, partis = fusionner_notes(
+            pc, sup_pc, ordre_pc, notes_tel,
+            tel.get("supprimes") if isinstance(tel.get("supprimes"), dict) else {}, tel.get("ordre_modifie"),
+            bool(tel.get("rappels")), charger_base_rappels_notes())
+        if isinstance(tel.get("categories"), list):     # [CATEGORIES-SYNCHRO] à blanc
+            _l, v, p = synchro_categories("notes", pc, notes_tel, _n2, tel["categories"], ecrire=False)
+            venus, partis = venus + v, partis + p
         return venus, partis
     if cle == "macros":
         _m, b = fusionner_macros(charger_macros().get("macros", []), tel.get("macros", []), _lire_base(FICHIER_BASE_MACROS))
@@ -8173,7 +8679,7 @@ def _traiter_synchro_auto(ligne, secret):
         d = json.loads(ligne)
         nonce, quoi = d["nonce"], d["quoi"]
         if (d.get("format") != "courrier-adrien-synchro-auto-1" or not isinstance(quoi, list)
-                or not all(isinstance(q, str) for q in quoi)
+                or not all(isinstance(q, str) and re.fullmatch(r"[a-z_]{0,30}", q) for q in quoi)   # [SECURITE-DEFI]
                 or not hmac.compare_digest(_sceau_synchro(secret, nonce, ",".join(quoi)), d["sceau"])):
             return None
     except (ValueError, KeyError, TypeError, AttributeError):
@@ -14570,18 +15076,23 @@ def sauvegarder_son_agenda(config):
     except Exception:
         pass
 
-def jouer_son_agenda():
-    """Joue le son de rappel agenda configuré, si activé."""
+def son_de_tache(r):
+    """[AGENDA-SON-PAR-RAPPEL] 16/12/2026 (demandé) : chaque tâche a son propre son, « son » =
+    chemin du .wav, « » = aucun. Tâche d'avant (sans « son ») : l'ancien réglage commun."""
+    if "son" in r:
+        return r.get("son") or ""
     config = charger_son_agenda()
-    if not config.get("actif", False):
-        return
-    chemin = config.get("chemin", "")
-    if not chemin or not os.path.exists(chemin):
-        return
-    try:
-        jouer_fichier_son(chemin)
-    except Exception:
-        pass
+    return config.get("chemin", "") if config.get("actif", False) else ""
+
+def jouer_premier_son(sons):
+    """Rappels affichés ensemble : un seul son, le premier dont le fichier existe."""
+    for chemin in sons:
+        if chemin and os.path.isfile(chemin):
+            try:
+                jouer_fichier_son(chemin)
+            except Exception:
+                pass
+            return
 
 COMPTES = charger_comptes()
 
@@ -14846,6 +15357,16 @@ def formater_entete_adresses(liste):
 
 _NOMS_RESERVES_WINDOWS = {"CON", "PRN", "AUX", "NUL",
                           *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+
+def texte_sans_html(texte):
+    """[SECURITE-TEXTE-QT] 18/12/2026 (audit) : texte venu d'ailleurs (sujet, nom...) pour une
+    info-bulle. Qt prend pour du HTML un texte qui contient une balise : un sujet
+    « <img src=//serveur/x> » faisait lire ce chemin réseau (fuite NTLM). Sans « < » : inchangé.
+    Pour un QLabel, préférer setTextFormat(PlainText)."""
+    texte = str(texte or "")
+    if "<" not in texte:
+        return texte
+    return "<span>" + html.escape(texte).replace("\n", "<br>") + "</span>"
 
 def nom_fichier_sur(nom, defaut="piece_jointe"):
     """Nom de pièce jointe utilisable sans danger comme nom de fichier
@@ -15916,7 +16437,8 @@ NOMS_SPAM_CANDIDATS = ["Junk", "INBOX.Junk", "Junk E-mail", "INBOX.Junk E-mail",
                        "Spam", "INBOX.spam", "INBOX.Spam", "Pourriel",
                        "INBOX.Pourriel", "Indésirables", "INBOX.Indésirables",
                        "unsobox", "INBOX.unsobox",   # Bouygues Télécom (05/12/2026)
-                       "unsolbox", "INBOX.unsolbox"]
+                       "unsolbox", "INBOX.unsolbox",
+                       "INBOX/QUARANTAINE"]          # Orange (16/12/2026)
 NOMS_CORBEILLE_CANDIDATS = ["Trash", "INBOX.Trash", "INBOX.Corbeille", "Corbeille",
                             "Deleted", "INBOX.Deleted",
                             # 05/12/2026 (remontée d'utilisateur) : noms
@@ -16230,11 +16752,14 @@ class ChargeurListeNonLus(QThread):
     quitte, comme sur COURRIER ADRIEN ANDROID."""
     messages_charges = Signal(list, int)   # (messages, génération)
 
-    def __init__(self, comptes, gardes, generation):
+    def __init__(self, comptes, gardes, generation, tous_dossiers=False):
         super().__init__()
         self.comptes = list(comptes)
         self.gardes = set(gardes)
         self.generation = generation
+        # NON LUS d'un compte [NON-LUS-COMPTE] : tous ses dossiers (hors spam),
+        # et le nom du dossier de chaque mail à la place du nom du compte
+        self.tous_dossiers = tous_dossiers
 
     def run(self):
         messages = []
@@ -16247,57 +16772,36 @@ class ChargeurListeNonLus(QThread):
                 if est_compte_factice(compte):
                     continue
                 adresse = compte.get("adresse", "")
-                if compte.get("protocole") == "graph":
-                    dossier_inbox, _nom = _lire_marqueur_inbox_graph(compte)
-                    if not dossier_inbox:
-                        continue
+                if self.tous_dossiers:
+                    libelles = libelles_dossiers_disque(compte)
+                    # [NON-LUS-NOM-BRUT] nom IMAP brut (« [Gmail]/Corbeille ») et
+                    # non celui du disque (« [Gmail]_Corbeille ») : lu, supprimer,
+                    # déplacer s'adressent au serveur avec ce nom ; le disque,
+                    # lui, accepte les deux.
+                    bruts = noms_imap_bruts_par_disque(compte)
+                    dossiers = [(bruts.get(ds, ds), libelles.get(ds) or libelle_dossier_court(ds))
+                                for ds in dossiers_disque_non_lus(compte)
+                                if not dossier_sans_non_lus(compte, ds, libelles)]
                 else:
-                    dossier_inbox = "INBOX"
-                meta, fiable = lire_cache_meta(compte, dossier_inbox)
-                uids = uids_visibles_en_cache(compte, dossier_inbox, meta)
-                if not fiable and uids:
-                    continue   # _meta.json illisible à cet instant : voir ChargeurNonLus
-                nom_compte = noms.get(adresse, compte.get("nom", "").split(" - ")[0])
-                for uid_str in uids:
-                    info = meta.get(uid_str, {})
-                    lu = bool(info.get("lu"))
-                    if lu and (adresse, uid_str) not in self.gardes:
-                        continue
-                    if info.get("de") and "date" in info:
-                        de, a = info.get("de", ""), info.get("a", "")
-                        sujet = info.get("sujet", "(sans sujet)")
-                        date = info.get("date", "")
-                        a_pj = info.get("a_pj", False)
-                    else:
-                        raw = lire_cache_eml(compte, dossier_inbox, uid_str)
-                        if not raw:
+                    if compte.get("protocole") == "graph":
+                        dossier_inbox, _nom = _lire_marqueur_inbox_graph(compte)
+                        if not dossier_inbox:
                             continue
-                        fin = raw.find(b"\r\n\r\n")
-                        if fin == -1:
-                            fin = raw.find(b"\n\n")
-                        msg = email.message_from_bytes(raw[:fin] if fin != -1 else raw[:8192])
-                        de = decoder_entete(msg.get("From", ""))
-                        a = decoder_entete(msg.get("To", ""))
-                        sujet = decoder_entete(msg.get("Subject", "(sans sujet)"))
-                        date = msg.get("Date", "")
-                        a_pj = (b"Content-Disposition: attachment" in raw or
-                                b"Content-Disposition:attachment" in raw)
-                    messages.append({
-                        "uid": uid_str.encode(),
-                        "de": de, "a": a, "sujet": sujet, "date": date,
-                        "lu": lu,
-                        "epingle": bool(info.get("epingle", False)),
-                        "repondu": bool(info.get("repondu")) or bool(info.get("date_reponse")),
-                        "a_pj": a_pj,
-                        "date_reponse": info.get("date_reponse", ""),
-                        "date_suppression": "",
-                        "nom_safe": dossier_inbox,
-                        "adresse": adresse,
-                        "nom_compte": nom_compte,
-                    })
+                    else:
+                        dossier_inbox = "INBOX"
+                    dossiers = [(dossier_inbox, None)]
+                nom_compte_seul = noms.get(adresse, compte.get("nom", "").split(" - ")[0])
             except Exception as e:
-                print(f"[NON-LUS-UNIFIE] {compte.get('adresse', '?')} : lecture du cache "
-                      f"impossible ({type(e).__name__}: {e})")
+                print(f"[NON-LUS-UNIFIE] {compte.get('adresse', '?')} : dossiers illisibles "
+                      f"({type(e).__name__}: {e})")
+                continue
+            for dossier_inbox, libelle in dossiers:
+                try:
+                    self._lire_dossier(compte, adresse, dossier_inbox,
+                                       libelle or nom_compte_seul, messages)
+                except Exception as e:
+                    print(f"[NON-LUS-UNIFIE] {adresse} {dossier_inbox} : lecture du cache "
+                          f"impossible ({type(e).__name__}: {e})")
 
         def _cle(m):
             try:
@@ -16306,6 +16810,388 @@ class ChargeurListeNonLus(QThread):
                 return 0
         messages.sort(key=_cle, reverse=True)
         self.messages_charges.emit(messages, self.generation)
+
+    def _lire_dossier(self, compte, adresse, dossier_inbox, nom_compte, messages):
+        meta, fiable = lire_cache_meta(compte, dossier_inbox)
+        uids = uids_visibles_en_cache(compte, dossier_inbox, meta)
+        if not fiable and uids:
+            return   # _meta.json illisible à cet instant : voir ChargeurNonLus
+        # [NON-LUS-ARCHIVES-GMAIL] « Tous les messages » : seulement les non lus
+        # archivés (présents dans aucun autre dossier), pas les doublons.
+        archives = (uids_non_lus_archives_gmail(compte).get(nom_dossier_disque(dossier_inbox), set())
+                    if _est_tous_les_messages_gmail(dossier_inbox) else None)
+        for uid_str in uids:
+            info = meta.get(uid_str, {})
+            lu = bool(info.get("lu"))
+            if lu and (adresse, dossier_inbox, uid_str) not in self.gardes:
+                continue
+            if (archives is not None and not lu and uid_str not in archives
+                    and (adresse, dossier_inbox, uid_str) not in self.gardes):
+                continue
+            if info.get("de") and "date" in info:
+                de, a = info.get("de", ""), info.get("a", "")
+                sujet = info.get("sujet", "(sans sujet)")
+                date = info.get("date", "")
+                a_pj = info.get("a_pj", False)
+            else:
+                raw = lire_cache_eml(compte, dossier_inbox, uid_str)
+                if not raw:
+                    continue
+                fin = raw.find(b"\r\n\r\n")
+                if fin == -1:
+                    fin = raw.find(b"\n\n")
+                msg = email.message_from_bytes(raw[:fin] if fin != -1 else raw[:8192])
+                de = decoder_entete(msg.get("From", ""))
+                a = decoder_entete(msg.get("To", ""))
+                sujet = decoder_entete(msg.get("Subject", "(sans sujet)"))
+                date = msg.get("Date", "")
+                a_pj = (b"Content-Disposition: attachment" in raw or
+                        b"Content-Disposition:attachment" in raw)
+            messages.append({
+                "uid": uid_str.encode(),
+                "de": de, "a": a, "sujet": sujet, "date": date,
+                "lu": lu,
+                "epingle": bool(info.get("epingle", False)),
+                "repondu": bool(info.get("repondu")) or bool(info.get("date_reponse")),
+                "a_pj": a_pj,
+                "date_reponse": info.get("date_reponse", ""),
+                "date_suppression": "",
+                "nom_safe": dossier_inbox,
+                "adresse": adresse,
+                "nom_compte": nom_compte,
+            })
+
+
+class CompteurNonLusDossiers(QThread):
+    """[NON-LUS-COMPTE] Non lus de chaque dossier d'un compte (cache local,
+    même règle que les compteurs des comptes), pour les nombres affichés à
+    côté des dossiers dans l'arbre."""
+    resultats = Signal(str, dict)   # (adresse, {dossier sur le disque: nb})
+
+    def __init__(self, compte):
+        super().__init__()
+        self.compte = compte
+
+    def run(self):
+        res = {}
+        try:
+            for ds in dossiers_disque_non_lus(self.compte):
+                n = non_lus_dossier_disque(self.compte, ds)
+                if n:
+                    res[ds] = n
+        except Exception as e:
+            print(f"[NON-LUS-COMPTE] comptage impossible ({type(e).__name__}: {e})")
+        self.resultats.emit(self.compte.get("adresse", ""), res)
+
+
+class MarqueurLusGroupe(QThread):
+    """[TOUT-LU] Marque lus d'un coup des mails d'UN dossier d'un compte :
+    tout de suite dans le cache local (une seule écriture de _meta.json),
+    puis \\Seen sur le serveur par paquets (IMAP et POP3 ; pour un compte
+    Outlook, seulement dans COURRIER, comme un mail lu un par un)."""
+
+    def __init__(self, compte, dossier, uids):
+        super().__init__()
+        self.compte = compte
+        self.dossier = dossier
+        self.uids = [u.decode() if isinstance(u, bytes) else str(u) for u in uids]
+
+    def run(self):
+        if self.compte.get("protocole") == "graph" or not self.uids:
+            return
+        conn = None
+        try:
+            conn = connexion_imap(self.compte)
+            conn = _authentifier_connexion_imap(conn, self.compte)
+            conn.select(f'"{self.dossier}"')
+            for i in range(0, len(self.uids), 200):
+                conn.uid('store', ",".join(self.uids[i:i + 200]), "+FLAGS", "\\Seen")
+        except Exception as e:
+            print(f"[TOUT-LU] {self.compte.get('adresse', '?')} {self.dossier} : "
+                  f"serveur non mis à jour ({type(e).__name__}: {e})")
+        finally:
+            fermer_connexion_imap(conn)
+
+
+def marquer_lus_local(compte, dossier, uids):
+    """[TOUT-LU] Comme marquer_lu_local, pour plusieurs mails d'un dossier,
+    avec une seule écriture de _meta.json. Renvoie le nombre de mails passés lus."""
+    uids = [u.decode() if isinstance(u, bytes) else str(u) for u in uids]
+    with _verrou_cache_meta(chemin_cache_meta(compte, dossier)):
+        meta, fiable = lire_cache_meta(compte, dossier)
+        if not fiable:
+            return 0   # illisible : ne surtout pas le réécrire
+        nb = 0
+        for u in uids:
+            if not (meta.get(u) or {}).get("lu"):
+                meta[u] = {**(meta.get(u) or {}), "lu": True}
+                nb += 1
+        if nb:
+            sauvegarder_cache_meta(compte, dossier, meta)
+        return nb
+
+
+def noms_imap_bruts_par_disque(compte):
+    """[NON-LUS-NOM-BRUT] {nom du dossier sur le disque: nom IMAP brut}, depuis
+    l'arborescence gardée en cache (vide si elle n'existe pas encore)."""
+    try:
+        _d, tuples_map = charger_cache_arbo(compte)
+    except Exception:
+        tuples_map = None
+    res = {}
+    for t in tuples_map or ():
+        try:
+            brut = t[1]
+        except Exception:
+            continue
+        if isinstance(brut, str) and brut:
+            res.setdefault(nom_dossier_disque(brut), brut)
+    return res
+
+
+def nom_dossier_disque(nom_imap):
+    """Nom du dossier sur le disque pour un nom IMAP brut (ou un id Outlook),
+    même calcul que chemin_cache_eml."""
+    return (nom_imap or "").replace("/", "_").replace("\\", "_").replace('"', '')
+
+
+def dossiers_disque_non_lus(compte):
+    """[NON-LUS-COMPTE] Dossiers d'un compte présents sur le disque, pour les
+    non lus : sans les spams. « Tous les messages » de Gmail est gardé, mais
+    n'y comptent que les archivés (voir uids_non_lus_archives_gmail)."""
+    base = os.path.join(DOSSIER_STORAGE, compte["adresse"].replace("@", "_at_"))
+    try:
+        noms = os.listdir(base)
+    except OSError:
+        return []
+    # Outlook : dossiers rangés sous un numéro, le nom lisible dit si c'est un spam
+    libelles = libelles_dossiers_disque(compte) if compte.get("protocole") == "graph" else {}
+    res = []
+    for n in noms:
+        if n.startswith("_") or not os.path.isdir(os.path.join(base, n)):
+            continue
+        if dossier_est_spam(n) or dossier_est_spam(libelles.get(n)):
+            continue
+        res.append(n)
+    return res
+
+
+_CACHE_ARCHIVES_GMAIL = {}   # adresse -> (clé des dates de _meta.json, {dossier: set(uids)})
+
+
+def _cle_mail_meta(info):
+    info = info or {}
+    if not (info.get("de") or info.get("sujet") or info.get("date")):
+        return None
+    return (info.get("de", ""), info.get("sujet", ""), info.get("date", ""))
+
+
+def uids_non_lus_archives_gmail(compte):
+    """[NON-LUS-ARCHIVES-GMAIL] 12/12 (demandé) : non lus de « Tous les
+    messages » de Gmail qui ne sont dans aucun autre dossier du compte (mails
+    archivés). Les autres sont des copies de mails rangés ailleurs, comptés
+    (ou déjà lus) dans leur dossier : les compter ici les doublerait. Mails
+    reconnus par expéditeur + sujet + date. Renvoie {dossier: set(uids)}.
+    COURRIER et l'agenda comptent avec cette fonction : mêmes chiffres."""
+    adresse = compte.get("adresse", "")
+    base = os.path.join(DOSSIER_STORAGE, adresse.replace("@", "_at_"))
+    try:
+        noms = [n for n in os.listdir(base)
+                if not n.startswith("_") and os.path.isdir(os.path.join(base, n))]
+    except OSError:
+        return {}
+    tous = sorted(n for n in noms if _est_tous_les_messages_gmail(n))
+    if not tous:
+        return {}
+    def _mt(n):
+        p = os.path.join(base, n, "_meta.json")
+        try:
+            return (os.path.getmtime(os.path.join(base, n)),
+                    os.path.getmtime(p) if os.path.exists(p) else 0)
+        except OSError:
+            return (0, 0)
+    cle_temps = tuple(sorted((n, _mt(n)) for n in noms))
+    garde = _CACHE_ARCHIVES_GMAIL.get(adresse)
+    if garde and garde[0] == cle_temps:
+        return garde[1]
+    connues = set()
+    for n in noms:
+        if n in tous:
+            continue
+        meta, _f = lire_cache_meta(compte, n)
+        for u in uids_visibles_en_cache(compte, n, meta):
+            k = _cle_mail_meta(meta.get(u))
+            if k:
+                connues.add(k)
+    res = {}
+    for n in tous:   # [Gmail]/All Mail et Tous les messages : pas de double non plus
+        meta, fiable = lire_cache_meta(compte, n)
+        if not fiable:
+            res[n] = set()
+            continue
+        uids = uids_visibles_en_cache(compte, n, meta)
+        garder = set()
+        for u in uids:
+            k = _cle_mail_meta(meta.get(u))
+            if not (meta.get(u) or {}).get("lu") and (k is None or k not in connues):
+                garder.add(u)
+        for u in uids:
+            k = _cle_mail_meta(meta.get(u))
+            if k:
+                connues.add(k)
+        res[n] = garder
+    _CACHE_ARCHIVES_GMAIL[adresse] = (cle_temps, res)
+    return res
+
+
+def dossier_sans_non_lus(compte, dossier_safe, libelles=None):
+    """[NON-LUS-CORBEILLE] 16/12 (bug signalé : NON LUS de MOTO à 295, presque
+    tous à la corbeille ou envoyés) : un mail envoyé ou à la corbeille n'est
+    jamais « non lu », même règle que la fiche du jour de l'agenda
+    [AGENDA-EMAILS-ENVOYES-LUS]. `libelles` : noms lisibles des dossiers
+    (Outlook range les siens sous un numéro)."""
+    if libelles is None:
+        libelles = libelles_dossiers_disque(compte) if compte.get("protocole") == "graph" else {}
+    return any(est_dossier_envoyes(n) or nom_est_corbeille(n)
+               for n in (dossier_safe, libelles.get(dossier_safe)) if n)
+
+
+def completer_statuts_lus(compte, dossier, conn, uids_serveur):
+    """[LU-ABSENT] 16/12 : mails du cache sans aucun statut lu / non lu
+    (téléchargés par SynchroniseurCache avant cette date, sans les drapeaux) :
+    la liste du dossier les montrait lus, NON LUS les comptait non lus. Le vrai
+    statut est demandé au serveur (dossier déjà sélectionné) et enregistré.
+    Ne touche jamais un statut déjà connu. Retourne le nombre de mails réglés."""
+    meta, fiable = lire_cache_meta(compte, dossier)
+    if not fiable:
+        return 0
+    sans_statut = sorted((u for u in uids_visibles_en_cache(compte, dossier, meta)
+                          if u.isdigit() and u in uids_serveur
+                          and (meta.get(u) or {}).get("lu") is None), key=int)
+    statuts = {}
+    for i in range(0, len(sans_statut), 500):
+        st, d = conn.uid('fetch', ",".join(sans_statut[i:i + 500]), "(FLAGS)")
+        if st != "OK":
+            continue
+        for part in d or []:
+            brut = part[0] if isinstance(part, tuple) else part
+            if not isinstance(brut, bytes):
+                continue
+            m_uid = re.search(rb"UID\s+(\d+)", brut)
+            m_flags = re.search(rb"FLAGS\s*\(([^)]*)\)", brut)
+            if m_uid and m_flags:
+                statuts[m_uid.group(1).decode()] = b"\\Seen" in m_flags.group(1)
+    if not statuts:
+        return 0
+    nb = 0
+    with _verrou_cache_meta(chemin_cache_meta(compte, dossier)):
+        meta, fiable = lire_cache_meta(compte, dossier)
+        if not fiable:
+            return 0
+        for u in sans_statut:
+            if u in statuts and (meta.get(u) or {}).get("lu") is None:
+                meta[u] = {**(meta.get(u) or {}), "lu": statuts[u]}
+                nb += 1
+        if nb:
+            sauvegarder_cache_meta(compte, dossier, meta)
+    if nb:
+        print(f"[LU-ABSENT] {compte.get('adresse', '?')} {dossier} : statut lu / non lu "
+              f"retrouvé pour {nb} mail(s), dont {sum(1 for v in statuts.values() if not v)} non lu(s)")
+    return nb
+
+
+def reponse_fetch_lu(donnees):
+    """Vrai si \\Seen figure dans une réponse à FETCH (FLAGS BODY.PEEK[]) :
+    selon le serveur, FLAGS arrive avant ou après le corps du mail."""
+    for p in donnees or []:
+        brut = p[0] if isinstance(p, tuple) else p
+        if isinstance(brut, bytes) and b"FLAGS" in brut and b"\\Seen" in brut:
+            return True
+    return False
+
+
+def marquer_doubles_gmail_lus(compte, dossier, uids):
+    """[DOUBLES-GMAIL-LUS] 16/12 : mails supprimés de COURRIER : leur copie dans
+    « Tous les messages » de Gmail, restée sur le disque, ne doit pas revenir en
+    « non lu archivé » tant que la corbeille n'est pas resynchronisée. Cache
+    local seulement. Retourne le nombre de copies marquées lues."""
+    base = os.path.join(DOSSIER_STORAGE, compte.get("adresse", "").replace("@", "_at_"))
+    try:
+        tous = [n for n in os.listdir(base) if _est_tous_les_messages_gmail(n)]
+    except OSError:
+        return 0
+    if not tous:
+        return 0
+    meta_src = lire_cache_meta(compte, dossier)[0]
+    cles = {_cle_mail_meta(meta_src.get(u.decode() if isinstance(u, bytes) else str(u))) for u in uids}
+    cles.discard(None)
+    if not cles:
+        return 0
+    nb = 0
+    for n in tous:
+        meta = lire_cache_meta(compte, n)[0]
+        doubles = [u for u, i in meta.items()
+                   if not (i or {}).get("lu") and _cle_mail_meta(i) in cles]
+        if doubles:
+            nb += marquer_lus_local(compte, n, doubles)
+    return nb
+
+
+_CACHE_NON_LUS_DOSSIER = {}   # (adresse, dossier) -> ((mtime dossier, mtime meta), nb)
+
+
+def non_lus_dossier_disque(compte, dossier_safe):
+    """[NON-LUS-COMPTE] Nombre de non lus d'un dossier (mails visibles et pas
+    marqués lus dans _meta.json), gardé tant que rien n'a changé."""
+    if _est_tous_les_messages_gmail(dossier_safe):
+        return len(uids_non_lus_archives_gmail(compte).get(dossier_safe, ()))
+    rep = os.path.join(DOSSIER_STORAGE, compte["adresse"].replace("@", "_at_"), dossier_safe)
+    chemin_meta = os.path.join(rep, "_meta.json")
+    try:
+        cle_temps = (os.path.getmtime(rep),
+                     os.path.getmtime(chemin_meta) if os.path.exists(chemin_meta) else 0)
+    except OSError:
+        return 0
+    cle = (compte["adresse"], dossier_safe)
+    garde = _CACHE_NON_LUS_DOSSIER.get(cle)
+    if garde and garde[0] == cle_temps:
+        return garde[1]
+    if dossier_sans_non_lus(compte, dossier_safe):   # [NON-LUS-CORBEILLE]
+        _CACHE_NON_LUS_DOSSIER[cle] = (cle_temps, 0)
+        return 0
+    meta, fiable = lire_cache_meta(compte, dossier_safe)
+    uids = uids_visibles_en_cache(compte, dossier_safe, meta)
+    if not fiable and uids:
+        return garde[1] if garde else 0
+    nb = sum(1 for u in uids if not (meta.get(u) or {}).get("lu"))
+    _CACHE_NON_LUS_DOSSIER[cle] = (cle_temps, nb)
+    return nb
+
+
+def libelle_dossier_court(nom):
+    """Nom de dossier lisible : « ACHATS › AMAZON » pour INBOX.DOSSIERS.ACHATS.AMAZON."""
+    if nom == "INBOX":
+        return "Boîte de réception"
+    try:
+        nom = _decoder_nom_dossier(nom)
+    except Exception:
+        pass
+    parties = [p for p in re.split(r"[./]", nom) if p not in ("INBOX", "DOSSIERS", "")]
+    return " › ".join(nom_affichage_dossier(p) for p in parties) if parties else nom
+
+
+def libelles_dossiers_disque(compte):
+    """{dossier sur le disque: nom lisible} d'après l'arborescence gardée sur
+    le disque (indispensable pour Outlook, dont les dossiers sont des numéros)."""
+    res = {}
+    try:
+        _dossiers, tuples = charger_cache_arbo(compte)
+        for nom_affiche, nom_brut in tuples or []:
+            res[nom_dossier_disque(nom_brut)] = libelle_dossier_court(nom_affiche)
+    except Exception:
+        pass
+    return res
+
 
 class ChargeurDossiersOrganiser(QThread):
     """Charge les dossiers IMAP d'un compte pour la boîte Organiser."""
@@ -16949,6 +17835,11 @@ def dossier_est_spam(dossier):
     if isinstance(dossier, bytes):
         dossier = dossier.decode("utf-8", errors="replace")
     nom = str(dossier).lower()
+    # Orange (16/12/2026, bug signalé : ORANGE (1) ici, (0) sur le téléphone) :
+    # « INBOX/QUARANTAINE ». Nom exact du dossier, pas un dossier personnel
+    # dont le nom contiendrait ce mot.
+    if re.search(r"(^|[/._\\])quarantaine$", nom.strip()):
+        return True
     # « unsobox » : Bouygues Télécom (05/12/2026)
     return any(m in nom for m in ("spam", "junk", "pourriel", "indésirable", "indesirable",
                                   "unsobox", "unsolbox"))
@@ -18165,8 +19056,12 @@ class SynchroniseurCache(QThread):
                         ) if data[0] else set()
                         uids_locaux = uids_en_cache(compte, dossier)
                         entetes_seuls = uids_entetes_seuls(compte, dossier)
+                        # tombes : supprimés à l'instant dans COURRIER, pas encore
+                        # partis du serveur [RELEVE-CORBEILLE]
+                        tombes = uids_tombes_cache(compte, dossier)
                         manquants = [u for u in uids_serveur
-                                     if u not in uids_locaux and u not in entetes_seuls]
+                                     if u not in uids_locaux and u not in entetes_seuls
+                                     and u not in tombes]
                         orphelins = [u for u in uids_locaux if u not in uids_serveur]
                         if uids_serveur and entetes_seuls - uids_serveur:
                             retirer_entetes_seuls(compte, dossier, entetes_seuls - uids_serveur)
@@ -18320,6 +19215,10 @@ class SynchroniseurCache(QThread):
                         manquants = sorted(manquants, key=lambda u: int(u) if u.isdigit() else 0,
                                            reverse=True)
                         manquants = basculer_en_entetes(compte, dossier, conn, manquants)
+                        try:
+                            completer_statuts_lus(compte, dossier, conn, uids_serveur)   # [LU-ABSENT]
+                        except Exception as e:
+                            print(f"[LU-ABSENT] {adresse} {dossier} : {type(e).__name__}: {e}")
                         total = len(manquants)
                         for i, uid in enumerate(manquants):
                             if not self._actif:
@@ -18332,9 +19231,12 @@ class SynchroniseurCache(QThread):
                                             f"Téléchargement des nouveaux mails — {_nom_dossier_lisible(dossier)}",
                                             i + 1, total)
                             try:
-                                st3, d3 = conn.uid('fetch', uid.encode(), "(BODY.PEEK[])")
+                                # FLAGS demandé aussi, statut lu écrit AVANT le
+                                # .html (16/12/2026) [LU-ABSENT]
+                                st3, d3 = conn.uid('fetch', uid.encode(), "(FLAGS BODY.PEEK[])")
                                 if st3 == "OK" and d3 and d3[0] and isinstance(d3[0], tuple):
                                     ecrire_cache_eml(compte, dossier, uid, d3[0][1])
+                                    enregistrer_lu_initial(compte, dossier, uid, reponse_fetch_lu(d3))
                                     # HTML généré tout de suite (18/09/2026) :
                                     # sans lui le mail est exclu de la liste du
                                     # dossier jusqu'au prochain lancement.
@@ -18367,9 +19269,13 @@ class SynchroniseurCache(QThread):
 # Journal : [RELEVE-DOSSIERS].
 FICHIER_ETAT_DOSSIERS_RELEVE = os.path.join(DOSSIER_APP, "etat_dossiers_releve.json")
 _VERROU_ETAT_DOSSIERS_RELEVE = _threading.Lock()
-# Drapeaux SPECIAL-USE des dossiers laissés de côté : corbeille, indésirables,
-# et les dossiers virtuels de Gmail qui reprennent les autres en double.
-_DRAPEAUX_DOSSIERS_IGNORES = ("\\noselect", "\\nonexistent", "\\trash", "\\junk",
+# Drapeaux SPECIAL-USE des dossiers laissés de côté : indésirables, et les
+# dossiers virtuels de Gmail qui reprennent les autres en double.
+# [RELEVE-CORBEILLE] 16/12/2026 (demandé) : la corbeille n'est plus laissée de
+# côté. Un mail supprimé ailleurs (téléphone, webmail) disparaissait des
+# « EMAILS DU JOUR » de l'agenda jusqu'à l'ouverture de la corbeille (MEDIA :
+# 3 mails ici, 13 sur le téléphone, corbeille pas relue depuis le 12/12).
+_DRAPEAUX_DOSSIERS_IGNORES = ("\\noselect", "\\nonexistent", "\\junk",
                               "\\all", "\\flagged", "\\important")
 
 
@@ -18380,7 +19286,7 @@ def _dossier_ignore_releve(nom, ligne_list):
     if nom.upper() == "INBOX":
         return True   # relevée à part (ReleveArrierePlan / IDLE)
     n = nom.lower()
-    return _est_corbeille(nom) or any(m in n for m in (
+    return dossier_est_spam(nom) or any(m in n for m in (
         "spam", "junk", "pourriel", "ind&aok-sirable", "indésirable"))
 
 
@@ -18409,6 +19315,8 @@ def _enregistrer_etat_dossiers_releve(adresse, etat_compte):
 class VerificateurDossiers(SynchroniseurCache):
     """Contrôle léger de tous les dossiers d'un compte (hors boîte de
     réception), puis synchro des seuls dossiers qui ont changé."""
+
+    _statuts_controles = set()   # (adresse, dossier) déjà vus depuis le lancement [LU-ABSENT]
 
     def __init__(self, compte):
         super().__init__([compte], {})
@@ -18474,6 +19382,25 @@ class VerificateurDossiers(SynchroniseurCache):
             locaux = uids_en_cache(self.compte, nom) | uids_entetes_seuls(self.compte, nom)
             if len(locaux) != valeurs[0]:
                 changes.append(nom)
+        # [LU-ABSENT] 16/12 : dossiers inchangés contenant des mails sans statut
+        # lu / non lu : synchronisés une fois, pour le demander au serveur
+        # (la synchro ordinaire ne passe pas par les sous-dossiers). Une seule
+        # fois par lancement et par dossier.
+        for nom in etat:
+            if not self._actif:
+                break
+            if (adresse, nom) in self._statuts_controles:
+                continue
+            self._statuts_controles.add((adresse, nom))
+            if nom in changes:
+                continue
+            try:
+                meta, fiable = lire_cache_meta(self.compte, nom)
+                if fiable and any((meta.get(u) or {}).get("lu") is None
+                                  for u in uids_visibles_en_cache(self.compte, nom, meta)):
+                    changes.append(nom)
+            except Exception as e:
+                print(f"[LU-ABSENT] {adresse} {nom} : {type(e).__name__}: {e}")
         print(f"[RELEVE-DOSSIERS] {adresse} : {len(etat)} dossier(s) contrôlé(s), "
               f"{len(changes)} à synchroniser{' : ' + ', '.join(changes) if changes else ''}")
         if changes and self._actif:
@@ -19391,6 +20318,10 @@ class SupprimeurMessages(QThread):
         # "pierre tombale" (voir marquer_tombes_cache) est levée à la fin.
         non_confirmes = {(u.decode() if isinstance(u, bytes) else str(u)) for u in self.uids}
         try:
+            marquer_doubles_gmail_lus(self.compte, self.dossier_imap, self.uids)
+        except Exception as e:
+            print(f"[DOUBLES-GMAIL-LUS] {type(e).__name__}: {e}")
+        try:
             conn = connexion_imap(self.compte)
             conn = _authentifier_connexion_imap(conn, self.compte)
             conn.select(f'"{self.dossier_imap}"')
@@ -19847,6 +20778,37 @@ class DeplaceurMessages(QThread):
         self.compte = compte
         self.dossier_destination_imap = dossier_destination_imap
         self.items_par_dossier_source_imap = items_par_dossier_source_imap
+        # [LU-DEPLACE] 16/12 (bug signalé : mails lus puis glissés dans un
+        # dossier, revenus dans NON LUS) : statut lu relevé dès maintenant,
+        # avant que l'entrée du dossier source ne soit nettoyée.
+        self._lus_source = {}   # (dossier source, uid) -> True / False / None (inconnu)
+        for dossier_src, uids_src in items_par_dossier_source_imap.items():
+            try:
+                meta_src = charger_cache_meta(compte, dossier_src)
+            except Exception:
+                meta_src = {}
+            for u in uids_src:
+                self._lus_source[(dossier_src, u)] = (meta_src.get(u) or {}).get("lu")
+
+    def _transmettre_lu(self, dossier_source, uid_map):
+        """[LU-DEPLACE] Le mail garde son statut lu / non lu dans le dossier
+        d'arrivée. Un statut inconnu n'est pas inventé : la synchro du dossier
+        le demandera au serveur (completer_statuts_lus)."""
+        dest = self.dossier_destination_imap
+        with _verrou_cache_meta(chemin_cache_meta(self.compte, dest)):
+            meta, fiable = lire_cache_meta(self.compte, dest)
+            if not fiable:
+                return
+            modifie = False
+            for uid_src, uid_dest in uid_map.items():
+                lu = self._lus_source.get((dossier_source, uid_src))
+                actuel = (meta.get(uid_dest) or {}).get("lu")
+                if lu is None or actuel is True or actuel == lu:
+                    continue   # jamais lu -> non lu
+                meta[uid_dest] = {**(meta.get(uid_dest) or {}), "lu": bool(lu)}
+                modifie = True
+            if modifie:
+                sauvegarder_cache_meta(self.compte, dest, meta)
 
     def run(self):
         conn = None
@@ -19899,6 +20861,14 @@ class DeplaceurMessages(QThread):
                 for uid_str in uid_strs:
                     try:
                         uid_b = uid_str.encode()
+                        if self._lus_source.get((dossier_source, uid_str)):
+                            # [LU-DEPLACE] mail glissé juste après son ouverture :
+                            # le serveur n'a peut-être pas encore reçu le « lu »,
+                            # et la copie partirait non lue
+                            try:
+                                conn.uid('store', uid_b, "+FLAGS", "\\Seen")
+                            except imaplib.IMAP4.error as e:
+                                print(f"[LU-DEPLACE] UID={uid_str} : « lu » refusé par le serveur ({e})")
                         statut_copie, _ = conn.uid('copy', uid_b, f'"{self.dossier_destination_imap}"')
                         if statut_copie == "OK":
                             conn.uid('store', uid_b, "+FLAGS", "\\Deleted")
@@ -19936,6 +20906,10 @@ class DeplaceurMessages(QThread):
                 # invisible dans la liste du dossier. On copie .eml et .html
                 # sous le NOUVEL UID : le mail apparaît complet à destination,
                 # sans nouveau téléchargement ni génération.
+                try:
+                    self._transmettre_lu(dossier_source, uid_map)   # avant le .html [LU-DEPLACE]
+                except Exception as e:
+                    print(f"[LU-DEPLACE] statut lu non transmis ({type(e).__name__}: {e})")
                 for uid_src_str, uid_dest in uid_map.items():
                     try:
                         import shutil as _shutil_mv
@@ -22665,6 +23639,31 @@ def rechercher_dans_index(saisie, champs, adresses=None, dossier=None, limite=30
         conn.close()
 
 
+def mails_du_jour_dans_index(jour, limite=2000):
+    """[RECHERCHE-PAR-JOUR] 12/12/2026 (demandé) : tous les mails d'un jour
+    (date, heure locale de 0 h à 24 h), tous comptes, tous dossiers, d'après
+    l'index de la recherche globale, du plus ancien au plus récent. Même forme
+    que rechercher_dans_index (trouve_dans vide, groupe None)."""
+    from datetime import datetime as _dt, timedelta as _td
+    if not os.path.exists(FICHIER_INDEX_RECHERCHE):
+        return []
+    debut = _dt(jour.year, jour.month, jour.day).timestamp()
+    fin = (_dt(jour.year, jour.month, jour.day) + _td(days=1)).timestamp()
+    conn = _ouvrir_index_recherche()
+    try:
+        lignes = conn.execute(
+            "SELECT m.id, m.adresse, m.dossier, m.uid, m.date, m.pj, t.de, t.a, t.sujet "
+            "FROM mails m JOIN texte t ON t.rowid = m.id "
+            "WHERE m.ts >= ? AND m.ts < ? ORDER BY m.ts ASC LIMIT ?",
+            (debut, fin, limite)).fetchall()
+    finally:
+        conn.close()
+    return [{"id": ident, "adresse": adresse, "nom_safe": dossier_safe, "uid": uid,
+             "date": date, "a_pj": bool(nb_pj), "de": de or "", "a": a or "",
+             "sujet": sujet or "", "trouve_dans": [], "groupe": None}
+            for ident, adresse, dossier_safe, uid, date, nb_pj, de, a, sujet in lignes]
+
+
 def _classer_resultats_recherche(conn, resultats, termes, champs, colonnes, ids):
     """Groupe de chaque résultat : mots proches (NEAR de FTS5, dans un même
     texte), dont expression exacte (vérifiée en relisant le texte : la
@@ -23193,10 +24192,11 @@ class ServiceRetelechargement(QThread):
                     break
                 uid_str = cle[2]
                 try:
-                    st, d = conn.uid('fetch', uid_str.encode(), "(BODY.PEEK[])")
+                    st, d = conn.uid('fetch', uid_str.encode(), "(FLAGS BODY.PEEK[])")
                     if st == "OK" and d and d[0] and isinstance(d[0], tuple):
                         raw = d[0][1]
                         ecrire_cache_eml(compte, dossier, uid_str, raw)
+                        enregistrer_lu_initial(compte, dossier, uid_str, reponse_fetch_lu(d))   # [LU-ABSENT]
                         self._oublier(cle)
                         print(f"[RETELECHARGEMENT] {adresse} {dossier} UID={uid_str} : téléchargé")
                         if generer_html_cache_eml(compte, dossier, uid_str, raw):
@@ -25256,6 +26256,16 @@ def habiller_calendrier(champ_date):
     cal.setGridVisible(False)
 
 
+def _categories_taches():
+    """[AGENDA-TACHES-CATEGORIES] 15/12/2026 : (module agenda_complet, catégories propres
+    aux tâches : categories_taches.json). (None, []) sans AGENDA (version diffusée)."""
+    try:
+        module = _module_agenda()
+        return module, module.lire_categories_taches(DOSSIER_APP)
+    except Exception:
+        return None, []
+
+
 class DelegueRappelsAgenda(QStyledItemDelegate):
     """Lignes de la liste TODO avec retour à la ligne fiable (12/11/2026).
     Le retour à la ligne natif de QListWidget réservait parfois deux
@@ -25303,6 +26313,15 @@ class DelegueRappelsAgenda(QStyledItemDelegate):
         painter.setFont(self._police(option, index))
         painter.setPen(QColor("white"))
         zone = option.rect.adjusted(self.MARGE, self.MARGE, -self.MARGE, -self.MARGE - 1)
+        # [AGENDA-TACHES-CATEGORIES] 15/12/2026 (demandé) : fond de la couleur de la
+        # catégorie ; ligne sélectionnée : fond rouge habituel, la couleur reste à gauche
+        cat = index.data(Qt.ItemDataRole.UserRole + 2)
+        if cat:
+            if option.state & QStyle.StateFlag.State_Selected:
+                painter.fillRect(QRect(option.rect.left(), option.rect.top(), 4, option.rect.height() - 1), QColor(cat))
+            else:
+                painter.fillRect(option.rect.adjusted(0, 0, 0, -1), QColor(cat))
+                painter.setPen(QColor(index.data(Qt.ItemDataRole.UserRole + 3) or "black"))
         painter.drawText(zone, int(Qt.TextFlag.TextWordWrap | Qt.AlignmentFlag.AlignLeft
                                    | Qt.AlignmentFlag.AlignVCenter), texte)
         painter.restore()
@@ -25319,7 +26338,11 @@ class DialogueAgenda(QDialog):
         self._parent_courrier = parent
         from PySide6.QtWidgets import QLineEdit, QDateEdit, QCheckBox, QFileDialog
         from PySide6.QtCore import QDate
-        self.setWindowTitle("TODO")
+        self.setWindowTitle("TÂCHES")   # 11/12/2026 : TODO rebaptisé TÂCHES
+        # [ICONES-FENETRES] 17/12/2026 (demandé) : icône du raccourci Android
+        _ico = os.path.join(DOSSIER_ICONES, "taches.ico")
+        if os.path.exists(_ico):
+            self.setWindowIcon(QIcon(_ico))
         self.setWindowFlags(
             Qt.WindowType.Window |
             Qt.WindowType.WindowTitleHint |
@@ -25347,11 +26370,18 @@ class DialogueAgenda(QDialog):
 
         self._id_en_cours_edition = None  # None = mode ajout, str = mode modification
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(15, 15, 15, 15)
+        # [AGENDA-TACHES-CATEGORIES] tâches à gauche, section CATÉGORIES à droite
+        # et, dessous, une ligne sur toute la largeur : message à gauche, Fermer à droite
+        cadre = QVBoxLayout(self)
+        cadre.setContentsMargins(15, 15, 15, 15)
+        cadre.setSpacing(10)
+        racine = QHBoxLayout()
+        racine.setSpacing(15)
+        cadre.addLayout(racine, 1)
+        self._section_categories = None
+        layout = QVBoxLayout()
         layout.setSpacing(10)
-
-        layout.addWidget(QLabel("Rappels programmés :"))
+        racine.addLayout(layout, 1)
 
         self.liste = QListWidget()
         # Texte complet, jamais tronqué (12/11/2026, demandé) : la fenêtre
@@ -25375,10 +26405,10 @@ class DialogueAgenda(QDialog):
                 return False
         self._surveillant_largeur = _SurveillantLargeur(self.liste)
         self.liste.viewport().installEventFilter(self._surveillant_largeur)
-        self.liste.itemClicked.connect(self._charger_en_edition)
+        self.liste.itemClicked.connect(self._clic_liste)     # [ENREGISTREMENT-AUTO]
         layout.addWidget(self.liste)
 
-        btn_supprimer = QPushButton("  Supprimer le rappel sélectionné  ")
+        btn_supprimer = QPushButton("  Supprimer la tâche sélectionnée  ")
         btn_supprimer.setStyleSheet(STYLE_BOUTON)
         btn_supprimer.clicked.connect(self._supprimer_selection)
         layout.addWidget(btn_supprimer)
@@ -25388,7 +26418,14 @@ class DialogueAgenda(QDialog):
         ligne_separation.setStyleSheet("background-color: #5a5a5a;")
         layout.addWidget(ligne_separation)
 
-        self.lbl_mode = QLabel("Nouveau rappel :")
+        # [TACHES-SANS-RAPPEL] 15/12/2026 (demandé) : tâche notée, jamais signalée ;
+        # case au-dessus de « Rappel : » (ancien « Nouveau rappel : »)
+        self._case_sans_rappel = QCheckBox("Aucun rappel")
+        self._case_sans_rappel.setToolTip("La tâche reste dans la liste et dans l'agenda,\n"
+                                          "sans fenêtre ni son à l'heure prévue")
+        layout.addWidget(self._case_sans_rappel)
+
+        self.lbl_mode = QLabel("Rappel :")
         layout.addWidget(self.lbl_mode)
 
         ligne_date_heure = QHBoxLayout()
@@ -25434,14 +26471,37 @@ class DialogueAgenda(QDialog):
         ]:
             self.combo_periodicite.addItem(libelle, cle)
         ligne_periodicite.addWidget(self.combo_periodicite)
+        # [AGENDA-TACHES-CATEGORIES] 15/12/2026 (demandé) : catégories propres aux
+        # tâches, gérées dans la section CATÉGORIES à droite de la fenêtre, où la
+        # case cochée donne la catégorie de la tâche (plus de liste ici) ;
+        # rien d'affiché dans un COURRIER sans AGENDA
+        self._module_ag, self._palette_ag = _categories_taches()
+        # [REGLAGES-TACHES-NOTES] 18/12/2026 (demandé) : « Catégorie : [liste] ⚙ » ici ; les
+        # catégories se règlent dans RÉGLAGES TÂCHES (plus de section CATÉGORIES à droite)
+        if self._module_ag is not None and hasattr(self._module_ag, "ChoixCategorie"):
+            ligne_periodicite.addSpacing(12)
+            self._section_categories = self._module_ag.ChoixCategorie(
+                DOSSIER_APP, STYLE_BOUTON, STYLE_BOUTON_JAUNE, STYLE_SCROLLBAR)
+            self._section_categories.change.connect(self._categories_changees)
+            ligne_periodicite.addWidget(self._section_categories)
         ligne_periodicite.addStretch(1)
         layout.addLayout(ligne_periodicite)
 
         # Son de notification agenda
         ligne_son = QHBoxLayout()
+        # [AGENDA-SON-PAR-RAPPEL] 16/12/2026 (demandé) : le son est celui de la tâche du
+        # formulaire. Ancien réglage commun recopié une fois dans les tâches déjà là ;
+        # son_agenda.json ne garde plus que le dernier fichier choisi
         config_son = charger_son_agenda()
+        anciennes = charger_rappels()
+        if any("son" not in r for r in anciennes):
+            for r in anciennes:
+                r["son"] = son_de_tache(r)
+            sauvegarder_rappels(anciennes)
+        if config_son.get("actif"):
+            sauvegarder_son_agenda({"actif": False, "chemin": config_son.get("chemin", "")})
         self._case_son = QCheckBox("Son de rappel :")
-        self._case_son.setChecked(config_son.get("actif", False))
+        self._case_son.setToolTip("Son du rappel de cette tâche")
         ligne_son.addWidget(self._case_son)
         self._champ_son = QLineEdit()
         self._champ_son.setText(config_son.get("chemin", ""))
@@ -25456,6 +26516,7 @@ class DialogueAgenda(QDialog):
             )
             if chemin:
                 self._champ_son.setText(chemin)
+                self._son_change()
         btn_son_fichier.clicked.connect(_choisir_son)
         ligne_son.addWidget(btn_son_fichier)
         btn_son_lire = QPushButton(" ▶ ")
@@ -25470,6 +26531,8 @@ class DialogueAgenda(QDialog):
         btn_son_lire.clicked.connect(_lire_son)
         ligne_son.addWidget(btn_son_lire)
         layout.addLayout(ligne_son)
+        self._case_son.clicked.connect(self._son_change)         # [AGENDA-SON-PAR-RAPPEL]
+        self._champ_son.editingFinished.connect(self._son_change)
 
         ligne_btns = QHBoxLayout()
         self.btn_valider = QPushButton("  Ajouter  ")
@@ -25481,7 +26544,7 @@ class DialogueAgenda(QDialog):
         btn_annuler_edit.clicked.connect(self._annuler_edition)
         btn_fermer = QPushButton("  Fermer  ")
         btn_fermer.setStyleSheet(STYLE_BOUTON)
-        btn_fermer.clicked.connect(self._fermer_avec_sauvegarde_son)
+        btn_fermer.clicked.connect(lambda _=False: self.close())     # → done()
         # 18/11/2026 (demandé) : comme MACROS, MODÈLES, SONS, SPAM et RSS to EMAIL
         btn_synchro_tel = QPushButton("  Synchro COURRIER ANDROID  ")
         btn_synchro_tel.setStyleSheet(STYLE_BOUTON)
@@ -25489,13 +26552,92 @@ class DialogueAgenda(QDialog):
         ligne_btns.addWidget(btn_synchro_tel)   # 18/11/2026 (demandé) : Synchro tout à gauche
         ligne_btns.addWidget(self.btn_valider)
         ligne_btns.addWidget(btn_annuler_edit)
-        ligne_btns.addStretch(1)
-        ligne_btns.addWidget(btn_fermer)
+        # 15/12/2026 (demandé) : pas de ressort, les boutons s'étirent sur toute la ligne
         layout.addLayout(ligne_btns)
 
+        # 15/12/2026 (demandé) : Fermer en bas à droite de la fenêtre, sous
+        # + NOUVELLE CATÉGORIE, elle-même à la hauteur de la ligne Synchro / Ajouter
         self.lbl_statut = QLabel("")
-        layout.addWidget(self.lbl_statut)
+        ligne_fermer = QHBoxLayout()
+        ligne_fermer.addWidget(self.lbl_statut, 1)
+        ligne_fermer.addWidget(btn_fermer)
+        cadre.addLayout(ligne_fermer)
 
+
+        self._ecrit = False              # [ENREGISTREMENT-AUTO] quelque chose a été enregistré
+        self._fermeture_prete = False
+        self._origine = self._formulaire()
+        self._charger_liste()
+
+    # ── [ENREGISTREMENT-AUTO] 16/12/2026 (demandé) : comme NOTES et l'AGENDA, la saisie en
+    # cours est enregistrée sans rien demander (fermeture, autre tâche choisie), et un grand
+    # message « ✓ Tâches sauvegardées » le signale à la fermeture ──
+    DUREE_MESSAGE_SAUVEGARDE_MS = 2500
+
+    def _formulaire(self):
+        return (self.champ_texte.text().strip(), self.champ_date.date().toString("yyyy-MM-dd"),
+                self.combo_heure.text().strip(), self.combo_periodicite.currentData(),
+                self._case_sans_rappel.isChecked(),
+                self._section_categories.choisie() if self._section_categories is not None else None)
+
+    def _enregistrer_en_cours(self):
+        """Faux = impossible (texte vidé, heure illisible) : on reste dessus, la raison est
+        écrite en bas ; « Annuler modification » l'abandonne."""
+        if self._id_en_cours_edition:
+            a_garder = self._formulaire() != self._origine
+        else:
+            a_garder = bool(self.champ_texte.text().strip())
+        return not a_garder or self._valider_rappel()
+
+    def _clic_liste(self, item):
+        id_tache = item.data(Qt.ItemDataRole.UserRole)
+        # différé : l'enregistrement refait la liste (donc l'item cliqué)
+        QTimer.singleShot(0, lambda: self._ouvrir_tache(id_tache))
+
+    def _ouvrir_tache(self, id_tache):
+        possible = id_tache == self._id_en_cours_edition or self._enregistrer_en_cours()
+        cible = id_tache if possible else self._id_en_cours_edition
+        for i in range(self.liste.count()):
+            item = self.liste.item(i)
+            if cible and item.data(Qt.ItemDataRole.UserRole) == cible:
+                self.liste.setCurrentItem(item)
+                if possible and cible != self._id_en_cours_edition:
+                    self._charger_en_edition(item)
+                return
+        self.liste.clearSelection()
+
+    def done(self, resultat):
+        """Fermer, croix et Échap passent tous ici."""
+        if not self._fermeture_prete:
+            if not self._enregistrer_en_cours():
+                return
+            sauvegarder_son_agenda({
+                "actif": False,      # [AGENDA-SON-PAR-RAPPEL] seulement le dernier fichier choisi
+                "chemin": self._champ_son.text().strip(),
+            })
+            if self._ecrit:
+                self._fermeture_prete = True
+                voile = QWidget(self)     # même message que le carnet d'adresses et l'AGENDA
+                voile.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+                voile.setStyleSheet("background-color: rgba(0, 0, 0, 120);")
+                voile.setGeometry(self.rect())
+                disposition = QVBoxLayout(voile)
+                message = QLabel("✓   Tâches sauvegardées")
+                message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                message.setStyleSheet("background-color: #2a2a2a; color: white; border: 3px solid #A52A2A; "
+                                      "padding: 40px 70px; font-family: Verdana; font-size: 24px; font-weight: bold;")
+                disposition.addWidget(message, 0, Qt.AlignmentFlag.AlignCenter)
+                voile.show()
+                voile.raise_()
+                QTimer.singleShot(self.DUREE_MESSAGE_SAUVEGARDE_MS,
+                                  lambda: self.done(resultat) if self.isVisible() else None)
+                return
+        super().done(resultat)
+
+    def _categories_changees(self):
+        """[AGENDA-TACHES-CATEGORIES] couleurs de la liste relues."""
+        self._ecrit = True
+        self._module_ag, self._palette_ag = _categories_taches()
         self._charger_liste()
 
     def _synchro_android_todo(self):
@@ -25508,13 +26650,6 @@ class DialogueAgenda(QDialog):
                 pass
         if hasattr(client, "_synchro_android"):
             client._synchro_android(self, ["todo"], apres=_relire)
-
-    def _fermer_avec_sauvegarde_son(self):
-        sauvegarder_son_agenda({
-            "actif": self._case_son.isChecked(),
-            "chemin": self._champ_son.text().strip(),
-        })
-        self.accept()
 
     def _charger_liste(self):
         self.liste.clear()
@@ -25535,14 +26670,67 @@ class DialogueAgenda(QDialog):
                 "mois": " 🔁 tous les mois",
                 "an": " 🔁 tous les ans",
             }.get(r.get("periodicite", "aucune"), "")
+            if r.get("sans_rappel"):      # [TACHES-SANS-RAPPEL]
+                suffixe_periodicite += " (aucun rappel)"
             item = QListWidgetItem(f"{texte_date} — {r.get('texte', '')}{suffixe_periodicite}")
+            # [AGENDA-CLOCHE] 16/12/2026 (demandé) : texte sans cloche si un rappel est à venir
+            # (les cloches sont posées par _maj_cloches, selon le son)
+            if dt is not None and dt > maintenant and not r.get("sans_rappel"):
+                item.setData(Qt.ItemDataRole.UserRole + 4, item.text())
             item.setData(Qt.ItemDataRole.UserRole, r.get("id"))
             item.setData(Qt.ItemDataRole.UserRole + 1, r)  # stocker le rappel complet pour l'édition
+            if self._palette_ag:      # [AGENDA-TACHES-CATEGORIES] couleur et couleur du texte
+                cat = self._module_ag.couleur_de_tache(r, self._palette_ag)
+                if cat:
+                    item.setData(Qt.ItemDataRole.UserRole + 2, cat)
+                    item.setData(Qt.ItemDataRole.UserRole + 3, self._module_ag.couleur_texte_auto(cat))
             police = item.font()
             police.setBold(dt is not None and dt > maintenant)
             item.setFont(police)
             self.liste.addItem(item)
+        self._maj_cloches()
         self._ajuster_largeur()
+
+    def _maj_cloches(self, *_):
+        """[AGENDA-2-CLOCHES] 16/12/2026 (demandé) : 🔔 = fenêtre de rappel seule,
+        🔔🔔 = fenêtre + son (celui de la tâche, fichier présent). Textes changés sur
+        place : la tâche sélectionnée le reste."""
+        for i in range(self.liste.count()):
+            item = self.liste.item(i)
+            texte = item.data(Qt.ItemDataRole.UserRole + 4)
+            if texte:
+                son = son_de_tache(item.data(Qt.ItemDataRole.UserRole + 1) or {})
+                item.setText(("🔔🔔 " if son and os.path.isfile(son) else "🔔 ") + texte)
+
+    def _son_choisi(self):
+        return self._champ_son.text().strip() if self._case_son.isChecked() else ""
+
+    def _poser_son(self, son):
+        self._case_son.setChecked(bool(son))
+        if son:
+            self._champ_son.setText(son)
+
+    def _son_change(self, *_):
+        """[AGENDA-SON-PAR-RAPPEL] 16/12/2026 (demandé) : tâche sélectionnée = son gardé
+        aussitôt, pour elle seule ; nouvelle tâche = avec le bouton Ajouter. « modifie »
+        n'est pas touché : le téléphone ne connaît pas le son."""
+        son = self._son_choisi()
+        if self._id_en_cours_edition:
+            rappels = charger_rappels()
+            for r in rappels:
+                if r.get("id") == self._id_en_cours_edition and r.get("son") != son:
+                    r["son"] = son
+                    sauvegarder_rappels(rappels)
+                    self._ecrit = True
+                    for i in range(self.liste.count()):
+                        item = self.liste.item(i)
+                        if item.data(Qt.ItemDataRole.UserRole) == self._id_en_cours_edition:
+                            item.setData(Qt.ItemDataRole.UserRole + 1, r)
+                    self._maj_cloches()
+                    break
+        if son and not os.path.isfile(son):
+            self.lbl_statut.setStyleSheet("color: #e08080;")
+            self.lbl_statut.setText("Fichier son introuvable : choisissez-en un avec « Fichier ».")
 
     def _ajuster_largeur(self):
         """Élargit la fenêtre pour que le rappel le plus long tienne sur une
@@ -25592,15 +26780,24 @@ class DialogueAgenda(QDialog):
         self.champ_texte.setText(r.get("texte", ""))
         idx = self.combo_periodicite.findData(r.get("periodicite", "aucune"))
         self.combo_periodicite.setCurrentIndex(max(idx, 0))
+        if self._section_categories is not None:   # [AGENDA-TACHES-CATEGORIES]
+            self._section_categories.choisir(r.get("categorie"))
+        self._case_sans_rappel.setChecked(bool(r.get("sans_rappel")))   # [TACHES-SANS-RAPPEL]
+        self._poser_son(son_de_tache(r))                                # [AGENDA-SON-PAR-RAPPEL]
         self.lbl_mode.setText("Modifier le rappel sélectionné :")
         self.btn_valider.setText("  Modifier  ")
         self.lbl_statut.setText("")
+        self._origine = self._formulaire()         # [ENREGISTREMENT-AUTO]
 
     def _annuler_edition(self):
         self._id_en_cours_edition = None
         self.champ_texte.clear()
         self.combo_periodicite.setCurrentIndex(0)
-        self.lbl_mode.setText("Nouveau rappel :")
+        if self._section_categories is not None:   # [AGENDA-TACHES-CATEGORIES]
+            self._section_categories.choisir(None)
+        self._case_sans_rappel.setChecked(False)   # [TACHES-SANS-RAPPEL]
+        self._poser_son("")                        # [AGENDA-SON-PAR-RAPPEL]
+        self.lbl_mode.setText("Rappel :")
         self.btn_valider.setText("  Ajouter  ")
         self.lbl_statut.setText("")
         self.liste.clearSelection()
@@ -25610,7 +26807,7 @@ class DialogueAgenda(QDialog):
         if not texte:
             self.lbl_statut.setStyleSheet("color: #e08080;")
             self.lbl_statut.setText("Entrez un texte pour le rappel.")
-            return
+            return False
         date_ = self.champ_date.date()
         # rstrip : « 23: » laissé tel quel (deux-points automatiques) = 23:00
         heure_raw = self.combo_heure.text().strip().replace(".", ":").rstrip(":")
@@ -25619,19 +26816,37 @@ class DialogueAgenda(QDialog):
             h, m = int(heure_str.split(":")[0]), int(heure_str.split(":")[1])
         except Exception:
             h, m = 10, 0
-        dt = __import__('datetime').datetime(date_.year(), date_.month(), date_.day(), h, m)
+        try:
+            dt = __import__('datetime').datetime(date_.year(), date_.month(), date_.day(), h, m)
+        except ValueError:                         # 25:00, 12:75…
+            self.lbl_statut.setStyleSheet("color: #e08080;")
+            self.lbl_statut.setText("Heure du rappel non valide.")
+            return False
         periodicite = self.combo_periodicite.currentData()
 
         rappels = charger_rappels()
         if self._id_en_cours_edition:
             # Modification d'un rappel existant
+            # [ENREGISTREMENT-AUTO] texte ou catégorie seuls changés : date et état laissés
+            # tels quels (sinon une tâche passée se signalait de nouveau)
+            formulaire = self._formulaire()
             for r in rappels:
                 if r.get("id") == self._id_en_cours_edition:
-                    r["date_heure"] = dt.isoformat(timespec="minutes")
+                    if formulaire[1:3] != self._origine[1:3]:
+                        r["date_heure"] = dt.isoformat(timespec="minutes")
                     r["texte"] = texte
+                    r["son"] = self._son_choisi()      # [AGENDA-SON-PAR-RAPPEL]
                     r["periodicite"] = periodicite
-                    r["declenche"] = False  # rearmer le rappel si la date a changé
-                    r["vu"] = False  # idem pour le marquage "vu" (14/08/2026)
+                    if self._section_categories is not None:   # [AGENDA-TACHES-CATEGORIES]
+                        r["categorie"] = self._section_categories.choisie()
+                    if formulaire[1:5] != self._origine[1:5]:
+                        r["declenche"] = False  # rearmer le rappel si la date a changé
+                        r["vu"] = False  # idem pour le marquage "vu" (14/08/2026)
+                    # [TACHES-SANS-RAPPEL] déjà « signalée » et « vue » : le téléphone,
+                    # qui ne connaît pas cette case, ne la signale pas non plus
+                    r["sans_rappel"] = self._case_sans_rappel.isChecked()
+                    if r["sans_rappel"]:
+                        r["declenche"] = r["vu"] = True
                     r["modifie"] = maintenant_ms()  # synchro avec le téléphone (16/11/2026)
                     break
             self.lbl_statut.setStyleSheet("color: #80c080;")
@@ -25644,14 +26859,23 @@ class DialogueAgenda(QDialog):
                 "texte": texte,
                 "declenche": False,
                 "periodicite": periodicite,
+                "son": self._son_choisi(),             # [AGENDA-SON-PAR-RAPPEL]
                 "modifie": maintenant_ms(),
             })
+            if self._section_categories is not None:           # [AGENDA-TACHES-CATEGORIES]
+                rappels[-1]["categorie"] = self._section_categories.choisie()
+            if self._case_sans_rappel.isChecked():             # [TACHES-SANS-RAPPEL]
+                rappels[-1].update(sans_rappel=True, declenche=True, vu=True)
             self.lbl_statut.setStyleSheet("color: #80c080;")
             self.lbl_statut.setText("Rappel ajouté.")
 
         sauvegarder_rappels(rappels)
+        self._ecrit = True
+        statut = self.lbl_statut.text()
         self._annuler_edition()
         self._charger_liste()
+        self.lbl_statut.setText(statut)      # « Rappel ajouté / modifié » était effacé aussitôt
+        return True
 
     def _supprimer_selection(self):
         item = self.liste.currentItem()
@@ -25661,6 +26885,7 @@ class DialogueAgenda(QDialog):
         rappels = [r for r in charger_rappels() if r.get("id") != id_a_supprimer]
         sauvegarder_rappels(rappels)
         noter_rappel_supprime(id_a_supprimer)  # supprimé du téléphone aussi à la synchro
+        self._ecrit = True
         self._annuler_edition()
         self._charger_liste()
 
@@ -26043,6 +27268,7 @@ class DialogueAbonnementsRSS(QDialog):
         layout.addLayout(ligne_url_selection)   # 18/11/2026 : la synchro est passée en bas à gauche
 
         self.lbl_statut = QLabel("")
+        self.lbl_statut.setTextFormat(Qt.TextFormat.PlainText)        # [SECURITE-TEXTE-QT] titres de flux
         self.lbl_statut.setStyleSheet("font-family: Verdana; font-size: 11px;")
         layout.addWidget(self.lbl_statut)
 
@@ -29458,6 +30684,8 @@ ROLE_ETAT_IMAGES = Qt.ItemDataRole.UserRole + 15  # None = mail complet ; "defau
 ROLE_COMPTE_MAIL = Qt.ItemDataRole.UserRole + 17
 ROLE_NOM_COMPTE_MAIL = Qt.ItemDataRole.UserRole + 18
 ROLE_LIGNE_NON_LUS = Qt.ItemDataRole.UserRole + 19
+# Arbre des dossiers : nom affiché sans le nombre de non lus [NON-LUS-COMPTE]
+ROLE_NOM_BASE_DOSSIER = Qt.ItemDataRole.UserRole + 41
 
 def libelle_etat_images(etat):
     """Texte (infobulle de la liste, bandeau du panneau de lecture) décrivant
@@ -35973,6 +37201,12 @@ class GestionnaireModeles(QDialog):
         """ + STYLE_BOUTON + STYLE_SCROLLBAR)  # ascenseurs rouges des listes déroulantes (14/10/2026)
 
         self.donnees = charger_modeles()  # {adresse: {"nouveau": html, "reponse": html}}
+        # [MODELES-MODIFIES] (17/12/2026) : la fermeture (et Sauvegarder) écrivait toute la
+        # fenêtre telle qu'ouverte, effaçant un modèle changé ailleurs entre-temps. On n'écrit
+        # plus que les modèles vraiment modifiés ici, par-dessus le fichier relu.
+        # _references : HTML de l'éditeur juste après chargement, normalisé par le navigateur.
+        self._references = {}
+        self._modifies = set()
         self._editeur_deja_cree = False
         self._chargement_termine = False
         self._callback_en_attente_capture = None
@@ -36287,6 +37521,32 @@ class GestionnaireModeles(QDialog):
 
     def _sur_chargement_termine(self, ok):
         self._chargement_termine = bool(ok)
+        if ok:
+            self._prendre_reference()
+
+    def _prendre_reference(self):
+        """[MODELES-MODIFIES] Retient le HTML affiché pour le modèle courant, pour savoir
+        à la capture s'il a été modifié (un modèle seulement regardé n'est jamais réécrit)."""
+        cle = (self.adresse_courante, self.emplacement_courant)
+        self._references.pop(cle, None)
+        def _retenir(html, cle=cle):
+            self._references[cle] = html
+        try:
+            self.webview.page().runJavaScript(
+                "document.getElementById('zone-edition').innerHTML;", 0, _retenir)
+        except Exception:
+            pass
+
+    def _enregistrer_modifies(self):
+        """[MODELES-MODIFIES] Relit le fichier et n'y écrit que les modèles modifiés ici."""
+        frais = charger_modeles()
+        for adr, em in self._modifies:
+            if adr:
+                frais.setdefault(adr, {})[em] = self.donnees.get(adr, {}).get(em, "")
+        if self._modifies:
+            sauvegarder_modeles(frais)
+        self._modifies.clear()
+        self.donnees = frais
 
     def _executer_commande_editeur(self, commande, valeur=None):
         if not self._chargement_termine:
@@ -36500,6 +37760,7 @@ class GestionnaireModeles(QDialog):
             if boite.clickedButton() is not b_remplacer:
                 return
         modeles["reponse"] = source
+        self._modifies.add((self.adresse_courante, "reponse"))
         # Affiche le résultat dans l'onglet Réponse / Transfert
         if self.emplacement_courant == "reponse":
             self._charger_emplacement_actuel()
@@ -36613,7 +37874,8 @@ class GestionnaireModeles(QDialog):
         for _nom, adr in destinations:
             for e in emplacements:
                 self.donnees.setdefault(adr, {})[e] = modeles_source.get(e, "")
-        sauvegarder_modeles(self.donnees)
+                self._modifies.add((adr, e))
+        self._enregistrer_modifies()
         self.lbl_statut.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
         self.lbl_statut.setText(
             f"Modèles copiés vers : {', '.join(n for n, _a in destinations)}.")
@@ -36640,9 +37902,11 @@ class GestionnaireModeles(QDialog):
         if reponse != QMessageBox.StandardButton.Yes:
             return
         self.donnees.setdefault(self.adresse_courante, {})[self.emplacement_courant] = ""
+        self._modifies.add((self.adresse_courante, self.emplacement_courant))
         js = "document.getElementById('zone-edition').innerHTML = '<br>';"
         self.webview.page().runJavaScript(js)
-        sauvegarder_modeles(self.donnees)
+        self._enregistrer_modifies()
+        self._prendre_reference()
         self.lbl_statut.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
         self.lbl_statut.setText(f"Modèle « {nom_emplacement} » supprimé.")
 
@@ -36672,6 +37936,7 @@ class GestionnaireModeles(QDialog):
         if self._chargement_termine:
             js = f"document.getElementById('zone-edition').innerHTML = {json.dumps(html_avec_chip)};"
             self.webview.page().runJavaScript(js)
+            self._prendre_reference()
         self.lbl_statut.setStyleSheet("color: #aaaaaa; font-family: Verdana; font-size: 11px;")
         self.lbl_statut.setText(
             "Le bouton Image insère une image (avec un lien optionnel). "
@@ -36724,6 +37989,9 @@ class GestionnaireModeles(QDialog):
             '{{CURSEUR}}', html or ""
         )
         if self.adresse_courante:
+            cle = (self.adresse_courante, self.emplacement_courant)
+            if self._references.get(cle) != html:
+                self._modifies.add(cle)
             self.donnees.setdefault(self.adresse_courante, {})[self.emplacement_courant] = html_propre
         callback = self._callback_en_attente_capture
         self._callback_en_attente_capture = None
@@ -36733,7 +38001,7 @@ class GestionnaireModeles(QDialog):
         self._capturer_puis(self._ecrire_sur_disque)
 
     def _ecrire_sur_disque(self):
-        sauvegarder_modeles(self.donnees)
+        self._enregistrer_modifies()
         self.lbl_statut.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
         self.lbl_statut.setText("Modèles sauvegardés.")
 
@@ -36772,7 +38040,7 @@ class GestionnaireModeles(QDialog):
         self._capturer_puis(self._finir_fermeture)
 
     def _finir_fermeture(self):
-        sauvegarder_modeles(self.donnees)
+        self._enregistrer_modifies()
         self.close()
 
 TEXTE_LICENCE_COMPLET = """PolyForm Noncommercial License 1.0.0
@@ -37882,7 +39150,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.109")
+        self.setWindowTitle("COURRIER ADRIEN 1.110")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -38818,25 +40086,38 @@ class ClientMail(QMainWindow):
         self._btn_sms = btn_sms
         layout_haut.addSpacing(3)
 
-        btn_agenda = QPushButton("TODO")
+        # [AGENDA-TACHES] 11/12/2026 : TODO rebaptisé TÂCHES. Le bouton reste
+        # dans les builds tant que l'AGENDA n'est pas achevé ; là où AGENDA
+        # existe (agenda_complet.py à côté), TÂCHES s'ouvre depuis l'agenda
+        # et le bouton est seulement masqué (_btn_agenda sert encore à l'orange).
+        btn_agenda = QPushButton("TÂCHES")
         btn_agenda.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_agenda.clicked.connect(self._suivre_fenetre(btn_agenda, self.ouvrir_agenda))
-        layout_haut.addWidget(btn_agenda)
         self._btn_agenda = btn_agenda
-        layout_haut.addSpacing(3)
+        if agenda_complet_present():                 # [AGENDA-DANS-LA-BUILD]
+            btn_agenda.setParent(self)
+            btn_agenda.hide()
+        else:
+            layout_haut.addWidget(btn_agenda)
+            layout_haut.addSpacing(3)
+            self._widgets_modulables["taches"] = [btn_agenda]     # [MODE-AGENDA]
 
         # [AGENDA-COMPLET] 08/12/2026, demandé : agenda en mode tableur (essai
         # en local seulement). agenda_complet.py n'est pas embarqué par la
         # build : le bouton n'existe que si le fichier est à côté de courrier.py.
         self._fenetre_agenda_complet = None
-        if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "agenda_complet.py")):
-            btn_agenda_complet = QPushButton("AGENDA")
+        if agenda_complet_present():                 # [AGENDA-DANS-LA-BUILD]
+            # 18/12/2026 (demandé) : « AGENDA-TÂCHES-NOTES » (TÂCHES et NOTES s'ouvrent
+            # dans l'agenda) ; un nom décoché dans MODE disparaît (_nommer_bouton_agenda)
+            btn_agenda_complet = QPushButton("AGENDA-TÂCHES-NOTES")
             btn_agenda_complet.setStyleSheet(STYLE_BOUTON_HAUT)
-            btn_agenda_complet.setToolTip("Agenda (essai) : vues tableur, semaine, mois, année")
+            btn_agenda_complet.setToolTip("Agenda, tâches et notes : jour, semaine, mois, année")
+            self._btn_agenda_complet = btn_agenda_complet
             btn_agenda_complet.clicked.connect(
                 self._suivre_fenetre(btn_agenda_complet, self.ouvrir_agenda_complet))
             layout_haut.addWidget(btn_agenda_complet)
             layout_haut.addSpacing(3)
+            self._widgets_modulables["agenda"] = [btn_agenda_complet]     # [MODE-AGENDA]
 
         self.btn_tri = QPushButton("CHRONO")
         self.btn_tri.setStyleSheet(STYLE_BOUTON_HAUT)
@@ -39393,6 +40674,17 @@ class ClientMail(QMainWindow):
         layout_btn_compte.addWidget(self.btn_dossier_monter, 0)
         layout_btn_compte.addWidget(self.btn_dossier_descendre, 0)
         layout_dossiers.addWidget(conteneur_btn_compte)
+        # NON LUS du compte affiché [NON-LUS-COMPTE] (12/12/2026, demandé) :
+        # hors de l'arbre, pour ne rien changer à l'ordre ni au glisser des
+        # dossiers ; même aspect qu'une ligne de l'arbre
+        self.btn_non_lus_compte = QPushButton("  NON LUS")
+        self.btn_non_lus_compte.setFixedHeight(26)
+        self.btn_non_lus_compte.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_non_lus_compte.setToolTip("Les mails non lus de la boîte de réception de ce compte")
+        self.btn_non_lus_compte.clicked.connect(self._ouvrir_non_lus_du_compte)
+        self.btn_non_lus_compte.setVisible(False)   # réglé par compte : _maj_btn_non_lus_compte
+        self._style_btn_non_lus_compte(False, False)
+        layout_dossiers.addWidget(self.btn_non_lus_compte)
         self.arbre_dossiers = ArbreDossiers()
         self.arbre_dossiers.mail_depose.connect(self.deplacer_mail_vers_dossier)
         self.arbre_dossiers.dossier_reordonne.connect(self._sur_dossier_glisse)
@@ -39461,6 +40753,7 @@ class ClientMail(QMainWindow):
         layout_messages.setContentsMargins(0, 0, 0, 0)
         layout_messages.setSpacing(0)
         self.lbl_messages = QLabel("  Messages")
+        self.lbl_messages.setTextFormat(Qt.TextFormat.PlainText)      # [SECURITE-TEXTE-QT]
         self.lbl_messages.setFixedHeight(28)
         self.lbl_messages.setStyleSheet("background-color: #1a1a1a; color: #aaaaaa; font-family: Verdana; font-size: 11px; font-weight: bold;")
         # Réglage « Garder » à droite du bandeau (16/10/2026), visible
@@ -39478,6 +40771,15 @@ class ClientMail(QMainWindow):
         lay_bandeau.setContentsMargins(0, 0, 4, 0)
         lay_bandeau.setSpacing(4)
         lay_bandeau.addWidget(self.lbl_messages, 1)
+        # [TOUT-LU] 12/12/2026 (demandé) : marquer lus d'un coup les mails
+        # non lus de la liste affichée (ou seulement ceux sélectionnés)
+        self.btn_tout_lu = QPushButton("TOUT LU")
+        self.btn_tout_lu.setStyleSheet(STYLE_BOUTON.replace("padding: 5px 12px", "padding: 2px 8px"))
+        self.btn_tout_lu.setFixedHeight(22)
+        self.btn_tout_lu.setToolTip("Marquer comme lus les mails non lus de cette liste\n"
+                                    "(seulement ceux sélectionnés, s'il y en a plusieurs)")
+        self.btn_tout_lu.clicked.connect(self.marquer_tout_lu)
+        lay_bandeau.addWidget(self.btn_tout_lu)
         style_champ = ("background-color: #2a2a2a; color: white; border: 1px solid #5a5a5a; "
                        "font-family: Verdana; font-size: 11px; padding: 1px 3px;")
         self.lbl_limite_dossier = QLabel("Garder :")
@@ -40870,6 +42172,7 @@ if (typeof module === 'object') {
         layout_zone_gauche.addWidget(self._btn_non_spam)
 
         self.label_statut = QLabel("Connexion en cours...")
+        self.label_statut.setTextFormat(Qt.TextFormat.PlainText)      # [SECURITE-TEXTE-QT]
         self.label_statut.setStyleSheet("color: white; font-family: Verdana; font-size: 11px; font-weight: bold;")
         # Correctif bug de largeur bloquée (01/09/2026) : un QLabel sans
         # wordWrap a une minimumSizeHint égale à la largeur de son texte
@@ -41036,6 +42339,8 @@ if (typeof module === 'object') {
         self._relais_macros = _RelaisMacros(self)
         self._relais_macros.changees.connect(lambda: self._regenerer_boutons_macros())
         _relais_macros[0] = self._relais_macros
+        self._relais_agenda = _RelaisAgenda(self)     # [AGENDA-SYNCHRO-OUVERT] 17/12/2026
+        _relais_agenda[0] = self._relais_agenda
 
         btn_delai = QPushButton("DÉLAI")
         # Orange (25/10/2026, demandé) comme BADGE et NAVIGATEUR 2 cochés dans
@@ -41165,6 +42470,7 @@ if (typeof module === 'object') {
         layout_envoi_differe = QHBoxLayout(self._barre_envoi_differe)
         layout_envoi_differe.setContentsMargins(8, 0, 8, 0)
         self._lbl_file_envoi = QLabel("")
+        self._lbl_file_envoi.setTextFormat(Qt.TextFormat.PlainText)   # [SECURITE-TEXTE-QT] sujets de mails
         self._lbl_file_envoi.setStyleSheet("color: #ffcc44; font-family: Verdana; font-size: 11px; font-weight: bold;")
         self._lbl_file_envoi.setCursor(Qt.CursorShape.PointingHandCursor)
         self._lbl_file_envoi.mousePressEvent = lambda event: self._clic_file_envoi()
@@ -41520,6 +42826,7 @@ if (typeof module === 'object') {
         if not depuis_cache and self.sender() is not getattr(self, 'chargeur_dossiers', None):
             return
         self._map_imap = {nom_affiche: nom_brut for nom_affiche, nom_brut in tuples}
+        self._appliquer_non_lus_dossiers()   # [NON-LUS-COMPTE] noms réels connus
         # Sauvegarder sur disque UNIQUEMENT un résultat réel (pas un
         # simple rechargement du cache lui-même, qui ne changerait rien)
         # — voir _chemin_cache_arbo. self.dossiers_imap vient d'être posé
@@ -41640,6 +42947,7 @@ if (typeof module === 'object') {
                     self.arbre_dossiers.setItemWidget(noeud, 0, ligne)
                 else:
                     noeud.setText(0, f"  {nom_affiche}")
+                    noeud.setData(0, ROLE_NOM_BASE_DOSSIER, nom_affiche)   # [NON-LUS-COMPTE]
                     if not icone_dossier.isNull():
                         noeud.setIcon(0, icone_dossier)
 
@@ -41648,6 +42956,10 @@ if (typeof module === 'object') {
             noeuds[d] = noeud
 
         self.arbre_dossiers.blockSignals(False)
+        # [NON-LUS-COMPTE] nombres de non lus : les derniers connus tout de
+        # suite, puis recomptés
+        self._appliquer_non_lus_dossiers()
+        self._lancer_compteur_non_lus_dossiers()
 
     def _verifier_idle(self):
         """Watchdog : force le redémarrage d'IDLE toutes les 5 minutes."""
@@ -42256,6 +43568,7 @@ if (typeof module === 'object') {
         self._verificateurs_dossiers[adresse] = t
         t.finished.connect(lambda a=adresse, th=t: self._verificateurs_dossiers.pop(a, None)
                            if self._verificateurs_dossiers.get(a) is th else None)
+        t.termine.connect(self._maj_compteurs_non_lus)   # statuts rattrapés [LU-ABSENT]
         t.start()
 
     def _notifier_compte_arriere_plan(self, compte):
@@ -43716,15 +45029,107 @@ if (typeof module === 'object') {
         dlg.show()
         self._conserver_fenetre_secondaire(dlg)
 
+    @staticmethod
+    def _taches_charger_en_edition(dlg, id_modifier):
+        """[AGENDA-TACHES-MODIFIER] 11/12/2026 : sélectionne la tâche id_modifier
+        dans la fenêtre TÂCHES et la place dans le formulaire (mode Modifier)."""
+        if not id_modifier:
+            return
+        for i in range(dlg.liste.count()):
+            it = dlg.liste.item(i)
+            if it.data(Qt.ItemDataRole.UserRole) == id_modifier:
+                dlg.liste.setCurrentItem(it)
+                dlg.liste.scrollToItem(it)
+                dlg._charger_en_edition(it)
+                dlg.champ_texte.setFocus()
+                return
+
+    def supprimer_tache(self, id_tache):
+        """[AGENDA-TACHES-SUPPR] 11/12/2026 (demandé) : suppression d'une tâche
+        depuis l'AGENDA (Suppr, clic droit ou bouton SUPPRIMER). Même chemin
+        que « Supprimer le rappel sélectionné » de la fenêtre TÂCHES
+        (le téléphone l'efface aussi à la synchro)."""
+        if not id_tache:
+            return
+        rappels = [r for r in charger_rappels() if r.get("id") != id_tache]
+        sauvegarder_rappels(rappels)
+        noter_rappel_supprime(id_tache)
+        dlg = getattr(self, "_fenetre_taches", None)
+        try:
+            if dlg is not None and dlg.isVisible():
+                dlg._annuler_edition()
+                dlg._charger_liste()
+        except RuntimeError:
+            pass
+
+    def definir_categorie_tache(self, id_tache, id_categorie):
+        """[AGENDA-TACHES-CATEGORIES] 15/12/2026 (demandé) : catégorie d'une tâche
+        choisie au clic droit dans l'AGENDA. « modifie » n'est pas touché : le
+        téléphone ne connaît pas la catégorie, sa version ne doit pas être écrasée."""
+        rappels = charger_rappels()
+        for r in rappels:
+            if r.get("id") == id_tache:
+                r["categorie"] = id_categorie
+                sauvegarder_rappels(rappels)
+                break
+        dlg = getattr(self, "_fenetre_taches", None)
+        try:
+            if dlg is not None and dlg.isVisible():
+                dlg._annuler_edition()
+                dlg._charger_liste()
+        except RuntimeError:
+            pass
+
+    def ouvrir_taches(self, apres=None, id_modifier=None):
+        """[AGENDA-TACHES] 11/12/2026 : bouton NOUVELLE TÂCHE de l'AGENDA. Même
+        fenêtre que l'ancien bouton TODO (DialogueAgenda), une seule à la
+        fois ; apres() est appelé à sa fermeture (l'agenda relit sa liste).
+        id_modifier : tâche à ouvrir directement en modification (bouton
+        MODIFIER ou clic droit → Modifier de l'AGENDA)."""
+        dlg = getattr(self, "_fenetre_taches", None)
+        try:
+            if dlg is not None and dlg.isVisible():
+                if dlg.isMinimized():
+                    dlg.showNormal()
+                dlg.raise_()
+                dlg.activateWindow()
+                if id_modifier and dlg._enregistrer_en_cours():     # [ENREGISTREMENT-AUTO]
+                    dlg._charger_liste()
+                    self._taches_charger_en_edition(dlg, id_modifier)
+                return
+        except RuntimeError:   # fenêtre déjà détruite côté Qt
+            pass
+        dlg = DialogueAgenda(self)
+        self._taches_charger_en_edition(dlg, id_modifier)
+
+        def _fermee(_code):
+            self._maj_boutons_actifs()
+            if apres is not None:
+                try:
+                    apres()
+                except RuntimeError:   # agenda fermé entre-temps
+                    pass
+        dlg.finished.connect(_fermee)
+        self._fenetre_taches = dlg
+        dlg.show()
+        self._conserver_fenetre_secondaire(dlg)
+
     def ouvrir_agenda_complet(self):
         """[AGENDA-COMPLET] Fenêtre AGENDA (agenda_complet.py, en local
         seulement). Une seule fenêtre : un 2e clic la ramène devant."""
         f = getattr(self, "_fenetre_agenda_complet", None)
         if f is not None and f.isVisible():
-            if f.isMinimized():
-                f.showNormal()
+            # 11/12/2026 (signalé : AGENDA réduit ne revenait plus devant) :
+            # on enlève seulement l'état « réduit » (agrandie, elle le reste)
+            # puis SW_RESTORE + premier plan forcé par Windows, comme ailleurs.
+            if f.isMinimized() or (f.windowState() & Qt.WindowState.WindowMinimized):
+                f.setWindowState((f.windowState() & ~Qt.WindowState.WindowMinimized)
+                                 | Qt.WindowState.WindowActive)
+            f.show()
             f.raise_()
             f.activateWindow()
+            if sys.platform == "win32":
+                forcer_focus_fenetre(f.winId())
             return
         try:
             # COURRIER.exe lance courrier.py par runpy : son dossier n'est pas
@@ -43736,8 +45141,13 @@ if (typeof module === 'object') {
             import agenda_complet
             # Rechargé à chaque ouverture (essai au fil de l'eau) : une
             # retouche de agenda_complet.py se voit en rouvrant la fenêtre,
-            # sans relancer COURRIER.
-            agenda_complet = importlib.reload(agenda_complet)
+            # sans relancer COURRIER. [AGENDA-DANS-LA-BUILD] pas dans l'exe
+            # (module embarqué : rien à relire).
+            if not getattr(sys, "frozen", False):
+                agenda_complet = importlib.reload(agenda_complet)
+            # [VERSION-SANS-TABLEUR] version des utilisateurs : agenda neuf sans
+            # compteurs ni import de l'ancien fichier .xlsx, années créées sans question
+            agenda_complet.VERSION_UTILISATEURS = not AGENDA_TABLEUR_DISPONIBLE
         except Exception as e:
             from PySide6.QtWidgets import QMessageBox
             print(f"[AGENDA-COMPLET] module indisponible : {e}")
@@ -43749,6 +45159,25 @@ if (typeof module === 'object') {
                     "scrollbar": STYLE_SCROLLBAR},
             parent_courrier=self)
         self._fenetre_agenda_complet = f
+        # [AGENDA-SYNCHRO-OUVERT] 17/12/2026 : synchro acceptée fenêtre ouverte ; elle valide la case
+        # en cours avant la fusion (attente bloquante du fil de synchro) et relit l'agenda après
+        _AGENDA_OUVERT[0] = True
+        relais = getattr(self, "_relais_agenda", None)
+        if relais is not None:
+            relais.enregistrer_fenetre.connect(f.enregistrer_pour_synchro,
+                                               Qt.ConnectionType.BlockingQueuedConnection)
+            relais.changees.connect(f.relire_apres_synchro)
+
+        def _agenda_ferme(*_, fen=f):
+            _AGENDA_OUVERT[0] = False
+            if relais is not None:
+                for sig, slot in ((relais.enregistrer_fenetre, fen.enregistrer_pour_synchro),
+                                  (relais.changees, fen.relire_apres_synchro)):
+                    try:
+                        sig.disconnect(slot)
+                    except (RuntimeError, TypeError):
+                        pass
+        f.finished.connect(_agenda_ferme)
         f.show()
         self._conserver_fenetre_secondaire(f)
 
@@ -43923,6 +45352,34 @@ if (typeof module === 'object') {
         libelle = "MODE " + MODES_AFFICHAGE[config["mode"]]
         if self.btn_mode.text() != libelle:
             self.btn_mode.setText(libelle)
+        # [MODE-AGENDA] 17/12/2026 : TÂCHES, NOTES, TABLEUR et COMPTEURS de l'agenda
+        # ouvert suivent — SEULEMENT quand ce qui est caché change : cette fonction
+        # est appelée sans cesse (_maj_boutons_actifs_rapides) et rafraîchir
+        # l'agenda à chaque fois (mails du jour compris) figeait COURRIER au
+        # démarrage (17/12/2026 : fenêtre qui ne s'ouvrait plus).
+        if caches == getattr(self, "_caches_mode_agenda", None):
+            return
+        self._caches_mode_agenda = set(caches)
+        # 18/12/2026 (demandé) : nom du bouton selon ce que MODE laisse affiché
+        b = getattr(self, "_btn_agenda_complet", None)
+        if b is not None:
+            b.setText("-".join(["AGENDA"] + [n for k, n in (("taches", "TÂCHES"), ("notes", "NOTES"))
+                                               if k not in caches]))
+        f = getattr(self, "_fenetre_agenda_complet", None)
+        if f is not None and hasattr(f, "appliquer_mode"):
+            try:
+                f.appliquer_mode()
+            except Exception as e:
+                print(f"[MODE-AGENDA] {e}")
+
+    def elements_caches_mode(self):
+        """[MODE-AGENDA] clés cachées par le mode d'affichage (lu par l'agenda)."""
+        if not hasattr(self, "_config_mode_affichage"):
+            self._config_mode_affichage = charger_mode_affichage()
+        caches = set(boutons_caches_du_mode(self._config_mode_affichage))
+        if not AGENDA_TABLEUR_DISPONIBLE:            # [VERSION-SANS-TABLEUR]
+            caches |= {"tableur", "sans_tableur"}
+        return caches
 
     def _verifier_rss_arriere_plan(self):
         """Déclenchée par le minuteur toutes les 30 minutes (18/08/2026) —
@@ -44083,7 +45540,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.109 du 10/12/2026 à 15h53")
+        lbl_version = QLabel("Version 1.110 du 18/12/2026 à 12h30")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -44182,6 +45639,84 @@ if (typeof module === 'object') {
             print(f"[ADRESSES-DEBUG] Exception à l'ouverture : {type(e).__name__}: {e}")
             print(traceback.format_exc())
 
+    def _verifier_alarmes_evenements(self):
+        """[AGENDA-ALARME] 14/12/2026 (demandé) : pop-up des rendez-vous de l'AGENDA qui ont
+        une alarme. Fenêtre ]dernier contrôle, maintenant], au plus un jour en arrière (alarmes
+        passées COURRIER fermé : rattrapées au démarrage). Dernier contrôle gardé dans
+        alarmes_agenda.json."""
+        if not agenda_complet_present():             # [AGENDA-DANS-LA-BUILD]
+            return
+        maintenant = datetime.datetime.now()
+        fichier = os.path.join(DOSSIER_APP, "alarmes_agenda.json")
+        try:
+            with open(fichier, "r", encoding="utf-8") as f:
+                dernier = datetime.datetime.fromisoformat(json.load(f)["dernier"])
+        except Exception:
+            dernier = maintenant
+        try:
+            with open(fichier, "w", encoding="utf-8") as f:
+                json.dump({"dernier": maintenant.isoformat(timespec="seconds")}, f)
+        except OSError:
+            pass
+        de = max(dernier, maintenant - datetime.timedelta(days=1))
+        if de >= maintenant:
+            return
+        try:
+            dossier = os.path.dirname(os.path.abspath(__file__))
+            if dossier not in sys.path:
+                sys.path.append(dossier)
+            import agenda_complet
+            arrivees = agenda_complet.alarmes_entre(DOSSIER_APP, de, maintenant)
+        except Exception as e:
+            print(f"[AGENDA-ALARME] {e}")
+            return
+        if arrivees:
+            self._afficher_popup_evenements(arrivees)
+
+    def _afficher_popup_evenements(self, arrivees):
+        from PySide6.QtWidgets import QVBoxLayout, QLabel, QHBoxLayout
+        # [AGENDA-SON] 16/12/2026 (demandé) : son choisi dans la fenêtre du rendez-vous ;
+        # même présentation que les rappels de TÂCHES et de NOTES (_afficher_popup_rappels)
+        jouer_premier_son([ev.get("son") for _m, _a, ev in arrivees])     # [AGENDA-SON-PAR-RAPPEL]
+        boite = QWidget(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
+        boite.setWindowTitle("AGENDA — Rappel")
+        boite.setMinimumWidth(360)
+        boite.setStyleSheet("QWidget { background-color: #2a2a2a; color: white; font-family: Verdana; font-size: 12px; }"
+                            + STYLE_BOUTON)
+        lay = QVBoxLayout(boite)
+        lay.setContentsMargins(18, 14, 18, 14)
+        lay.setSpacing(10)
+        t = QLabel("🔔  Rappel AGENDA")
+        t.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 14px;")
+        lay.addWidget(t)
+        jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+        for _moment, agenda, ev in arrivees:
+            d = ev["debut"]
+            quand = f"{jours[d.weekday()]} {d.strftime('%d/%m/%Y')}" + (f"  {ev['heure']}" if ev["heure"] else "")
+            texte = f"<b>{html.escape(ev['titre'])}</b>" + (f"  —  {html.escape(ev['lieu'])}" if ev["lieu"] else "")
+            texte += f"<br><span style='color:#F5DEB3'>{html.escape(quand)}</span>"
+            if agenda.upper() != "AGENDA":
+                texte += f"  <span style='color:#999'>({html.escape(agenda)})</span>"
+            if ev.get("desc"):
+                texte += "<br><span style='color:#bbb'>" + html.escape(ev["desc"][:300]).replace("\n", "<br>") + "</span>"
+            l = QLabel(texte)
+            l.setWordWrap(True)
+            l.setTextFormat(Qt.TextFormat.RichText)
+            lay.addWidget(l)
+        h = QHBoxLayout()
+        h.addStretch(1)
+        ok = QPushButton("OK")
+        ok.clicked.connect(boite.close)
+        h.addWidget(ok)
+        lay.addLayout(h)
+        boite.adjustSize()
+        if not hasattr(self, "_popups_evenements"):
+            self._popups_evenements = []
+        self._popups_evenements = [b for b in self._popups_evenements if b.isVisible()] + [boite]
+        boite.show()
+        boite.raise_()
+        boite.activateWindow()
+
     def _verifier_rappels_agenda(self):
         """Vérifie si un ou plusieurs rappels sont arrivés à échéance.
         Base de travail : le pop-up affiche TOUJOURS la liste complète des
@@ -44196,6 +45731,14 @@ if (typeof module === 'object') {
         comme déjà signalés (pour ne pas re-déclencher un pop-up à chaque
         vérification), et ils restent visibles dans la liste de l'agenda
         avec leur date d'origine, à supprimer manuellement si besoin."""
+        try:
+            self._verifier_alarmes_evenements()      # [AGENDA-ALARME] 14/12/2026
+        except Exception as e:
+            print(f"[AGENDA-ALARME] {e}")
+        try:
+            self._verifier_rappels_notes()           # [AGENDA-NOTES-RAPPELS] 15/12/2026
+        except Exception as e:
+            print(f"[AGENDA-NOTES-RAPPELS] {e}")
         maintenant = datetime.datetime.now()
         rappels = charger_rappels()
         nouveau_declenchement = False
@@ -44211,6 +45754,23 @@ if (typeof module === 'object') {
         # de se déclencher pour les montrer quelle que soit leur date.
         juste_declenches = []
         for r in rappels:
+            if r.get("sans_rappel"):
+                # [TACHES-SANS-RAPPEL] 15/12/2026 (demandé) : ni fenêtre ni son ;
+                # récurrente, elle avance en silence à sa prochaine date
+                if not (r.get("declenche") and r.get("vu")):
+                    r["declenche"] = r["vu"] = True
+                    modifie = True
+                if r.get("periodicite") in ("jour", "semaine", "mois", "an"):
+                    try:
+                        dt = datetime.datetime.fromisoformat(r["date_heure"])
+                        if dt <= maintenant:
+                            while dt <= maintenant:
+                                dt = prochaine_occurrence(dt, r["periodicite"])
+                            r["date_heure"] = dt.isoformat(timespec="minutes")
+                            modifie = True
+                    except Exception:
+                        pass
+                continue
             if r.get("declenche"):
                 continue
             try:
@@ -44219,6 +45779,9 @@ if (typeof module === 'object') {
                 continue
             if dt <= maintenant:
                 r["declenche"] = True
+                # 16/12/2026 : le OK de la fois précédente arrive après le réarmement et
+                # laissait « vu » : une tâche répétée n'était montrée qu'une fois sur deux
+                r["vu"] = False
                 nouveau_declenchement = True
                 modifie = True
                 juste_declenches.append(r)
@@ -44262,6 +45825,8 @@ if (typeof module === 'object') {
                         pass
                 self._popups_agenda = []
 
+            # son : seulement celui des tâches qui viennent d'arriver à l'heure
+            jouer_premier_son([son_de_tache(r) for r in juste_declenches])
             self._afficher_popup_rappels(du_jour_echus)
 
         # Réarmement des rappels récurrents : avance maintenant vers la
@@ -44280,11 +45845,49 @@ if (typeof module === 'object') {
                     pass
         sauvegarder_rappels(rappels)
 
-    def _afficher_popup_rappels(self, rappels):
+    def outils_notes(self):
+        """[AGENDA-NOTES-RAPPELS] 15/12/2026 : fonctions d'ici utilisées par la fenêtre
+        NOTES (notes_ag.py), pour ne pas les recopier."""
+        return {"habiller_calendrier": habiller_calendrier, "saisie_heure_auto": saisie_heure_auto,
+                "jouer_fichier_son": jouer_fichier_son}
+
+    def _verifier_rappels_notes(self):
+        """[AGENDA-NOTES-RAPPELS] 15/12/2026 (demandé) : rappels des NOTES, même fenêtre que
+        ceux des TÂCHES. Rien sans notes_ag.py (version diffusée)."""
+        dossier = os.path.dirname(os.path.abspath(__file__))
+        if not module_local_present("notes_ag"):     # [AGENDA-DANS-LA-BUILD]
+            return
+        if dossier not in sys.path:
+            sys.path.append(dossier)
+        import notes_ag
+        echus = notes_ag.rappels_echus(DOSSIER_APP, datetime.datetime.now(), prochaine_occurrence)
+        if not echus:
+            return
+        for ancienne in list(getattr(self, "_popups_notes", [])):
+            try:
+                ancienne.close()
+            except Exception:
+                pass
+        self._popups_notes = []
+        jouer_premier_son([e.get("son") for e in echus])     # [AGENDA-SON-PAR-RAPPEL]
+        self._afficher_popup_rappels(echus, notes_ag)
+        self._relire_fenetre_notes()
+
+    def _relire_fenetre_notes(self):
+        """Fenêtre NOTES ouverte : dates relues après un rappel ou un report."""
+        f = getattr(self, "_fenetre_notes_ag", None)
+        try:
+            if f is not None and f.isVisible():
+                f.relire()
+        except RuntimeError:   # détruite côté Qt
+            pass
+
+    def _afficher_popup_rappels(self, rappels, notes_ag=None):
+        """notes_ag (le module) : rappels de NOTES ; None : rappels de TÂCHES."""
         from PySide6.QtWidgets import QVBoxLayout, QLabel, QHBoxLayout, QComboBox, QCheckBox
-        jouer_son_agenda()
+        nom_module = "TÂCHES" if notes_ag is None else "NOTES"
         boite = QWidget(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
-        boite.setWindowTitle("TODO — Rappel")
+        boite.setWindowTitle(f"{nom_module} — Rappel")
         # Taille adaptée au contenu (14/08/2026, demandé par l'utilisateur —
         # avant, une taille fixe 480x520 laissait un grand vide pour un
         # rappel court). Largeur minimale conservée pour ne pas tomber dans
@@ -44297,7 +45900,7 @@ if (typeof module === 'object') {
         layout = QVBoxLayout(boite)
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(10)
-        lbl_titre = QLabel("⏰  Rappel TODO")
+        lbl_titre = QLabel(f"🔔  Rappel {nom_module}")
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 14px;")
         layout.addWidget(lbl_titre)
         def _fmt(r):
@@ -44446,6 +46049,9 @@ if (typeof module === 'object') {
             une fermeture accidentelle."""
             if not ids:
                 return
+            if notes_ag is not None:
+                notes_ag.traiter_rappels(DOSSIER_APP, vus=ids)
+                return
             tous = charger_rappels()
             for r in tous:
                 if r.get("id") in ids:
@@ -44454,8 +46060,9 @@ if (typeof module === 'object') {
 
         def _fermer_popup():
             boite.close()
-            if boite in self._popups_agenda:
-                self._popups_agenda.remove(boite)
+            for ouvertes in (getattr(self, "_popups_agenda", []), getattr(self, "_popups_notes", [])):
+                if boite in ouvertes:
+                    ouvertes.remove(boite)
 
         def _ok():
             # OK acquitte TOUT ce qui est affiché dans ce pop-up, sans tenir
@@ -44469,6 +46076,11 @@ if (typeof module === 'object') {
                 return  # heure précise invalide : le pop-up reste ouvert
             ids_a_reporter = {r.get("id") for case, r in cases_rappels if case.isChecked()}
             ids_a_marquer_vu = {r.get("id") for case, r in cases_rappels if not case.isChecked()}
+            if notes_ag is not None:
+                notes_ag.traiter_rappels(DOSSIER_APP, ids_a_marquer_vu, ids_a_reporter, nouvelle_dt)
+                _fermer_popup()
+                self._relire_fenetre_notes()
+                return
             tous = charger_rappels()
             for r in tous:
                 if r.get("id") in ids_a_reporter:
@@ -44493,7 +46105,7 @@ if (typeof module === 'object') {
         layout.addLayout(ligne_btn)
         if not hasattr(self, '_popups_agenda'):
             self._popups_agenda = []
-        self._popups_agenda.append(boite)
+        (self._popups_agenda if notes_ag is None else self._popups_notes).append(boite)
         boite.adjustSize()
         boite.show()
 
@@ -44706,6 +46318,7 @@ if (typeof module === 'object') {
         else:
             item.setText("  NON LUS")
             item.setForeground(QColor("white"))
+        self._maj_btn_non_lus_compte()   # [NON-LUS-COMPTE]
 
     def _appliquer_affichage_boite_non_lus(self):
         """Case « Afficher la boîte NON LUS » de la fenêtre des comptes :
@@ -44722,10 +46335,12 @@ if (typeof module === 'object') {
             self._placer_fleche_volet()
         except Exception:
             pass
-        if not afficher and getattr(self, '_vue_non_lus', False):
+        if not afficher and getattr(self, '_vue_non_lus', False) and not self._non_lus_un_compte():
             self._selectionner_premier_compte()
 
     def _surligner_ligne_non_lus(self):
+        if self._non_lus_un_compte():
+            return   # NON LUS d'un compte : surlignée au-dessus des dossiers [NON-LUS-COMPTE]
         item = self._ligne_non_lus()
         if item is None:
             return
@@ -44760,12 +46375,243 @@ if (typeof module === 'object') {
         self.arbre_dossiers.setCurrentItem(None)
         self.arbre_dossiers.blockSignals(False)
 
-    def _ouvrir_vue_non_lus(self):
+    # ── NON LUS d'un seul compte [NON-LUS-COMPTE] (12/12/2026, demandé) ──
+    # Même boîte que NON LUS (même code, mêmes règles), limitée au compte
+    # affiché : self._non_lus_compte = son adresse (None = tous les comptes).
+    # Ouverte par la ligne « NON LUS » au-dessus de ses dossiers.
+
+    def _non_lus_un_compte(self):
+        """Adresse du compte de la boîte NON LUS affichée, ou None (tous les
+        comptes, ou boîte non affichée)."""
+        if not getattr(self, '_vue_non_lus', False):
+            return None
+        return getattr(self, '_non_lus_compte', None)
+
+    def _style_btn_non_lus_compte(self, actif, rouge):
+        btn = getattr(self, 'btn_non_lus_compte', None)
+        if btn is None:
+            return
+        fond = "#A52A2A" if actif else "#252525"
+        couleur = "white" if actif else ("#ff4444" if rouge else "white")
+        btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {fond}; color: {couleur};
+                border: none; border-bottom: 1px solid #2f2f2f;
+                padding: 4px 4px 4px 22px;
+                font-family: Verdana; font-size: 11px; font-weight: bold;
+                text-align: left;
+            }}
+            QPushButton:hover {{ background-color: #A52A2A; color: white; }}
+        """)
+
+    def _lancer_compteur_non_lus_dossiers(self):
+        """Recompte en arrière-plan les non lus de chaque dossier du compte
+        affiché (un seul comptage à la fois, refait à la fin si redemandé)."""
+        compte = self.compte_actif
+        if not compte or est_compte_factice(compte):
+            return
+        t = getattr(self, '_compteur_dossiers', None)
+        if t is not None and t.isRunning():
+            self._compteur_dossiers_a_refaire = True
+            return
+        t = CompteurNonLusDossiers(compte)
+        t.resultats.connect(self._on_non_lus_dossiers)
+        t.finished.connect(self._fin_compteur_non_lus_dossiers)
+        self._compteur_dossiers = t
+        t.start()
+
+    def _fin_compteur_non_lus_dossiers(self):
+        t = getattr(self, '_compteur_dossiers', None)
+        if t is not None and t.isFinished():
+            t.deleteLater()
+            self._compteur_dossiers = None
+        if getattr(self, '_compteur_dossiers_a_refaire', False):
+            self._compteur_dossiers_a_refaire = False
+            self._lancer_compteur_non_lus_dossiers()
+
+    def _on_non_lus_dossiers(self, adresse, res):
+        if not hasattr(self, '_non_lus_dossiers'):
+            self._non_lus_dossiers = {}
+        self._non_lus_dossiers[adresse] = res
+        if self.compte_actif and self.compte_actif.get("adresse") == adresse:
+            self._appliquer_non_lus_dossiers()
+        else:
+            # Compte changé pendant le comptage : compter celui affiché
+            self._lancer_compteur_non_lus_dossiers()
+
+    def _appliquer_non_lus_dossiers(self):
+        """Écrit « NOM  (n) » en rouge à côté de chaque dossier qui a des non
+        lus (les siens seulement, pas ceux de ses sous-dossiers)."""
+        if not self.compte_actif or not hasattr(self, 'arbre_dossiers'):
+            return
+        res = getattr(self, '_non_lus_dossiers', {}).get(self.compte_actif.get("adresse"), {})
+        arbre = self.arbre_dossiers
+        arbre.blockSignals(True)
+        try:
+            it = QTreeWidgetItemIterator(arbre)
+            while it.value():
+                noeud = it.value()
+                it += 1
+                base = noeud.data(0, ROLE_NOM_BASE_DOSSIER)
+                chemin = noeud.data(0, Qt.ItemDataRole.UserRole)
+                if not base or not chemin:
+                    continue   # séparateur
+                n = res.get(nom_dossier_disque(self._nom_imap(chemin)), 0)
+                texte = f"  {base}  ({n})" if n else f"  {base}"
+                if noeud.text(0) != texte:
+                    noeud.setText(0, texte)
+                    if n:
+                        noeud.setForeground(0, QColor("#ff4444"))
+                    else:
+                        noeud.setData(0, Qt.ItemDataRole.ForegroundRole, None)
+        finally:
+            arbre.blockSignals(False)
+        self._maj_btn_non_lus_compte()
+
+    def _maj_btn_non_lus_compte(self):
+        """Texte (nombre de non lus de tous les dossiers du compte affiché) et
+        surbrillance de la ligne NON LUS au-dessus des dossiers."""
+        btn = getattr(self, 'btn_non_lus_compte', None)
+        if btn is None:
+            return
+        adresse = (self.compte_actif or {}).get("adresse", "")
+        # Montrée seulement si ce compte la veut, et jamais pendant la boîte
+        # NON LUS de tous les comptes (elle suit alors le compte du mail lu)
+        btn.setVisible(bool(adresse) and charger_afficher_non_lus_par_compte(adresse)
+                       and not est_compte_factice(self.compte_actif)
+                       and not (getattr(self, '_vue_non_lus', False) and not self._non_lus_un_compte()))
+        par_dossier = getattr(self, '_non_lus_dossiers', {}).get(adresse)
+        if par_dossier is not None:
+            nb = sum(par_dossier.values())
+        else:
+            nb = getattr(self, '_derniers_compteurs_non_lus', {}).get(adresse, 0) if adresse else 0
+        btn.setText(f"  NON LUS  ({nb})" if nb > 0 else "  NON LUS")
+        actif = bool(adresse) and self._non_lus_un_compte() == adresse
+        self._style_btn_non_lus_compte(actif, nb > 0)
+
+    def _appliquer_affichage_non_lus_par_compte(self):
+        btn = getattr(self, 'btn_non_lus_compte', None)
+        if btn is None:
+            return
+        self._maj_btn_non_lus_compte()
+        un_compte = self._non_lus_un_compte()
+        if un_compte and not charger_afficher_non_lus_par_compte(un_compte):
+            # Masquée pendant qu'elle est affichée : retour à la boîte de
+            # réception de ce compte
+            self._selectionner_compte_actif_dans_liste()
+
+    def _selectionner_compte_actif_dans_liste(self):
+        adresse = (self.compte_actif or {}).get("adresse")
+        lc = self.liste_comptes
+        for i in range(lc.count()):
+            it = lc.item(i)
+            data = it.data(Qt.ItemDataRole.UserRole) if it else None
+            if isinstance(data, tuple) and len(data) == 2 and isinstance(data[1], dict) \
+                    and data[1].get("adresse") == adresse:
+                if lc.currentItem() is it:
+                    self.on_compte_change(it)
+                else:
+                    lc.setCurrentItem(it)
+                return
+        self._selectionner_premier_compte()
+
+    def _nom_court_compte_non_lus(self):
+        adresse = self._non_lus_un_compte() or ""
+        compte = next((c for c in COMPTES if c.get("adresse") == adresse), {})
+        return charger_noms_comptes().get(adresse, compte.get("nom", adresse).split(" - ")[0])
+
+    def marquer_tout_lu(self):
+        """[TOUT-LU] Bouton TOUT LU : les mails non lus de la liste affichée
+        (dossier, boîte NON LUS, recherche…) — ou seulement ceux sélectionnés
+        s'il y en a plusieurs — passent lus, dans COURRIER et sur le serveur."""
+        from PySide6.QtWidgets import QMessageBox
+        lm = self.liste_messages
+        selection = [it for it in lm.selectedItems() if it is not None]
+        source = selection if len(selection) > 1 else [lm.item(i) for i in range(lm.count())]
+        items = [it for it in source
+                 if it is not None and not it.data(ROLE_SEPARATEUR)
+                 and it.data(Qt.ItemDataRole.UserRole) and it.data(Qt.ItemDataRole.UserRole + 4)]
+
+        def _boite(icone, texte, boutons):
+            b = QMessageBox(icone, "TOUT LU", texte, boutons, self)
+            b.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
+                            "QLabel { color: white; }" + STYLE_BOUTON)
+            return b
+
+        if not items:
+            _boite(QMessageBox.Information, "Aucun mail non lu dans cette liste.", QMessageBox.Ok).exec()
+            return
+        quoi = "sélectionnés" if len(selection) > 1 else "de cette liste"
+        boite = _boite(QMessageBox.Question,
+                       f"Marquer comme lus les {len(items)} mail(s) non lu(s) {quoi} ?",
+                       QMessageBox.NoButton)
+        b_oui = boite.addButton("Marquer lus", QMessageBox.AcceptRole)
+        boite.addButton("Annuler", QMessageBox.RejectRole)
+        boite.exec()
+        if boite.clickedButton() is not b_oui:
+            return
+
+        # Regroupés par compte et par dossier (une écriture, une connexion chacun)
+        comptes = {c.get("adresse"): c for c in COMPTES}
+        groupes = {}
+        for it in items:
+            adresse = it.data(ROLE_COMPTE_MAIL) or (self.compte_actif or {}).get("adresse")
+            dossier = it.data(ROLE_NOM_SAFE) or self._nom_imap(
+                it.data(Qt.ItemDataRole.UserRole + 6) or self.dossier_actif or "")
+            if adresse in comptes and dossier:
+                groupes.setdefault((adresse, dossier), []).append(it)
+        if not hasattr(self, '_marqueurs_lu_en_cours'):
+            self._marqueurs_lu_en_cours = []
+        total = 0
+        for (adresse, dossier), its in groupes.items():
+            compte = comptes[adresse]
+            uids = [it.data(Qt.ItemDataRole.UserRole) for it in its]
+            try:
+                total += marquer_lus_local(compte, dossier, uids)
+            except Exception as e:
+                print(f"[TOUT-LU] {adresse} {dossier} : cache non mis à jour ({e})")
+                continue
+            for it in its:
+                it.setData(Qt.ItemDataRole.UserRole + 4, False)
+            marqueur = MarqueurLusGroupe(compte, dossier, uids)
+            self._marqueurs_lu_en_cours.append(marqueur)
+            marqueur.finished.connect(
+                lambda m=marqueur: self._marqueurs_lu_en_cours.remove(m)
+                if m in self._marqueurs_lu_en_cours else None)
+            marqueur.start()
+        # Liste en mémoire à jour aussi (sinon un rafraîchissement les remettrait en gras)
+        lus = {(it.data(ROLE_COMPTE_MAIL), it.data(Qt.ItemDataRole.UserRole)) for it in items}
+        for m in getattr(self, 'messages', None) or []:
+            if (m.get("adresse"), m.get("uid")) in lus or (None, m.get("uid")) in lus:
+                m["lu"] = True
+        lm.viewport().update()
+        print(f"[TOUT-LU] {total} mail(s) marqué(s) lu(s) dans {len(groupes)} dossier(s)")
+        self.label_statut.setText(f"  ✓ {len(items)} mail(s) marqué(s) lu(s)")
+        if getattr(self, '_vue_non_lus', False):
+            self._non_lus_gardes = set()
+            self._rafraichir_non_lus()
+        QTimer.singleShot(300, self._maj_compteurs_non_lus)
+
+    def _ouvrir_non_lus_du_compte(self):
+        if not self.compte_actif or est_compte_factice(self.compte_actif):
+            return
+        self._ouvrir_vue_non_lus(adresse=self.compte_actif.get("adresse"))
+
+    def _ouvrir_vue_non_lus(self, adresse=None):
         try:
             self._sauvegarder_etat_arbre()
         except Exception:
             pass
+        self._non_lus_compte = adresse or None   # [NON-LUS-COMPTE]
+        if adresse:
+            # Ligne du compte : comme un dossier choisi, aucune ligne de la
+            # liste des comptes n'est surlignée
+            self.liste_comptes.blockSignals(True)
+            self.liste_comptes.clearSelection()
+            self.liste_comptes.setCurrentRow(-1)
+            self.liste_comptes.blockSignals(False)
         self._vue_non_lus = True
+        self._maj_btn_non_lus_compte()
         self._non_lus_gardes = set()   # les mails lus partent en rouvrant la boîte
         self._item_selectionne = None
         self._filtre_actif = None
@@ -44790,6 +46636,8 @@ if (typeof module === 'object') {
         if not getattr(self, '_vue_non_lus', False):
             return
         self._vue_non_lus = False
+        self._non_lus_compte = None   # [NON-LUS-COMPTE]
+        self._maj_btn_non_lus_compte()
         self._non_lus_gardes = set()
         self._generation_non_lus = getattr(self, '_generation_non_lus', 0) + 1
         self._apres_non_lus = []
@@ -44859,16 +46707,19 @@ if (typeof module === 'object') {
         True si c'est fait ici (l'appelant n'a plus rien à faire)."""
         if not getattr(self, '_vue_non_lus', False) or getattr(self, '_repartition_non_lus', False):
             return False
+        # Par compte ET par dossier : la NON LUS d'un compte réunit tous ses
+        # dossiers, et suppression / SPAM travaillent dans le dossier actif [NON-LUS-COMPTE]
         groupes = {}
         for it in items:
             try:
                 if it is None or it.data(ROLE_SEPARATEUR):
                     continue
                 adresse = it.data(ROLE_COMPTE_MAIL)
+                dossier = it.data(ROLE_NOM_SAFE)
             except RuntimeError:
                 continue
             if adresse:
-                groupes.setdefault(adresse, []).append(it)
+                groupes.setdefault((adresse, dossier), []).append(it)
         if not groupes:
             return False
         self._repartition_non_lus = True
@@ -44937,7 +46788,12 @@ if (typeof module === 'object') {
             self._non_lus_a_refaire = True   # relancé dès la fin du précédent
             return
         self._generation_non_lus = getattr(self, '_generation_non_lus', 0) + 1
-        t = ChargeurListeNonLus(COMPTES, self._non_lus_gardes, self._generation_non_lus)
+        comptes = COMPTES
+        un_compte = self._non_lus_un_compte()   # [NON-LUS-COMPTE]
+        if un_compte:
+            comptes = [c for c in COMPTES if c.get("adresse") == un_compte]
+        t = ChargeurListeNonLus(comptes, self._non_lus_gardes, self._generation_non_lus,
+                                tous_dossiers=bool(un_compte))
         t.messages_charges.connect(self._on_liste_non_lus_chargee)
         t.finished.connect(lambda th=t: self._fin_chargeur_non_lus(th))
         self._chargeurs_liste_non_lus.append(t)
@@ -44985,7 +46841,8 @@ if (typeof module === 'object') {
             return u.decode() if isinstance(u, bytes) else str(u)
 
         def _cle_msg(m):
-            return (m.get("adresse"), _u(m["uid"]))
+            # Dossier compris : NON LUS d'un compte = tous ses dossiers [NON-LUS-COMPTE]
+            return (m.get("adresse"), m.get("nom_safe"), _u(m["uid"]))
 
         voulu = {_cle_msg(m): (m.get("sujet") or "(sans sujet)", m.get("de"),
                                not m.get("lu", False), bool(m.get("epingle")),
@@ -44996,7 +46853,8 @@ if (typeof module === 'object') {
             it = lm.item(i)
             if not it or it.data(ROLE_SEPARATEUR):
                 continue
-            affiche[(it.data(ROLE_COMPTE_MAIL), _u(it.data(Qt.ItemDataRole.UserRole)))] = (
+            affiche[(it.data(ROLE_COMPTE_MAIL), it.data(ROLE_NOM_SAFE),
+                     _u(it.data(Qt.ItemDataRole.UserRole)))] = (
                 it.data(Qt.ItemDataRole.UserRole + 2), it.data(ROLE_EXPEDITEUR_BRUT),
                 bool(it.data(Qt.ItemDataRole.UserRole + 4)), bool(it.data(Qt.ItemDataRole.UserRole + 5)),
                 bool(it.data(Qt.ItemDataRole.UserRole + 7)), bool(it.data(Qt.ItemDataRole.UserRole + 8)))
@@ -45009,9 +46867,10 @@ if (typeof module === 'object') {
         selection = None
         courant = lm.currentItem()
         if courant is not None and not courant.data(ROLE_SEPARATEUR):
-            selection = (courant.data(ROLE_COMPTE_MAIL), _u(courant.data(Qt.ItemDataRole.UserRole)))
+            selection = (courant.data(ROLE_COMPTE_MAIL), courant.data(ROLE_NOM_SAFE),
+                         _u(courant.data(Qt.ItemDataRole.UserRole)))
         elif self._item_selectionne is not None and self.compte_actif:
-            selection = (self.compte_actif.get("adresse"), _u(self._item_selectionne))
+            selection = (self.compte_actif.get("adresse"), self.dossier_actif, _u(self._item_selectionne))
         ligne_avant = lm.currentRow()
         defilement = lm.verticalScrollBar().value()
 
@@ -45049,7 +46908,8 @@ if (typeof module === 'object') {
                 for i in range(lm.count()):
                     it = lm.item(i)
                     if it and not it.data(ROLE_SEPARATEUR) and \
-                            (it.data(ROLE_COMPTE_MAIL), _u(it.data(Qt.ItemDataRole.UserRole))) == selection:
+                            (it.data(ROLE_COMPTE_MAIL), it.data(ROLE_NOM_SAFE),
+                             _u(it.data(Qt.ItemDataRole.UserRole))) == selection:
                         cible = it
                         break
             lm.clearSelection()
@@ -45229,7 +47089,10 @@ if (typeof module === 'object') {
             return
         # Boîte NON LUS [NON-LUS-UNIFIE]
         if getattr(self, '_vue_non_lus', False):
-            self.lbl_messages.setText("  NON LUS  –  tous les comptes")
+            if self._non_lus_un_compte():   # [NON-LUS-COMPTE]
+                self.lbl_messages.setText(f"  {self._nom_court_compte_non_lus()}  –  NON LUS")
+            else:
+                self.lbl_messages.setText("  NON LUS  –  tous les comptes")
             self._maj_visibilite_bouton_non_spam()
             if hasattr(self, "barre_garder"):
                 self.barre_garder.setVisible(False)
@@ -46906,7 +48769,7 @@ if (typeof module === 'object') {
         enfants = []
         for i in range(nb_enfants):
             enfant = item_selectionne.child(i)
-            enfants.append((cle_tri_alpha(enfant.text(0)), enfant))
+            enfants.append((cle_tri_alpha(enfant.data(0, ROLE_NOM_BASE_DOSSIER) or enfant.text(0)), enfant))
 
         # Trier alphabétiquement (accents ignorés, voir cle_tri_alpha)
         enfants.sort(key=lambda x: x[0])
@@ -47409,8 +49272,8 @@ if (typeof module === 'object') {
             # reste nécessaire pour éviter un texte démesuré avec de
             # nombreux envois en attente, mais peut être bien plus généreuse.
             echecs = [f"« {e.get('sujet', '')} » : {e['echec']}" for e in file if e.get("echec")]
-            self._lbl_file_envoi.setToolTip(texte_complet.strip()
-                                            + ("\n\nDernière erreur :\n" + "\n".join(echecs) if echecs else ""))
+            self._lbl_file_envoi.setToolTip(texte_sans_html(      # [SECURITE-TEXTE-QT]
+                texte_complet.strip() + ("\n\nDernière erreur :\n" + "\n".join(echecs) if echecs else "")))
             self._lbl_file_envoi.setText(texte_complet[:160] + ("…" if len(texte_complet) > 160 else ""))
             self._barre_envoi_differe.show()
 
@@ -47781,6 +49644,8 @@ if (typeof module === 'object') {
         texte = f"Connecté — {self.compte_actif['adresse']}   |   {nom_court}  :  {nb} message(s)"
         if getattr(self, '_vue_non_lus', False):
             texte = f"NON LUS — tous les comptes  :  {nb} message(s)"   # [NON-LUS-UNIFIE]
+            if self._non_lus_un_compte():   # [NON-LUS-COMPTE]
+                texte = f"NON LUS — {self._nom_court_compte_non_lus()}  :  {nb} message(s)"
         # Ménage automatique en cours sur ce dossier (tous comptes,
         # 16/10/2026) : en TÊTE de la barre — ajouté en fin de ligne, il
         # était coupé par la largeur de la barre et restait invisible
@@ -48218,6 +50083,35 @@ if (typeof module === 'object') {
                 if ex:
                     r["trouve_libelle"] = "texte" if ex[0] == "Texte du mail" else ex[0]
         return uniques
+
+    def mails_du_jour(self, jour):
+        """[RECHERCHE-PAR-JOUR] 12/12/2026 (demandé) : mails d'un jour, tous
+        comptes, tous dossiers, encore présents dans COURRIER (mêmes filtres
+        que la recherche globale : mails supprimés, pas encore complets et
+        doublons retirés), du plus ancien au plus récent. Sert à la rubrique
+        EMAILS de la fiche du jour de l'agenda."""
+        bruts = mails_du_jour_dans_index(jour)
+        for r in bruts:
+            # pas de mot cherché : aucun passage à extraire du texte
+            r["trouve_dans"] = ["sujet"]
+        resultats = self._completer_resultats_index(bruts, "")
+        for r in resultats:
+            r["trouve_dans"] = []
+        return resultats
+
+    def ouvrir_mail_du_jour(self, r):
+        """[RECHERCHE-PAR-JOUR] ouvre dans la fenêtre principale un mail
+        rendu par mails_du_jour (comme un double-clic dans les résultats)."""
+        compte = next((c for c in COMPTES if c.get("adresse") == r["adresse"]), None)
+        if compte is None:
+            return False
+        if getattr(self, '_items_sauvegardes', None) or getattr(self, '_filtre_actif', None):
+            try:
+                self._effacer_filtre()
+            except Exception:
+                pass
+        self.aller_au_mail(compte, r["nom_safe"], r["uid"])
+        return True
 
     def _ouvrir_resultats_recherche(self, saisie, champs, resultats, titre="tous les comptes",
                                     relancer=None, geometrie=None):
@@ -50748,7 +52642,9 @@ if (typeof module === 'object') {
             if not self._activer_compte_mail(item):
                 return
             u = item.data(Qt.ItemDataRole.UserRole)
-            cle_garde = (item.data(ROLE_COMPTE_MAIL), u.decode() if isinstance(u, bytes) else str(u))
+            # Dossier compris : NON LUS d'un compte = tous ses dossiers [NON-LUS-COMPTE]
+            cle_garde = (item.data(ROLE_COMPTE_MAIL), item.data(ROLE_NOM_SAFE),
+                         u.decode() if isinstance(u, bytes) else str(u))
             if self._non_lus_gardes != {cle_garde}:
                 retirer = bool(self._non_lus_gardes)
                 self._non_lus_gardes = {cle_garde}
@@ -50836,6 +52732,9 @@ if (typeof module === 'object') {
         for i in range(self.liste_messages.count()):
             it = self.liste_messages.item(i)
             if adresse_cible and it and it.data(ROLE_COMPTE_MAIL) != adresse_cible:
+                continue
+            # NON LUS d'un compte : même numéro possible dans deux dossiers [NON-LUS-COMPTE]
+            if adresse_cible and it and it.data(ROLE_NOM_SAFE) not in (None, self.dossier_actif):
                 continue
             if it and it.data(Qt.ItemDataRole.UserRole) == uid_cible:
                 self._item_a_afficher = it
@@ -58418,6 +60317,16 @@ __JS_TRADUCTION__
         form.addRow(lbl_serveur_entrant, ligne_imap)
         form.addRow("Serveur SMTP :", ligne_smtp)
         form.addRow(widget_copie_serveur)
+        # NON LUS de ce compte, au-dessus de ses dossiers [NON-LUS-COMPTE]
+        # (12/12/2026, demandé compte par compte) : enregistré dès le clic
+        # pour le compte sélectionné dans la liste
+        from PySide6.QtWidgets import QCheckBox
+        case_non_lus_compte = QCheckBox("Afficher NON LUS pour ce compte "
+                                        "(ses non lus, au-dessus de ses dossiers)")
+        case_non_lus_compte.setChecked(True)
+        case_non_lus_compte.setEnabled(False)   # tant qu'aucun compte n'est sélectionné
+        case_non_lus_compte.setMinimumHeight(case_non_lus_compte.sizeHint().height())
+        form.addRow("", case_non_lus_compte)
         layout.addWidget(form_widget)
 
         # Paramètres prédéfinis par fournisseur
@@ -58633,8 +60542,31 @@ __JS_TRADUCTION__
                 champ_port_smtp.setText(str(c.get("smtp_port", 465)))
                 _maj_conseil_fournisseur(combo_fournisseur.currentText())
                 _maj_visibilite_oauth()
+            # Case NON LUS de ce compte [NON-LUS-COMPTE]
+            case_non_lus_compte.blockSignals(True)
+            if 0 <= row < len(COMPTES):
+                case_non_lus_compte.setEnabled(True)
+                case_non_lus_compte.setChecked(
+                    charger_afficher_non_lus_par_compte(COMPTES[row].get("adresse", "")))
+            else:
+                case_non_lus_compte.setEnabled(False)
+                case_non_lus_compte.setChecked(True)
+            case_non_lus_compte.blockSignals(False)
 
         liste.currentRowChanged.connect(on_select)
+
+        def _changer_non_lus_compte(coche):
+            row = liste.currentRow()
+            if not 0 <= row < len(COMPTES):
+                return
+            c = COMPTES[row]
+            sauver_afficher_non_lus_par_compte(c.get("adresse", ""), coche)
+            self._appliquer_affichage_non_lus_par_compte()
+            nom = charger_noms_comptes().get(c.get("adresse", ""), c.get("nom", "").split(" - ")[0])
+            lbl_statut_comptes.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
+            lbl_statut_comptes.setText(f"NON LUS affiché pour {nom}." if coche
+                                       else f"NON LUS masqué pour {nom}.")
+        case_non_lus_compte.toggled.connect(_changer_non_lus_compte)
 
         def _reinitialiser_formulaire():
             # Vide explicitement TOUS les champs (pas seulement la sélection
@@ -58725,7 +60657,7 @@ __JS_TRADUCTION__
         # Export vers COURRIER ADRIEN ANDROID (29/10/2026, demandé) : bouton
         # long, sur toute la largeur, au titre explicite, collé à la ligne
         # Ajouter/Valider/Supprimer (au-dessus de la ligne de statut)
-        btn_export_android = QPushButton("Synchro vers COURRIER ADRIEN ANDROID (comptes, spams, sons, macros, RSS to Email, modèles, TODO)")
+        btn_export_android = QPushButton("Synchro vers COURRIER ADRIEN ANDROID (comptes, spams, sons, macros, RSS to Email, modèles, TÂCHES, NOTES)")
         btn_export_android.setStyleSheet(STYLE_BOUTON)
         btn_export_android.clicked.connect(lambda: self._exporter_comptes_android(dlg))
         # (21/11/2026, demandé : ajouté plus bas, sous la ligne d'import)
@@ -59301,14 +61233,19 @@ __JS_TRADUCTION__
         case_modeles = QCheckBox("Modèles")
         case_spam = QCheckBox("Spams")
         case_rss = QCheckBox("RSS to Email")
-        case_todo = QCheckBox("TODO")   # 18/11/2026 : synchro seulement (pas dans la copie)
+        case_todo = QCheckBox("TÂCHES")   # 18/11/2026 : synchro seulement (pas dans la copie) ; 14/12/2026 : TODO → TÂCHES
+        case_notes = QCheckBox("NOTES")   # [NOTES-SYNCHRO] 14/12/2026 : synchro seulement, comme les TÂCHES
+        case_agenda = QCheckBox("AGENDA")   # [AGENDA-SYNCHRO] 15/12/2026
         # ordre demandé le 18/11/2026 : comptes, spams, sons, macros, RSS to Email, modèles, TODO
         for cle, case in (("comptes", case_comptes), ("spam", case_spam), ("sons", case_sons), ("macros", case_macros),
-                          ("rss", case_rss), ("modeles", case_modeles), ("todo", case_todo)):
+                          ("rss", case_rss), ("modeles", case_modeles), ("todo", case_todo), ("notes", case_notes),
+                          ("agenda", case_agenda)):
             # première fois : la liste de spam est copiée avec, c'est elle qui donne le secret de la synchro
             case.setChecked(seulement is None or seulement == cle or (cle == "spam" and not confirme))
             ligne_quoi.addWidget(case)
         case_todo.setVisible(confirme)
+        case_notes.setVisible(confirme)
+        case_agenda.setVisible(confirme and agenda_complet_present())     # [AGENDA-DANS-LA-BUILD]
         # Depuis MACROS, SONS, MODÈLES, SPAM ou RSS to EMAIL : pas de case Comptes (04/11/2026, demandé)
         case_comptes.setVisible(seulement is None)
         ligne_quoi.addStretch(1)
@@ -59384,10 +61321,12 @@ __JS_TRADUCTION__
             avec_spam = case_spam.isChecked()
             avec_rss = case_rss.isChecked()
             avec_todo = confirme and case_todo.isChecked()
+            avec_notes = confirme and case_notes.isChecked()
+            avec_agenda = confirme and not case_agenda.isHidden() and case_agenda.isChecked()
             if case_comptes.isChecked() and not choisis:
                 _etat("Cochez au moins un compte, ou décochez Comptes.", "#e08080")
                 return
-            if not (choisis or avec_macros or avec_sons or avec_modeles or avec_spam or avec_rss or avec_todo):
+            if not (choisis or avec_macros or avec_sons or avec_modeles or avec_spam or avec_rss or avec_todo or avec_notes or avec_agenda):
                 _etat("Cochez au moins une chose à synchroniser.", "#e08080")
                 return
             avec = bool(choisis) and choix_avec.isChecked()   # mots de passe : seulement avec des comptes
@@ -59395,7 +61334,8 @@ __JS_TRADUCTION__
                 return
             # 18/11/2026 : déjà relié une fois → synchro de tout sauf les comptes, puis copie des comptes
             a_synchroniser = [k for k, oui in (("spam", avec_spam), ("sons", avec_sons), ("macros", avec_macros),
-                                               ("rss", avec_rss), ("modeles", avec_modeles), ("todo", avec_todo)) if oui] if confirme else []
+                                               ("rss", avec_rss), ("modeles", avec_modeles), ("todo", avec_todo),
+                                               ("notes", avec_notes), ("agenda", avec_agenda)) if oui] if confirme else []
             if confirme:
                 avec_macros = avec_sons = avec_modeles = avec_spam = avec_rss = False
             btn_envoyer.setEnabled(False)
@@ -59589,6 +61529,7 @@ __JS_TRADUCTION__
             self._derniers_compteurs_non_lus = {}
         self._derniers_compteurs_non_lus.update(resultats)
         self._maj_ligne_non_lus()
+        self._lancer_compteur_non_lus_dossiers()   # [NON-LUS-COMPTE]
         if getattr(self, '_vue_non_lus', False):
             self._rafraichir_non_lus()
         for compte in COMPTES:
@@ -59608,6 +61549,19 @@ __JS_TRADUCTION__
             else:
                 item.setText(f"  {nom}")
                 item.setForeground(QColor("white"))
+        self._prevenir_agenda_compteurs()
+
+    def _prevenir_agenda_compteurs(self):
+        """[AGENDA-EMAILS-TEMPS-REEL] 16/12 (demandé) : la rubrique EMAILS de
+        l'agenda ouvert suit les compteurs sans attendre ses 30 s."""
+        f = getattr(self, "_fenetre_agenda_complet", None)
+        if f is None:
+            return
+        try:
+            if f.isVisible():
+                f.fiche.compteurs_changes()
+        except (RuntimeError, AttributeError) as e:   # fenêtre détruite, ou ouverte avant la retouche
+            print(f"[AGENDA-EMAILS-TEMPS-REEL] {type(e).__name__}: {e}")
 
     def _sur_compte_glisse(self, row, nouvelle_row):
         """[GLISSER-COMPTES] compte lâché à une autre place dans la colonne
@@ -60461,6 +62415,76 @@ def centrer_fenetre_ecran(fenetre, marge=8):
                  dispo.y() + max(0, (dispo.height() - cadre.height()) // 2))
 
 
+def creer_raccourci_bureau_si_absent():
+    """[RACCOURCI-BUREAU] (17/12/2026) : COURRIER se diffuse en zip, sans
+    installateur : rien dans le menu Démarrer ni sur le Bureau, et un ami
+    ne retrouvait plus le programme après l'avoir décompressé. Au premier
+    lancement de l'exe, on pose donc « COURRIER ADRIEN » sur le Bureau.
+    - seulement l'exe (sys.frozen), jamais le lancement depuis les sources ;
+    - une seule fois (témoin raccourci_bureau.txt dans DOSSIER_APP) : s'il
+      le supprime, on ne le remet pas ;
+    - rien si l'exe tourne depuis le dossier temporaire (zip ouvert sans
+      être décompressé : le raccourci pointerait vers un dossier effacé) ;
+    - rien si un raccourci du Bureau vise déjà cet exe.
+    Bureau trouvé par WScript.Shell (suit la redirection OneDrive de
+    Windows 11). Tourne dans un fil à part : ne retarde pas le démarrage."""
+    if not getattr(sys, "frozen", False):
+        return
+    temoin = os.path.join(DOSSIER_APP, "raccourci_bureau.txt")
+    if os.path.exists(temoin):
+        return
+    exe = os.path.abspath(sys.executable)
+    try:
+        import tempfile
+        temp = os.path.normcase(os.path.abspath(tempfile.gettempdir()))
+        if os.path.normcase(exe).startswith(temp + os.sep):
+            print(f"[RACCOURCI-BUREAU] exe dans le dossier temporaire, rien fait : {exe}")
+            return
+    except Exception:
+        pass
+
+    def _travail():
+        try:
+            import pythoncom
+            import win32com.client as wc
+            pythoncom.CoInitialize()
+            try:
+                shell = wc.Dispatch("WScript.Shell")
+                bureau = shell.SpecialFolders("Desktop")
+                if not bureau or not os.path.isdir(bureau):
+                    print(f"[RACCOURCI-BUREAU] Bureau introuvable : {bureau!r}")
+                    return
+                cible_exe = os.path.normcase(exe)
+                for nom in os.listdir(bureau):
+                    if nom.lower().endswith(".lnk"):
+                        try:
+                            cible = shell.CreateShortcut(os.path.join(bureau, nom)).TargetPath
+                            if cible and os.path.normcase(os.path.abspath(cible)) == cible_exe:
+                                print(f"[RACCOURCI-BUREAU] déjà présent : {nom}")
+                                break
+                        except Exception:
+                            pass
+                else:
+                    chemin = os.path.join(bureau, "COURRIER ADRIEN.lnk")
+                    if not os.path.exists(chemin):
+                        lien = shell.CreateShortcut(chemin)
+                        lien.TargetPath = exe
+                        lien.WorkingDirectory = os.path.dirname(exe)
+                        lien.IconLocation = exe + ",0"
+                        lien.Description = "COURRIER ADRIEN"
+                        lien.Save()
+                        print(f"[RACCOURCI-BUREAU] créé : {chemin}")
+                with open(temoin, "w", encoding="utf-8") as f:
+                    f.write("Raccourci du Bureau déjà proposé : ne pas le recréer.\n")
+            finally:
+                pythoncom.CoUninitialize()
+        except Exception as e:
+            print(f"[RACCOURCI-BUREAU] impossible : {e}")
+
+    import threading
+    threading.Thread(target=_travail, daemon=True, name="RaccourciBureau").start()
+
+
 if __name__ == "__main__":
     # ------------------------------------------------------------------
     # Journalisation persistante + capture des plantages natifs
@@ -60562,6 +62586,11 @@ if __name__ == "__main__":
                 ctypes.windll.kernel32.GetConsoleWindow(), 0)  # SW_HIDE
         except Exception:
             pass
+
+    try:
+        creer_raccourci_bureau_si_absent()  # [RACCOURCI-BUREAU]
+    except Exception as e:
+        print(f"[RACCOURCI-BUREAU] {e}")
 
     os.environ["QT_LOGGING_RULES"] = "qt.gui.icc=false;qt.gui.icc*=false"
     # Occlusion tracking Chromium (24/08/2026, RÉTABLI — ce correctif avait
