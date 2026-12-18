@@ -151,6 +151,8 @@ OR, BLE, MARRON = "#DAA520", "#F5DEB3", "#CD853F"
 # [AGENDA-REPOS] 09/12 : demi-journées de repos de la semaine (fenêtre RÉGLAGES)
 COULEUR_REPOS_DEFAUT = "#C0C0C0"
 COULEUR_FOND_AUJ_DEFAUT = "#4A3A10"     # [AGENDA-JOUR-ACTUEL] brun doré foncé
+# [AGENDA-LIGNE-JOURNEE] bleus, pour ne pas confondre avec l'or du jour actuel
+COULEUR_CADRE_JOURNEE_DEFAUT, COULEUR_FOND_JOURNEE_DEFAUT = "#4682B4", "#16324A"
 COULEUR_MINICAL_DEFAUT = "#CC2222"      # [AGENDA-MINICAL-REPOS] le rouge d'avant
 ROLE_ALIGN = Qt.ItemDataRole.UserRole + 1
 ROLE_BORD = Qt.ItemDataRole.UserRole + 2     # bordures d'une case {"h"|"b"|"g"|"d": épaisseur}
@@ -812,7 +814,7 @@ class BaseAgenda:
     # Annulation (Ctrl+Z) : copie du ou des mois touchés avant chaque modification
     CLES_REGLAGES = ("formats", "colonnes_sup", "ordre_colonnes", "colonnes_cachees", "palette", "caches",
                      "repos", "passes", "compteurs", "titres_colonnes", "conges",   # 15/12 : + compteurs
-                     "jour_actuel")
+                     "jour_actuel", "ligne_journee")
 
     def memoriser(self, an, mois, *autres, tout=False):
         """memoriser(2026, 12) ou memoriser(2026, 12, (2027, 1)) quand une
@@ -964,6 +966,24 @@ class BaseAgenda:
 
     def regler_jour_actuel(self, **k):
         self.donnees["jour_actuel"] = {**(self.donnees.get("jour_actuel") or {}), **k}
+
+    # ── [AGENDA-LIGNE-JOURNEE] 18/12 (demandé) : la ligne JOURNÉE des vues JOUR et SEMAINE
+    # a les mêmes réglages que le jour actuel. donnees["ligne_journee"] = mêmes clés
+    def ligne_journee(self):
+        """(épaisseur du cadre en px, couleur du cadre, couleur du fond ou None)."""
+        r = self.reglage_ligne_journee()
+        return r["cadre"], r["couleur"], r["couleur_fond"] if r["fond"] else None
+
+    def reglage_ligne_journee(self):
+        r = self.donnees.get("ligne_journee") or {}
+        ep = r.get("cadre", 4)
+        return {"cadre": ep if ep in (0, 2, 4, 6) else 4,
+                "couleur": r.get("couleur") or COULEUR_CADRE_JOURNEE_DEFAUT,
+                "fond": bool(r.get("fond", True)),
+                "couleur_fond": r.get("couleur_fond") or COULEUR_FOND_JOURNEE_DEFAUT}
+
+    def regler_ligne_journee(self, **k):
+        self.donnees["ligne_journee"] = {**(self.donnees.get("ligne_journee") or {}), **k}
 
     # ── [AGENDA-AFFICHAGE-JOURNEE] 12/12 (demandé) : heures montrées en JOUR et
     # SEMAINE. donnees["journee"] = {"toute": bool, "debut": h, "fin": h}
@@ -3948,7 +3968,7 @@ class VueSemaine(_VueDessinee):
         plein = self.base.repos_case_entiere()
         self.repos_entier = {d: all(self.base.repos_du_jour(d)) and not plein for d in self.jours}
         self.hauteur_tj = max(1, max(len(self.tj[d]) + self.repos_entier[d] for d in self.jours)) \
-            * self.LIGNE_TJ + 6
+            * self.LIGNE_TJ + 6 + 2 * self.base.ligne_journee()[0]   # [AGENDA-LIGNE-JOURNEE] + cadre
         self.setMinimumHeight(int(self.TETE + self.hauteur_tj + (self.H1 - self.H0) * self.PX + 40))
         self.update()
 
@@ -3972,6 +3992,7 @@ class VueSemaine(_VueDessinee):
         marges = {d: 2 for d in self.jours}
         if ia is not None and ep:
             marges[auj] = max(2, ep + 1)
+        ep_j, coul_j, fond_j = self.base.ligne_journee()      # [AGENDA-LIGNE-JOURNEE]
         # en-têtes
         p.fillRect(QRectF(0, 0, w, self.TETE), QColor("#1a1a1a"))
         for i, d in enumerate(self.jours if self.TETE else []):   # JOUR : pas d'en-tête
@@ -3989,20 +4010,21 @@ class VueSemaine(_VueDessinee):
             self._zones.append((r, d, None, _bulle_jour()))
         # journée
         y = self.TETE
-        p.fillRect(QRectF(0, y, w, self.hauteur_tj), QColor("#252525"))
+        p.fillRect(QRectF(0, y, w, self.hauteur_tj), QColor(fond_j or "#252525"))
         if fond:                                  # [AGENDA-JOUR-ACTUEL]
+            # au croisement avec la ligne JOURNÉE, le fond du jour actuel passe devant
             p.fillRect(QRectF(gx + ia * cw, y, cw, self.height() - y), QColor(fond))
-        p.setPen(QColor("#FFFFFF"))
+        p.setPen(QColor(couleur_texte_auto(fond_j) if fond_j else "#FFFFFF"))
         # 13/12 (demandé) : JOURNÉE en majuscules, gras, blanc, aussi gros que la
         # colonne des heures le permet (largeur) sans dépasser la hauteur de la ligne
         taille_j = 12
         for t in range(30, 7, -1):
             fm_j = QFontMetrics(_police(t, True))
-            if fm_j.horizontalAdvance("JOURNÉE") <= gx - 3 and fm_j.height() <= self.LIGNE_TJ:
+            if fm_j.horizontalAdvance("JOURNÉE") <= gx - 3 - ep_j and fm_j.height() <= self.LIGNE_TJ:
                 taille_j = t
                 break
         p.setFont(_police(taille_j, True))
-        p.drawText(QRectF(0, y, gx - 3, self.LIGNE_TJ), _flag(Qt.AlignmentFlag.AlignRight)
+        p.drawText(QRectF(ep_j, y + ep_j, gx - 3 - ep_j, self.LIGNE_TJ), _flag(Qt.AlignmentFlag.AlignRight)
                    | _flag(Qt.AlignmentFlag.AlignVCenter), "JOURNÉE")
         # [AGENDA-REPOS-SOUS-JOURNEE] 12/12 : jour de repos entier = bande « journée »
         # en couleur de repos, peinte AVANT les évènements (avant : peinte après, elle
@@ -4012,15 +4034,18 @@ class VueSemaine(_VueDessinee):
         # grise, le jaune du repos ne commence que sous le trait gris (grille des heures)
         for i, d in enumerate(self.jours):
             dec = 0
+            # [AGENDA-LIGNE-JOURNEE] les évènements restent à l'intérieur du cadre
+            x_p, y_p = gx + i * cw + marges[d], y + 3 + ep_j
+            l_p = cw - marges[d] - (max(marges[d], ep_j + 1) if i == self.NB - 1 else marges[d])
             if self.repos_entier.get(d):          # [AGENDA-REPOS-EN-JOURNEE] en tête
                 # [AGENDA-REPOS-COMME-EVENEMENT] 17/12 : une vraie barre (croix, clic droit,
                 # double-clic = modifier), comme les autres évènements de la journée
-                rr = QRectF(gx + i * cw + marges[d], y + 3, cw - 2 * marges[d], self.LIGNE_TJ - 2)
+                rr = QRectF(x_p, y_p, l_p, self.LIGNE_TJ - 2)
                 self._puce(p, rr, evenements_repos(self.base, d)[0], d)
                 dec = 1
             for k, ev in enumerate(self.tj[d]):
-                self._puce(p, QRectF(gx + i * cw + marges[d], y + 3 + (k + dec) * self.LIGNE_TJ,
-                                     cw - 2 * marges[d], self.LIGNE_TJ - 2), ev, d)
+                self._puce(p, QRectF(x_p, y_p + (k + dec) * self.LIGNE_TJ,
+                                     l_p, self.LIGNE_TJ - 2), ev, d)
         y0 = y + self.hauteur_tj
         self._grille = (gx, cw, y0, px)       # [AGENDA-NOUVEAU-CRENEAU]
         # grille des heures
@@ -4047,6 +4072,9 @@ class VueSemaine(_VueDessinee):
         for i in range(self.NB + 1):
             p.setPen(QColor("#333"))
             p.drawLine(int(gx + i * cw), int(y), int(gx + i * cw), int(y0 + (self.H1 - self.H0) * px))
+        # [AGENDA-LIGNE-JOURNEE] cadre de toute la ligne ; celui du jour actuel, peint
+        # à la fin, passe devant là où les deux se croisent
+        self._cadre_auj(p, QRectF(0, y, w, self.hauteur_tj), ep_j, coul_j)
         for i, d in enumerate(self.jours):
             self._zones.append((QRectF(gx + i * cw, y, cw, self.hauteur_tj + (self.H1 - self.H0) * px),
                                 d, None, _bulle_jour()))
@@ -7602,52 +7630,13 @@ class FenetreCategories(QDialog):
             lay_p.addLayout(lp)
             self.carres_passes[cle] = carre
         # ── [AGENDA-JOUR-ACTUEL] 18/12 (demandé) : cadre et fond du jour actuel ──
-        from PySide6.QtWidgets import QComboBox
-        lay.addSpacing(6)
-        lay.addWidget(_barre_section("JOUR ACTUEL (SEMAINE, SEMAINES, MOIS)"))
-        lc = QHBoxLayout()
-        lc.setSpacing(6)
-        lbl = QLabel("Cadre :")
-        lbl.setStyleSheet("color:white;font-family:Verdana;font-size:11px;")
-        lc.addWidget(lbl)
-        self.choix_cadre_auj = QComboBox()
-        for texte, ep in (("aucun", 0), ("fin", 2), ("moyen", 4), ("épais", 6)):
-            self.choix_cadre_auj.addItem(texte, ep)
-        self.choix_cadre_auj.setToolTip("Épaisseur du cadre autour du jour actuel")
-        self.choix_cadre_auj.setStyleSheet(STYLE_CHAMP_TABLEUR)
-        self.choix_cadre_auj.setMinimumWidth(90)
-        self.choix_cadre_auj.setMinimumHeight(self.choix_cadre_auj.sizeHint().height())
-        self.choix_cadre_auj.wheelEvent = lambda e: e.ignore()   # la roulette fait défiler la fenêtre
-        self.choix_cadre_auj.activated.connect(
-            lambda _i: self.f.regler_jour_actuel(cadre=self.choix_cadre_auj.currentData()))
-        lc.addWidget(self.choix_cadre_auj)
-        lc.addStretch(1)
-        lay.addLayout(lc)
-        self.carres_auj = {}
-
-        def ligne_couleur_auj(cle, texte, suite):
-            lj = QHBoxLayout()
-            lj.setSpacing(6)
-            carre = QPushButton()
-            carre.setFixedSize(34, 18)
-            carre.setCursor(Qt.CursorShape.PointingHandCursor)
-            carre.setToolTip(f"Jour actuel : {texte.lower()}")
-            carre.clicked.connect(lambda: self.f._choisir_couleur(carre, suite))
-            lj.addWidget(carre)
-            lbl_j = QLabel(texte)
-            lbl_j.setStyleSheet("color:white;font-family:Verdana;font-size:11px;")
-            lj.addWidget(lbl_j, 1)
-            lay.addLayout(lj)
-            self.carres_auj[cle] = carre
-        ligne_couleur_auj("couleur", "Couleur du cadre et du numéro",
-                          lambda c: self.f.regler_jour_actuel(couleur=c))
-        self.cb_fond_auj = QCheckBox("Colorier le fond du jour actuel")
-        self.cb_fond_auj.setToolTip("Les évènements gardent leur couleur")
-        self.cb_fond_auj.toggled.connect(lambda on: self.f.regler_jour_actuel(fond=on))
-        lay.addWidget(self.cb_fond_auj)
-        # choisir une couleur de fond coche aussi la case
-        ligne_couleur_auj("couleur_fond", "Couleur du fond",
-                          lambda c: self.f.regler_jour_actuel(couleur_fond=c, fond=True))
+        self.r_auj = self._rubrique_cadre_fond(
+            lay, "JOUR ACTUEL (SEMAINE, SEMAINES, MOIS)", "du jour actuel",
+            "Couleur du cadre et du numéro", self.f.regler_jour_actuel)
+        # ── [AGENDA-LIGNE-JOURNEE] 18/12 (demandé) : mêmes réglages pour la ligne JOURNÉE ──
+        self.r_journee = self._rubrique_cadre_fond(
+            lay, "LIGNE JOURNÉE (JOUR, SEMAINE)", "de la ligne JOURNÉE",
+            "Couleur du cadre", self.f.regler_ligne_journee)
         # ── [AGENDA-AFFICHAGE-JOURNEE] 12/12 (demandé) : heures des vues JOUR et SEMAINE ──
         lay.addSpacing(6)
         lay.addWidget(_barre_section("AFFICHAGE DE LA JOURNÉE"))
@@ -7776,6 +7765,55 @@ class FenetreCategories(QDialog):
         if t != self.f.base.libelle_repos():
             self.f.regler_minical(libelle=t)
 
+    def _rubrique_cadre_fond(self, lay, titre, sujet, texte_cadre, regler):
+        """Rubrique « cadre et fond » du jour actuel et de la ligne JOURNÉE ;
+        renvoie (liste du cadre, case du fond, {clé: carré de couleur})."""
+        from PySide6.QtWidgets import QComboBox
+        style_lbl = "color:white;font-family:Verdana;font-size:11px;"
+        lay.addSpacing(6)
+        lay.addWidget(_barre_section(titre))
+        lc = QHBoxLayout()
+        lc.setSpacing(6)
+        lbl = QLabel("Cadre :")
+        lbl.setStyleSheet(style_lbl)
+        lc.addWidget(lbl)
+        choix = QComboBox()
+        for texte, ep in (("aucun", 0), ("fin", 2), ("moyen", 4), ("épais", 6)):
+            choix.addItem(texte, ep)
+        choix.setToolTip(f"Épaisseur du cadre {sujet}")
+        choix.setStyleSheet(STYLE_CHAMP_TABLEUR)
+        choix.setMinimumWidth(90)
+        choix.setMinimumHeight(choix.sizeHint().height())
+        choix.wheelEvent = lambda e: e.ignore()   # la roulette fait défiler la fenêtre
+        choix.activated.connect(lambda _i: regler(cadre=choix.currentData()))
+        lc.addWidget(choix)
+        lc.addStretch(1)
+        lay.addLayout(lc)
+        carres = {}
+
+        def ligne_couleur(cle, texte, suite):
+            lj = QHBoxLayout()
+            lj.setSpacing(6)
+            carre = QPushButton()
+            carre.setFixedSize(34, 18)
+            carre.setCursor(Qt.CursorShape.PointingHandCursor)
+            carre.setToolTip(f"{texte} ({sujet.split(' ', 1)[1]})")
+            carre.clicked.connect(lambda: self.f._choisir_couleur(carre, suite))
+            lj.addWidget(carre)
+            lbl_j = QLabel(texte)
+            lbl_j.setStyleSheet(style_lbl)
+            lj.addWidget(lbl_j, 1)
+            lay.addLayout(lj)
+            carres[cle] = carre
+        ligne_couleur("couleur", texte_cadre, lambda c: regler(couleur=c))
+        case = QCheckBox(f"Colorier le fond {sujet}")
+        case.setToolTip("Les évènements gardent leur couleur")
+        case.toggled.connect(lambda on: regler(fond=on))
+        lay.addWidget(case)
+        # choisir une couleur de fond coche aussi la case
+        ligne_couleur("couleur_fond", "Couleur du fond", lambda c: regler(couleur_fond=c, fond=True))
+        return choix, case, carres
+
     def maj(self):
         from PySide6.QtWidgets import QCheckBox
         # [AGENDA-REPOS] cases et couleur des jours de repos
@@ -7806,14 +7844,16 @@ class FenetreCategories(QDialog):
             self.carres_passes[cle].setStyleSheet(
                 f"QPushButton{{background:{coul};border:1px solid #888;}}"
                 "QPushButton:hover{border:2px solid white;}")
-        ja = self.f.base.reglage_jour_actuel()                # [AGENDA-JOUR-ACTUEL]
-        self.choix_cadre_auj.setCurrentIndex(self.choix_cadre_auj.findData(ja["cadre"]))
-        self.cb_fond_auj.blockSignals(True)
-        self.cb_fond_auj.setChecked(ja["fond"])
-        self.cb_fond_auj.blockSignals(False)
-        for cle, carre in self.carres_auj.items():
-            carre.setStyleSheet(f"QPushButton{{background:{ja[cle]};border:1px solid #888;}}"
-                                "QPushButton:hover{border:2px solid white;}")
+        # [AGENDA-JOUR-ACTUEL] [AGENDA-LIGNE-JOURNEE]
+        for (choix, case, carres), r in ((self.r_auj, self.f.base.reglage_jour_actuel()),
+                                         (self.r_journee, self.f.base.reglage_ligne_journee())):
+            choix.setCurrentIndex(choix.findData(r["cadre"]))
+            case.blockSignals(True)
+            case.setChecked(r["fond"])
+            case.blockSignals(False)
+            for cle, carre in carres.items():
+                carre.setStyleSheet(f"QPushButton{{background:{r[cle]};border:1px solid #888;}}"
+                                    "QPushButton:hover{border:2px solid white;}")
         toute, h0, h1 = self.f.base.affichage_journee()      # [AGENDA-AFFICHAGE-JOURNEE]
         self.cb_toute_journee.blockSignals(True)
         self.cb_toute_journee.setChecked(toute)
@@ -10658,6 +10698,11 @@ class FenetreAgenda(QDialog):
         self.base.regler_jour_actuel(**k)
         self._apres_categories()
 
+    def regler_ligne_journee(self, **k):              # [AGENDA-LIGNE-JOURNEE]
+        self.base.memoriser(self.cur.year, self.cur.month)
+        self.base.regler_ligne_journee(**k)
+        self._apres_categories()
+
     def regler_affichage_journee(self, **k):          # [AGENDA-AFFICHAGE-JOURNEE]
         self.base.memoriser(self.cur.year, self.cur.month)
         self.base.regler_affichage_journee(**k)
@@ -11388,7 +11433,8 @@ class FenetreAgenda(QDialog):
         # colonnes, jours de repos, cases passées et caches gardés aussi
         for k in ("formats", "colonnes_sup", "ordre_colonnes", "colonnes_cachees",
                   "palette", "titres_colonnes", "repos", "passes", "caches",
-                  "conges", "journee", "fiche", "compteurs", "jour_actuel"):
+                  "conges", "journee", "fiche", "compteurs", "jour_actuel",
+                  "ligne_journee"):
             if self.base.donnees.get(k):          # réglages faits dans l'agenda : gardés
                 donnees[k] = self.base.donnees[k]
         self.base.remplacer(donnees)

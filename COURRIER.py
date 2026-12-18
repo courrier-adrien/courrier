@@ -782,7 +782,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-18 16h20"
+VERSION_BUILD = "2026-12-18 21h36"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -8849,7 +8849,42 @@ def _chercher_telephone_bloquant(delai_wifi=2.5):
     adresse = chercher_telephone_wifi(delai_wifi)
     if adresse and _connexion_reussie(_adb_bloquant("connect", adresse)):
         return adresse
-    return _essayer_passerelle()
+    return _essayer_porte_5555(adresse)
+
+
+# --- Secours par la porte 5555 sur le même Wi-Fi (18/12/2026) [SECOURS-5555] ---
+# Android coupe le Débogage sans fil dès que le Wi-Fi du téléphone décroche
+# ou change de réseau (journal du S20+ : « Network disconnected. Disabling
+# adbwifi »), et ne le rallume pas. La porte 5555, ouverte par l'option
+# « mode modem Wi-Fi », survit à ces coupures (jusqu'au redémarrage du
+# téléphone) : si l'option est cochée, on l'essaie aussi à l'adresse IP du
+# téléphone (celle de son annonce, même périmée, puis la dernière retenue).
+
+
+def _essayer_porte_maison(adresse_annoncee=None):
+    """Série "<IP du téléphone>:5555" s'il y répond et reconnaît cet
+    ordinateur, sinon None. Bloquant."""
+    if not modem_wifi_active():
+        return None
+    essayees = set()
+    for connue in (adresse_annoncee, (lire_telephone_associe() or {}).get("adresse_ip", "")):
+        if not _adresse_tel_valide(connue):
+            continue
+        ip = connue.rpartition(":")[0]
+        if ip in essayees:
+            continue
+        essayees.add(ip)
+        adresse = f"{ip}:{PORT_ADB_MODEM}"
+        reussi, _detail = connecter_adresse_bloquant(adresse)
+        if reussi:
+            print(f"[TELEPHONE] Débogage sans fil coupé, joint par la porte de secours : {adresse}")
+            return adresse
+    return None
+
+
+def _essayer_porte_5555(adresse_annoncee=None):
+    """Porte 5555 : téléphone sur le même Wi-Fi, sinon point d'accès. Bloquant."""
+    return _essayer_porte_maison(adresse_annoncee) or _essayer_passerelle()
 
 
 # --- Mode modem Wi-Fi (point d'accès) (15/10/2026) ---
@@ -10363,16 +10398,30 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
         if _connexion_reussie(sortie):
             print(f"[TELEPHONE] connecté en Wi-Fi : {adresse}")
             _reussi(adresse)
-        else:
-            _echec("refuse", f"{adresse} : {sortie.strip()}")
+            return
+        # Annonce périmée (Débogage sans fil coupé par Android) : essayer la
+        # porte 5555 avant de conclure à un refus [SECOURS-5555]
+        relais_secours = _RelaisTelephone(parent)
+
+        def _apres_secours(serie):
+            relais_secours.deleteLater()
+            if serie:
+                _reussi(serie)
+            else:
+                _echec("refuse", f"{adresse} : {sortie.strip()}")
+
+        relais_secours.fini.connect(_apres_secours)
+        _threading.Thread(target=lambda: relais_secours.fini.emit(_essayer_porte_maison(adresse)),
+                          daemon=True).start()
 
     def _apres_recherche(adresse):
         if adresse:
             _lancer(["connect", adresse], lambda c, s: _apres_connect(c, s, adresse))
             return
         # Pas de Débogage sans fil sur le Wi-Fi : le téléphone sert peut-être
-        # de modem (point d'accès) avec la porte 5555 ouverte
-        attente_telephone_etape("Recherche en mode modem Wi-Fi (point d'accès)…")
+        # de modem (point d'accès) avec la porte 5555 ouverte, ou Android a
+        # coupé le Débogage sans fil [SECOURS-5555]
+        attente_telephone_etape("Recherche par la liaison du mode modem Wi-Fi…")
         relais_modem = _RelaisTelephone(parent)
 
         def _apres_passerelle(serie):
@@ -10385,7 +10434,7 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
                 _echec("jamais")
 
         relais_modem.fini.connect(_apres_passerelle)
-        _threading.Thread(target=lambda: relais_modem.fini.emit(_essayer_passerelle()),
+        _threading.Thread(target=lambda: relais_modem.fini.emit(_essayer_porte_5555()),
                           daemon=True).start()
 
     def _patienter():
@@ -39717,7 +39766,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.112")
+        self.setWindowTitle("COURRIER ADRIEN 1.113")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -46108,7 +46157,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.112 du 18/12/2026 à 16h20")
+        lbl_version = QLabel("Version 1.113 du 18/12/2026 à 21h36")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
