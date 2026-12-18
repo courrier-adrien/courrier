@@ -640,6 +640,12 @@ class PontLecture(QObject):
 
     @Slot()
     @_reserve_page_mail
+    def reprendreBrouillon(self):
+        """[BROUILLONS] Bouton REPRENDRE LE BROUILLON du bandeau."""
+        QTimer.singleShot(0, lambda: self._cm.reprendre_brouillon())
+
+    @Slot()
+    @_reserve_page_mail
     def recharger_mail(self):
         """Bouton RECHARGER intégré au bandeau du mail lui-même."""
         self._cm._recharger_mail_courant()
@@ -776,7 +782,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-18 14h41"
+VERSION_BUILD = "2026-12-18 16h20"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -16262,6 +16268,7 @@ NOMS_AFFICHAGE_DOSSIERS_SYSTEME = {
     "trash":   "Corbeille",
     "sent":    "Envoyés",
     "drafts":  "Brouillons",
+    "draft":   "Brouillons",
     "outbox":  "Boîte d'envoi",
     "archive": "Archives",
     "spam":    "Spam",
@@ -17239,6 +17246,18 @@ class ChargeurDossiers(QThread):
             conn = connexion_imap(self.compte)
             conn = _authentifier_connexion_imap(conn, self.compte)
             status, dossiers = conn.list()
+            # [BROUILLONS] Dossier Brouillons créé s'il manque (18/12/2026)
+            if status == "OK":
+                try:
+                    _nom, cree = assurer_dossier_brouillons(conn, self.compte, dossiers)
+                    if cree:
+                        statut2, dossiers2 = conn.list()
+                        if statut2 == "OK" and dossiers2:
+                            dossiers = dossiers2
+                except imaplib.IMAP4.abort:
+                    raise
+                except Exception as e:
+                    print(f"[BROUILLONS] {type(e).__name__}: {e}")
             noms_affiches = []
             self._map_imap = {}  # sera mis à jour via signal séparé
             tuples = []
@@ -31537,6 +31556,282 @@ class ListeGlissable(QListWidget):
             QTimer.singleShot(0, lambda o=origine, c=cible: self.ligne_deplacee.emit(o, c))
 
 
+# ---------------------------------------------------------------------------
+# [BROUILLONS] 18/12/2026 (demandé) : bouton Brouillon de la fenêtre de
+# rédaction + dossier Brouillons dans l'arborescence de chaque compte.
+# Le brouillon est un vrai message déposé dans le dossier Brouillons du
+# serveur (donc visible aussi du téléphone et du webmail), avec ses pièces
+# jointes et sa copie cachée. Chaque nouvel enregistrement dépose d'abord la
+# nouvelle version, puis seulement efface l'ancienne.
+# ---------------------------------------------------------------------------
+_NOMS_DOSSIERS_BROUILLONS = {
+    "drafts", "draft", "draftbox", "brouillons", "brouillon", "entwürfe", "entwurf",
+    "borradores", "rascunhos", "bozze", "concepten", "utkast", "kladder", "luonnokset",
+    "kopie robocze", "wersje robocze", "koncepty", "rozepsané", "piszkozatok", "ciorne",
+    "taslaklar", "πρόχειρα", "черновики", "чернетки", "草稿", "下書き", "임시보관함", "المسودات"}
+_DOSSIER_BROUILLONS_CONNU = {}        # adresse -> nom brut trouvé sur le serveur
+_CREATION_BROUILLONS_REFUSEE = set()  # adresses : pas de nouvel essai avant la relance
+ENTETE_BROUILLON = "X-Courrier-Brouillon"
+
+
+def est_dossier_brouillons(nom):
+    """Même principe qu'est_dossier_envoyes : compare le dernier segment."""
+    nom = _decoder_nom_dossier(nom).lower().replace("/", ".").rsplit(".", 1)[-1]
+    prefixe, _, reste = nom.partition("_")
+    if reste and (prefixe == "inbox" or prefixe.endswith("]")):
+        nom = reste
+    return nom.strip() in _NOMS_DOSSIERS_BROUILLONS
+
+
+def _lignes_list_imap(lignes):
+    """[(drapeaux en minuscules, séparateur, nom brut)] d'une réponse LIST."""
+    resultat = []
+    for ligne in lignes or []:
+        if isinstance(ligne, bytes):
+            ligne = ligne.decode("utf-8", errors="replace")
+        if not isinstance(ligne, str):
+            continue
+        nom = parser_nom_dossier_imap(ligne)
+        if not nom:
+            continue
+        m = re.match(r'\s*\((.*?)\)\s+(?:"(.)"|NIL)', ligne)
+        resultat.append((m.group(1).lower() if m else "", (m.group(2) or "") if m else "", nom))
+    return resultat
+
+
+def trouver_dossier_brouillons(lignes):
+    """Nom brut du dossier Brouillons : marque \\Drafts du serveur d'abord,
+    nom du dossier ensuite."""
+    dossiers = [d for d in _lignes_list_imap(lignes)
+                if "\\noselect" not in d[0] and "\\nonexistent" not in d[0]]
+    for drapeaux, _sep, nom in dossiers:
+        if "\\drafts" in drapeaux.split():
+            return nom
+    return next((nom for _d, _s, nom in dossiers if est_dossier_brouillons(nom)), None)
+
+
+def assurer_dossier_brouillons(conn, compte, lignes):
+    """Nom brut du dossier Brouillons, créé sur le serveur s'il n'existe pas.
+    Retourne (nom ou None, True s'il vient d'être créé)."""
+    adresse = compte.get("adresse", "")
+    nom = trouver_dossier_brouillons(lignes)
+    if nom:
+        _DOSSIER_BROUILLONS_CONNU[adresse] = nom
+        return nom, False
+    dossiers = _lignes_list_imap(lignes)
+    if not dossiers or adresse in _CREATION_BROUILLONS_REFUSEE:
+        return None, False   # liste vide : réponse douteuse, on ne crée rien
+    candidats = []
+    # Au même endroit que les Envoyés (« INBOX.Sent » -> « INBOX.Drafts »)
+    for _d, sep, n in dossiers:
+        if est_dossier_envoyes(n) and sep and sep in n and not n.startswith("["):
+            candidats.append(n.rsplit(sep, 1)[0] + sep + "Drafts")
+    sep = next((s for _d, s, _n in dossiers if s), ".")
+    autres = [n for _d, _s, n in dossiers if n.upper() != "INBOX"]
+    if autres and all(n.upper().startswith("INBOX" + sep) for n in autres):
+        candidats.append(f"INBOX{sep}Drafts")
+    candidats += ["Drafts", f"INBOX{sep}Drafts"]
+    for candidat in dict.fromkeys(candidats):
+        try:
+            statut, data = conn.create(f'"{candidat}"')
+        except imaplib.IMAP4.abort:
+            raise
+        except Exception as e:
+            statut, data = "NO", [str(e).encode()]
+        if statut == "OK":
+            try:
+                conn.subscribe(f'"{candidat}"')
+            except Exception:
+                pass
+            _DOSSIER_BROUILLONS_CONNU[adresse] = candidat
+            print(f"[BROUILLONS] {adresse} : dossier {candidat} créé")
+            return candidat, True
+        print(f"[BROUILLONS] {adresse} : création de {candidat} refusée : {data!r}")
+    _CREATION_BROUILLONS_REFUSEE.add(adresse)
+    return None, False
+
+
+def _coder_infos_brouillon(infos):
+    """Infos de réponse (mail d'origine) pour l'en-tête du brouillon, coupées
+    en morceaux pour ne jamais faire une ligne d'en-tête trop longue."""
+    import base64
+    b = base64.b64encode(json.dumps(infos).encode("ascii")).decode("ascii")
+    return " ".join(b[i:i + 60] for i in range(0, len(b), 60))
+
+
+def _lire_infos_brouillon(msg):
+    import base64
+    try:
+        infos = json.loads(base64.b64decode(re.sub(r"\s+", "", str(msg.get(ENTETE_BROUILLON, "")))))
+        return infos if isinstance(infos, dict) else {}
+    except Exception:
+        return {}
+
+
+def lire_parties_brouillon(msg):
+    """(corps HTML, [(nom, données)], [(cid, mime, nom, données)]) d'un
+    brouillon, écrit par COURRIER ou par un autre logiciel."""
+    corps_html, corps_texte, pjs, images = [], [], [], []
+
+    def visiter(p):
+        ct = p.get_content_type()
+        nom = p.get_filename()
+        nom = decoder_entete(nom) if nom else ""
+        if ct == "message/rfc822":
+            sous = p.get_payload()
+            donnees = sous[0].as_bytes() if isinstance(sous, list) and sous else (p.get_payload(decode=True) or b"")
+            pjs.append((nom_fichier_sur(nom, "message.eml"), donnees))
+            return
+        if p.is_multipart():
+            for sous in p.get_payload():
+                visiter(sous)
+            return
+        donnees = p.get_payload(decode=True) or b""
+        if ct in ("text/html", "text/plain") and not nom and p.get_content_disposition() != "attachment":
+            (corps_html if ct == "text/html" else corps_texte).append(
+                _decoder_payload(donnees, p.get_content_charset()))
+            return
+        cid = (p.get("Content-ID") or "").strip().strip("<>")
+        mime = type_image_reel(ct, donnees) if cid and donnees else None
+        if mime:
+            images.append((cid, mime, nom_fichier_sur(nom or cid.split("@")[0], "image"), donnees))
+        elif donnees or nom:
+            pjs.append((nom_fichier_sur(nom), donnees))
+
+    visiter(msg)
+    if corps_html:
+        corps = "".join(corps_html)
+        # Brouillon de COURRIER : le contenu exact de l'éditeur, sans
+        # l'enveloppe (sinon une couche de plus à chaque enregistrement)
+        m = re.search(r'(?is)<div[^>]*\bcourrier-brouillon\b[^>]*>(.*)</div>', corps)
+        corps = (re.sub(r"(?is)<script\b.*?</script>", "", m.group(1)) if m
+                 else nettoyer_html_pour_citation(corps))
+    else:
+        corps = html.escape("".join(corps_texte).replace("\r\n", "\n").rstrip(), quote=False).replace("\n", "<br>")
+    # Image intégrée que le texte n'utilise pas : gardée comme pièce jointe
+    citees = [i for i in images if f"cid:{i[0]}" in corps]
+    pjs += [(i[2], i[3]) for i in images if i not in citees]
+    return corps, pjs, citees
+
+
+class OperationBrouillon(QThread):
+    """Dépose un brouillon sur le serveur (msg) et/ou efface la version
+    précédente (ancien), hors du fil de l'interface.
+    termine(succès, erreur, infos) ; infos : compte, ref (nouveau brouillon),
+    ancien, ancien_efface. ref/ancien = {"dossier", "uid", "mid"}."""
+    termine = Signal(bool, str, object)
+
+    def __init__(self, compte, msg=None, ancien=None):
+        super().__init__()
+        self.compte = compte
+        self.msg = msg
+        self.ancien = ancien
+
+    def run(self):
+        infos = {"compte": self.compte, "ref": None, "ancien": self.ancien, "ancien_efface": False}
+        try:
+            if self.compte.get("protocole") == "graph":
+                self._par_graph(infos)
+            else:
+                self._par_imap(infos)
+        except Exception as e:
+            print(f"[BROUILLONS] {self.compte.get('adresse', '?')} : {type(e).__name__}: {e}")
+            self.termine.emit(False, str(e) or type(e).__name__, infos)
+            return
+        self.termine.emit(True, "", infos)
+
+    def _par_graph(self, infos):
+        if self.msg is not None:
+            uid = _creer_brouillon_graph_mime(self.compte, self.msg.as_bytes(), timeout=180)
+            infos["ref"] = {"dossier": "", "uid": uid, "mid": self.msg.get("Message-ID", "")}
+            try:
+                infos["ref"]["dossier"] = _appel_graph(self.compte, "GET", "/me/mailFolders/drafts")["id"]
+            except Exception as e:
+                print(f"[BROUILLONS] dossier Brouillons Graph : {e}")
+        if self.ancien:
+            try:
+                _appel_graph(self.compte, "DELETE", f"/me/messages/{self.ancien['uid']}")
+                infos["ancien_efface"] = True
+            except Exception as e:
+                print(f"[BROUILLONS] ancienne version non effacée : {e}")
+
+    def _par_imap(self, infos):
+        import time
+        conn = None
+        try:
+            conn = connexion_imap(self.compte, prioritaire=True)
+            conn = _authentifier_connexion_imap(conn, self.compte)
+            try:
+                conn.socket().settimeout(180)   # grosse pièce jointe, envoi lent
+            except Exception:
+                pass
+            if self.msg is not None:
+                _statut, lignes = conn.list()
+                dossier, _cree = assurer_dossier_brouillons(conn, self.compte, lignes)
+                if not dossier:
+                    raise RuntimeError("pas de dossier Brouillons sur le serveur de ce compte")
+                statut, data = conn.append(f'"{dossier}"', "(\\Draft \\Seen)",
+                                           imaplib.Time2Internaldate(time.time()), self.msg.as_bytes())
+                if statut != "OK":
+                    raise RuntimeError("refusé par le serveur : "
+                                       + b" ".join(d for d in data or [] if isinstance(d, bytes)).decode(errors="replace"))
+                ref = {"dossier": dossier, "uid": "", "mid": self.msg.get("Message-ID", "")}
+                infos["ref"] = ref
+                m = re.search(rb"APPENDUID\s+\d+\s+(\d+)", (data or [b""])[0] or b"")
+                if m:
+                    ref["uid"] = m.group(1).decode()
+            if self.ancien:
+                try:
+                    infos["ancien_efface"] = self._effacer_imap(conn, self.ancien)
+                except Exception as e:
+                    print(f"[BROUILLONS] ancienne version non effacée : {type(e).__name__}: {e}")
+        finally:
+            fermer_connexion_imap(conn)
+
+    def _effacer_imap(self, conn, ref):
+        statut, _data = conn.select(f'"{ref["dossier"]}"')
+        if statut != "OK":
+            return False
+        uid = ref.get("uid")
+        if not uid:
+            # Serveur sans APPENDUID : retrouvé par son Message-ID, unique
+            mid = (ref.get("mid") or "").strip().strip("<>").replace('"', "")
+            if not mid:
+                return False
+            statut, data = conn.uid("search", None, f'HEADER Message-ID "{mid}"')
+            trouves = data[0].split() if statut == "OK" and data and data[0] else []
+            if len(trouves) != 1:
+                return False
+            uid = trouves[0].decode()
+            ref["uid"] = uid
+        if "gmail" in (self.compte.get("imap_host") or "").lower():
+            # Gmail : effacer d'un dossier ne fait qu'archiver ; seule la
+            # corbeille supprime vraiment
+            corbeille = trouver_dossier_corbeille(conn)
+            if corbeille:
+                conn.uid("copy", uid, f'"{corbeille}"')
+        statut, _data = conn.uid("store", uid, "+FLAGS", "(\\Deleted)")
+        if statut != "OK":
+            return False
+        try:
+            statut, _data = conn.uid("expunge", uid)   # ce brouillon seulement
+        except imaplib.IMAP4.abort:
+            raise
+        except Exception:
+            statut = "NO"
+        if statut != "OK":
+            conn.expunge()
+        return True
+
+
+def lancer_operation_brouillon(fenetre_principale, operation):
+    """Démarre l'opération en gardant une référence jusqu'à sa fin réelle."""
+    if fenetre_principale is not None:
+        operation.termine.connect(fenetre_principale._apres_operation_brouillon)
+    _suivre_envoi_en_cours(operation)
+    operation.start()
+
+
 _ENVOIS_EN_COURS = []  # garde les EnvoyeurMail vivants même après la fermeture
 # de la fenêtre de rédaction qui les a lancés : accept() ferme la boîte de
 # dialogue dès le succès SMTP, mais la copie vers Envoyés continue en
@@ -34150,6 +34445,15 @@ class FenetreRedaction(QDialog):
         self._html_recu_pour_envoi = None  # rempli par le binding JS au moment de l'envoi
         self._envoi_termine = False  # protège contre un double envoi si le
         # JS répond en retard, après que le délai de secours a déjà agi
+        # [BROUILLONS]
+        self._brouillon = None            # version enregistrée sur le serveur
+        self._brouillon_en_cours = False
+        self._message_id_original = ""    # mail d'origine d'un brouillon de réponse
+        self._etat_enregistre = None      # (champs, empreinte du corps) : rien à perdre
+        self._toujours_proposer_brouillon = False
+        self._fermeture_confirmee = False
+        self._question_fermeture = False
+        self._fermer_courrier_ensuite = False  # voir ClientMail.closeEvent
         self.setWindowTitle("Rédiger")
         self.setWindowFlags(
             Qt.WindowType.Window |
@@ -34305,13 +34609,32 @@ class FenetreRedaction(QDialog):
         btn_envoi_rapide.clicked.connect(lambda: self.demarrer_envoi(forcer_immediat=True))
         layout_btn_haut.addWidget(btn_envoi_rapide)
 
+        # [BROUILLONS] 18/12/2026 (demandé)
+        self.btn_brouillon = QPushButton("  Brouillon  ")
+        self.btn_brouillon.setStyleSheet(STYLE_BOUTON)
+        self.btn_brouillon.setToolTip("Enregistrer ce mail dans le dossier Brouillons du compte, "
+                                      "pour le finir plus tard (Ctrl+S)")
+        self.btn_brouillon.clicked.connect(lambda _c=False: self.enregistrer_brouillon())
+        layout_btn_haut.addWidget(self.btn_brouillon)
+        QShortcut(QKeySequence("Ctrl+S"), self).activated.connect(self.enregistrer_brouillon)
+
         layout_btn_haut.addStretch(1)
 
-        self.lbl_statut_envoi = QLabel("")
+        # [BROUILLONS] 18/12/2026 : message sur sa propre ligne, sous les boutons, et
+        # masqué quand il est vide. Sur la rangée, il rétrécissait « Accusé de
+        # réception » et se retrouvait coupé dans une fenêtre de taille normale.
+        class _LigneStatut(QLabel):
+            def setText(self, texte):
+                super().setText(texte)
+                self.setVisible(bool(texte))
+
+        self.lbl_statut_envoi = _LigneStatut("")
         self.lbl_statut_envoi.setStyleSheet("color: #e0a050; font-family: Verdana; font-size: 11px;")
-        layout_btn_haut.addWidget(self.lbl_statut_envoi)
+        self.lbl_statut_envoi.setWordWrap(True)
+        self.lbl_statut_envoi.setVisible(False)
 
         layout.addLayout(layout_btn_haut)
+        layout.addWidget(self.lbl_statut_envoi)
 
         # Champs en-têtes
         from PySide6.QtWidgets import QLineEdit, QTextEdit
@@ -34971,6 +35294,18 @@ class FenetreRedaction(QDialog):
   // qui remplace le binding JS direct de cefpython3.
   // Les soulignements Grammalecte sont retirés d'une COPIE du DOM : ils ne
   // partent jamais dans le mail, et restent visibles si l'envoi échoue.
+  // [BROUILLONS] Contenu + empreinte : sait si le texte a changé depuis
+  // l'ouverture ou le dernier enregistrement (marqueur de curseur exclu).
+  function contenuPourBrouillon() {{
+      var copie = document.getElementById('zone-edition').cloneNode(true);
+      _glRetirerMarques(copie);
+      _scNettoyer(copie);
+      var marqueur = copie.querySelector('#__curseur_modele__');
+      if (marqueur) marqueur.parentNode.removeChild(marqueur);
+      var html = copie.innerHTML, h = 0;
+      for (var i = 0; i < html.length; i++) {{ h = (h * 31 + html.charCodeAt(i)) | 0; }}
+      return JSON.stringify([html, html.length + ':' + h]);
+  }}
   function envoyerContenuAPython() {{
       var copie = document.getElementById('zone-edition').cloneNode(true);
       _glRetirerMarques(copie);
@@ -35470,6 +35805,197 @@ class FenetreRedaction(QDialog):
             # côté JS, on affiche directement plutôt que d'attendre pour
             # rien le filet de sécurité à 1,5s.
             self._afficher_si_pret()
+            return
+        # [BROUILLONS] État de départ : fermer sans avoir rien écrit ne pose
+        # aucune question
+        champs = self._etat_champs()
+
+        def _depart(corps):
+            if corps and self._etat_enregistre is None:
+                self._etat_enregistre = (champs, corps[1])
+        self._lire_corps_redaction(_depart)
+
+    # --- [BROUILLONS] Enregistrement et fermeture (18/12/2026) ---
+    def _etat_champs(self):
+        return (self.champ_a.text(), self.champ_cc.text(), self.champ_cci.text(),
+                self.champ_sujet.text(), self.btn_accuse_reception.isChecked(),
+                tuple(self._fichiers_joints))
+
+    def _lire_corps_redaction(self, suite):
+        """Appelle suite([html, empreinte]), ou suite(None) si la page ne
+        répond pas sous 6 s (rendu bloqué, voir demarrer_envoi)."""
+        etat = {"fait": False}
+
+        def _recu(reponse):
+            if etat["fait"]:
+                return
+            etat["fait"] = True
+            corps = json.loads(reponse) if reponse else None
+
+            def _continuer():
+                try:
+                    if not self._fenetre_fermee_ou_non():
+                        suite(corps)
+                except RuntimeError:
+                    pass  # fenêtre détruite entre-temps
+            # Hors du rappel de la page web : la suite peut ouvrir une boîte
+            # de question ou fermer la fenêtre
+            QTimer.singleShot(0, _continuer)
+        self.webview.page().runJavaScript("contenuPourBrouillon();", _recu)
+        QTimer.singleShot(6000, lambda: _recu(None))
+
+    def _fenetre_fermee_ou_non(self):
+        return getattr(self, "_fenetre_fermee", False)
+
+    def _envoi_en_cours(self):
+        return not self._brouillon_en_cours and not self.btn_envoyer.isEnabled()
+
+    def _activer_boutons_brouillon(self, actifs):
+        for b in (self.btn_envoyer, self.btn_envoi_rapide, self.btn_brouillon):
+            b.setEnabled(actifs)
+
+    def enregistrer_brouillon(self, fermer_ensuite=False):
+        """Bouton Brouillon, Ctrl+S, ou réponse à la question de fermeture."""
+        if self._brouillon_en_cours or self._envoi_en_cours() or not self._chargement_termine:
+            return
+        self._brouillon_en_cours = True
+        self._fermer_apres_brouillon = fermer_ensuite
+        self._activer_boutons_brouillon(False)
+        self._statut_traduction("Enregistrement du brouillon…")
+        champs = self._etat_champs()
+
+        def _suite(corps):
+            if corps is None:
+                self._echec_brouillon("le texte du mail n'a pas pu être lu. Cliquez dans le texte puis réessayez")
+                return
+            try:
+                msg = self._construire_message_brouillon(corps[0])
+            except Exception as e:
+                self._echec_brouillon(str(e))
+                return
+            self._etat_en_enregistrement = (champs, corps[1])
+            operation = OperationBrouillon(self.compte, msg, self._brouillon)
+            operation.termine.connect(self._sur_brouillon_enregistre)
+            lancer_operation_brouillon(self._parent_courrier, operation)
+        self._lire_corps_redaction(_suite)
+
+    def _echec_brouillon(self, motif):
+        self._brouillon_en_cours = False
+        self._fermer_courrier_ensuite = False
+        self._activer_boutons_brouillon(True)
+        self._statut_traduction(f"Brouillon NON enregistré : {motif}", "#e08080")
+
+    def _sur_brouillon_enregistre(self, succes, erreur, infos):
+        # infos["ref"] rempli malgré un échec : déposé, seule la suite a raté
+        if not succes and not infos.get("ref"):
+            self._echec_brouillon(erreur)
+            return
+        self._brouillon_en_cours = False
+        self._brouillon = infos["ref"]
+        self._etat_enregistre = self._etat_en_enregistrement
+        self._toujours_proposer_brouillon = False
+        self._activer_boutons_brouillon(True)
+        self._statut_traduction(
+            f"Brouillon enregistré à {datetime.datetime.now().strftime('%H:%M')} (dossier Brouillons).", "#80c080")
+        if self._fermer_apres_brouillon:
+            self._fermer_sans_question()
+        elif self._fermer_courrier_ensuite:
+            self._demander_fermeture()
+
+    def _construire_message_brouillon(self, corps_editeur):
+        for chemin in self._fichiers_joints:
+            if not os.path.isfile(chemin):
+                raise RuntimeError(f"pièce jointe introuvable : {os.path.basename(chemin)}")
+
+        def decouper(texte):
+            return [a.strip() for a in re.split(r"[;,\n\r]+", texte) if a.strip()]
+        corps = corps_editeur
+        if self._images_cid_a_preserver:
+            corps = data_uri_vers_cid_pour_envoi(corps)
+        corps = ('<div class="courrier-brouillon" style="font-family:Verdana,sans-serif;'
+                 f'font-size:12px;color:#000;">{corps}</div>')
+        msg = self._construire_message(decouper(self.champ_a.text()), decouper(self.champ_cc.text()),
+                                       " ".join(self.champ_sujet.text().split()), corps, brouillon=True)
+        liste_cci = decouper(self.champ_cci.text())
+        if liste_cci:
+            msg["Bcc"] = formater_entete_adresses(liste_cci)
+        from email.utils import make_msgid
+        msg["Message-ID"] = make_msgid(domain=(self.compte.get("adresse", "").split("@")[-1] or None))
+        # Réponse : de quoi marquer plus tard le mail d'origine « répondu »
+        uid = self._uid_original
+        uid = uid.decode() if isinstance(uid, bytes) else (str(uid) if uid is not None else "")
+        mid = self._message_id_original
+        if not mid and uid and self._dossier_imap_original:
+            try:
+                mid = _nettoyer_message_id(extraire_message_id_eml(self.compte, self._dossier_imap_original, uid) or "")
+            except Exception:
+                mid = ""
+        if mid:
+            msg["In-Reply-To"] = f"<{mid}>"
+            msg["References"] = f"<{mid}>"
+        msg[ENTETE_BROUILLON] = _coder_infos_brouillon(
+            {"uid": uid, "dossier": self._dossier_imap_original or "", "mid": mid})
+        return msg
+
+    def _effacer_brouillon_enregistre(self):
+        """Mail parti (ou mis en file d'envoi) : le brouillon n'a plus lieu
+        d'être. Gardé si une pièce jointe a disparu du disque entre-temps,
+        puisqu'elle n'a pas pu partir."""
+        ref, self._brouillon = self._brouillon, None
+        if ref and self._pj_completes:
+            lancer_operation_brouillon(self._parent_courrier, OperationBrouillon(self.compte, None, ref))
+
+    def _fermer_sans_question(self):
+        self._fermeture_confirmee = True
+        super().reject()
+
+    def reject(self):
+        # Annuler, Échap, croix : tout passe par la même question
+        self._demander_fermeture()
+
+    def _demander_fermeture(self):
+        if self._brouillon_en_cours:
+            return   # la fenêtre attend la fin de l'enregistrement
+        if self._envoi_en_cours():
+            if not self._fermer_courrier_ensuite:
+                self._fermer_sans_question()
+            return   # COURRIER se ferme : attendre que le mail soit parti
+        if self._fermeture_confirmee or self._fenetre_fermee_ou_non() or not self._chargement_termine:
+            self._fermer_sans_question()
+            return
+        if self._question_fermeture:
+            return
+        self._question_fermeture = True
+
+        def _suite(corps):
+            self._question_fermeture = False
+            if self._brouillon_en_cours or self._envoi_en_cours():
+                return
+            if (corps and not self._toujours_proposer_brouillon
+                    and self._etat_enregistre == (self._etat_champs(), corps[1])):
+                self._fermer_sans_question()
+                return
+            from PySide6.QtWidgets import QMessageBox
+            self._question_fermeture = True
+            boite = QMessageBox(QMessageBox.Question, "Brouillon",
+                                "Ce mail n'est pas envoyé.\nL'enregistrer dans les brouillons ?",
+                                QMessageBox.NoButton, self)
+            boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } QLabel { color: white; }" + STYLE_BOUTON)
+            b_oui = boite.addButton("Enregistrer", QMessageBox.AcceptRole)
+            b_oui.setStyleSheet(STYLE_BOUTON_JAUNE)
+            b_non = boite.addButton("Ne pas enregistrer", QMessageBox.DestructiveRole)
+            b_annuler = boite.addButton("Annuler", QMessageBox.RejectRole)
+            boite.setDefaultButton(b_oui)
+            boite.setEscapeButton(b_annuler)
+            boite.exec()
+            self._question_fermeture = False
+            if boite.clickedButton() is b_oui:
+                self.enregistrer_brouillon(fermer_ensuite=True)
+            elif boite.clickedButton() is b_non:
+                self._fermer_sans_question()
+            else:
+                self._fermer_courrier_ensuite = False
+        self._lire_corps_redaction(_suite)
 
     def _reessayer_focus_immediat_sur_corps(self):
         if self._focus_voulu_sur_corps:
@@ -35491,6 +36017,8 @@ class FenetreRedaction(QDialog):
         d'abandonner — surtout NE JAMAIS envoyer avec le contenu initial en
         repli : pour un message déjà rédigé, ce serait silencieusement
         perdre tout ce qui a été tapé et envoyer un mail vide à la place."""
+        if self._brouillon_en_cours:
+            return   # Ctrl+Entrée pendant l'enregistrement du brouillon
         if not self.champ_a.text().strip():
             self.lbl_statut_envoi.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
             self.lbl_statut_envoi.setText("Renseignez au moins un destinataire (À).")
@@ -35549,8 +36077,11 @@ class FenetreRedaction(QDialog):
             b.setProperty("allume", b is allume)
             b.style().unpolish(b)
             b.style().polish(b)
+        self.btn_brouillon.setEnabled(False)
 
     def _eteindre_bouton_envoi(self):
+        self.btn_brouillon.setEnabled(True)
+        self._fermer_courrier_ensuite = False   # envoi raté : COURRIER reste ouvert
         for b in (self.btn_envoyer, self.btn_envoi_rapide):
             b.setEnabled(True)
             b.setProperty("allume", False)
@@ -36133,6 +36664,8 @@ class FenetreRedaction(QDialog):
                     self.compte, self._dossier_imap_original, uid_original_str)
             except Exception:
                 message_id_original = ""
+        message_id_original = message_id_original or self._message_id_original
+        self._pj_completes = len(pj_serialisees) == len(self._fichiers_joints)
 
         entree = {
             'id': str(_uuid.uuid4()),
@@ -36152,6 +36685,10 @@ class FenetreRedaction(QDialog):
         file = charger_file_envoi()
         file.append(entree)
         sauvegarder_file_envoi(file)
+        # Le mail est maintenant dans la file : garder aussi le brouillon
+        # risquerait de l'envoyer deux fois [BROUILLONS]
+        if any(e.get("id") == entree["id"] for e in charger_file_envoi()):
+            self._effacer_brouillon_enregistre()
 
         # Notifier la fenêtre principale
         parent = self._parent_courrier
@@ -36161,6 +36698,101 @@ class FenetreRedaction(QDialog):
         self.lbl_statut_envoi.setStyleSheet("color: #80e080; font-family: Verdana; font-size: 11px;")
         self.lbl_statut_envoi.setText("Mail mis en file d'attente.")
         QTimer.singleShot(1500, self.accept)
+
+    def _construire_message(self, liste_a, liste_cc, sujet, corps_html, brouillon=False):
+        """Message MIME complet (corps, images intégrées, pièces jointes),
+        commun à l'envoi et au brouillon."""
+        from email.mime.text import MIMEText
+        from email.mime.multipart import MIMEMultipart
+        # Générer un repli texte brut à partir du HTML, pour les clients qui ne
+        # savent pas afficher le HTML (et pour la bonne forme du mail)
+        try:
+            corps_texte = extraire_texte_visible(corps_html)
+        except Exception:
+            corps_texte = ""
+
+        msg = MIMEMultipart("mixed")
+        msg["From"] = self.compte["adresse"]
+        if liste_a:
+            msg["To"] = formater_entete_adresses(liste_a)
+        if liste_cc:
+            msg["Cc"] = formater_entete_adresses(liste_cc)
+        msg["Subject"] = sujet
+        from email.utils import formatdate
+        msg["Date"] = formatdate(localtime=True)
+        if self.btn_accuse_reception.isChecked():
+            msg["Disposition-Notification-To"] = self.compte["adresse"]
+            msg["Return-Receipt-To"] = self.compte["adresse"]
+
+        corps = MIMEMultipart("alternative")
+        corps.attach(MIMEText(corps_texte or " ", "plain", "utf-8"))
+        corps.attach(MIMEText(corps_html, "html", "utf-8"))
+
+        import mimetypes
+        from email.mime.base import MIMEBase
+        from email import encoders
+
+        # Images intégrées (Content-ID) du message cité, encore
+        # référencées par "cid:..." dans corps_html — voir
+        # _extraire_images_cid_citees / _ajouter_images_cid_preservees
+        # (22/09/2026). Sans ce bloc, msg.attach(corps) ci-dessous était
+        # la SEULE chose attachée au message : une réponse/un transfert
+        # citant une image intégrée du message d'origine (logo de
+        # signature...) envoyait un "cid:..." que plus aucune part MIME
+        # ne définissait — image cassée dès l'envoi, pour toujours,
+        # jamais réparable après coup côté lecture (l'image n'a
+        # littéralement jamais quitté COURRIER). multipart/related est
+        # la structure MIME standard pour "corps HTML + images qu'il
+        # référence" — c'est d'ailleurs exactement ainsi que la plupart
+        # des messages reçus avec des images intégrées sont eux-mêmes
+        # structurés (voir images_cid dans generer_html_cache_eml).
+        images_cid_a_preserver = getattr(self, '_images_cid_a_preserver', None)
+        if brouillon and images_cid_a_preserver:
+            # Seulement celles encore dans le texte [BROUILLONS]
+            images_cid_a_preserver = {c: i for c, i in images_cid_a_preserver.items()
+                                      if f"cid:{i[0]}" in corps_html}
+        if images_cid_a_preserver:
+            corps_lie = MIMEMultipart("related")
+            corps_lie.attach(corps)
+            for chemin_img, (cid_img, mime_img) in images_cid_a_preserver.items():
+                try:
+                    type_principal_img, type_secondaire_img = mime_img.split("/", 1)
+                    with open(chemin_img, "rb") as f_img:
+                        piece_img = MIMEBase(type_principal_img, type_secondaire_img)
+                        piece_img.set_payload(f_img.read())
+                    encoders.encode_base64(piece_img)
+                    piece_img.add_header("Content-ID", f"<{cid_img}>")
+                    piece_img.add_header("Content-Disposition", "inline",
+                                          filename=os.path.basename(chemin_img))
+                    corps_lie.attach(piece_img)
+                except Exception:
+                    if brouillon:
+                        raise
+                    continue
+            msg.attach(corps_lie)
+        else:
+            msg.attach(corps)
+
+        for chemin in self._fichiers_joints:
+            try:
+                type_devine, _ = mimetypes.guess_type(chemin)
+                if brouillon and (type_devine or "").startswith("message/"):
+                    type_devine = None  # un .eml joint serait relu comme un message
+                type_principal, type_secondaire = (type_devine or "application/octet-stream").split("/", 1)
+                with open(chemin, "rb") as f:
+                    piece = MIMEBase(type_principal, type_secondaire)
+                    piece.set_payload(f.read())
+                encoders.encode_base64(piece)
+                piece.add_header(
+                    "Content-Disposition", "attachment",
+                    filename=os.path.basename(chemin)
+                )
+                msg.attach(piece)
+            except Exception:
+                if brouillon:
+                    raise   # jamais de brouillon incomplet sans le dire
+                continue
+        return msg
 
     def _finir_envoi(self):
         import re
@@ -36204,89 +36836,19 @@ class FenetreRedaction(QDialog):
             self.lbl_statut_envoi.setText("Renseignez au moins un destinataire (À).")
             return
 
-        # Générer un repli texte brut à partir du HTML, pour les clients qui ne
-        # savent pas afficher le HTML (et pour la bonne forme du mail)
         try:
-            corps_texte = extraire_texte_visible(corps_html)
-        except Exception:
-            corps_texte = ""
-
-        try:
-            msg = MIMEMultipart("mixed")
-            msg["From"] = self.compte["adresse"]
-            msg["To"] = formater_entete_adresses(liste_a)
-            if liste_cc:
-                msg["Cc"] = formater_entete_adresses(liste_cc)
-            msg["Subject"] = sujet
-            from email.utils import formatdate
-            msg["Date"] = formatdate(localtime=True)
-            if self.btn_accuse_reception.isChecked():
-                msg["Disposition-Notification-To"] = self.compte["adresse"]
-                msg["Return-Receipt-To"] = self.compte["adresse"]
-
-            corps = MIMEMultipart("alternative")
-            corps.attach(MIMEText(corps_texte or " ", "plain", "utf-8"))
-            corps.attach(MIMEText(corps_html, "html", "utf-8"))
-
-            import mimetypes
-            from email.mime.base import MIMEBase
-            from email import encoders
-
-            # Images intégrées (Content-ID) du message cité, encore
-            # référencées par "cid:..." dans corps_html — voir
-            # _extraire_images_cid_citees / _ajouter_images_cid_preservees
-            # (22/09/2026). Sans ce bloc, msg.attach(corps) ci-dessous était
-            # la SEULE chose attachée au message : une réponse/un transfert
-            # citant une image intégrée du message d'origine (logo de
-            # signature...) envoyait un "cid:..." que plus aucune part MIME
-            # ne définissait — image cassée dès l'envoi, pour toujours,
-            # jamais réparable après coup côté lecture (l'image n'a
-            # littéralement jamais quitté COURRIER). multipart/related est
-            # la structure MIME standard pour "corps HTML + images qu'il
-            # référence" — c'est d'ailleurs exactement ainsi que la plupart
-            # des messages reçus avec des images intégrées sont eux-mêmes
-            # structurés (voir images_cid dans generer_html_cache_eml).
-            images_cid_a_preserver = getattr(self, '_images_cid_a_preserver', None)
-            if images_cid_a_preserver:
-                corps_lie = MIMEMultipart("related")
-                corps_lie.attach(corps)
-                for chemin_img, (cid_img, mime_img) in images_cid_a_preserver.items():
-                    try:
-                        type_principal_img, type_secondaire_img = mime_img.split("/", 1)
-                        with open(chemin_img, "rb") as f_img:
-                            piece_img = MIMEBase(type_principal_img, type_secondaire_img)
-                            piece_img.set_payload(f_img.read())
-                        encoders.encode_base64(piece_img)
-                        piece_img.add_header("Content-ID", f"<{cid_img}>")
-                        piece_img.add_header("Content-Disposition", "inline",
-                                              filename=os.path.basename(chemin_img))
-                        corps_lie.attach(piece_img)
-                    except Exception:
-                        continue
-                msg.attach(corps_lie)
-            else:
-                msg.attach(corps)
-
-            for chemin in self._fichiers_joints:
-                try:
-                    type_devine, _ = mimetypes.guess_type(chemin)
-                    type_principal, type_secondaire = (type_devine or "application/octet-stream").split("/", 1)
-                    with open(chemin, "rb") as f:
-                        piece = MIMEBase(type_principal, type_secondaire)
-                        piece.set_payload(f.read())
-                    encoders.encode_base64(piece)
-                    piece.add_header(
-                        "Content-Disposition", "attachment",
-                        filename=os.path.basename(chemin)
-                    )
-                    msg.attach(piece)
-                except Exception:
-                    continue
+            msg = self._construire_message(liste_a, liste_cc, sujet, corps_html)
+            if self._message_id_original and self._uid_original is None:
+                # Brouillon de réponse commencé ailleurs (téléphone...) [BROUILLONS]
+                msg["In-Reply-To"] = f"<{self._message_id_original}>"
+                msg["References"] = f"<{self._message_id_original}>"
+            self._pj_completes = all(os.path.isfile(c) for c in self._fichiers_joints)
 
             destinataires = liste_a + liste_cc + liste_cci
             self._envoyeur = EnvoyeurMail(self.compte, msg, destinataires, liste_cci,
                                           uid_original=self._uid_original,
-                                          dossier_original=self._dossier_imap_original)
+                                          dossier_original=self._dossier_imap_original,
+                                          message_id_original=self._message_id_original or None)
             # Garder une référence sur LA FENÊTRE PRINCIPALE, pas seulement sur
             # cette fenêtre de rédaction (24/08/2026, cause probable trouvée
             # d'un plantage 0xc0000374/ntdll — heap corrompu — pendant l'envoi
@@ -36343,6 +36905,7 @@ class FenetreRedaction(QDialog):
 
     def _on_envoi_fini(self, succes, message_erreur):
         if succes:
+            self._effacer_brouillon_enregistre()   # [BROUILLONS]
             # Notifier la fenêtre principale que ce mail a reçu une réponse
             if self._uid_original is not None:
                 from email.utils import formatdate
@@ -36424,6 +36987,10 @@ class FenetreRedaction(QDialog):
         super().done(r)
 
     def closeEvent(self, event):
+        if not self._fermeture_confirmee and not self._fenetre_fermee_ou_non():
+            event.ignore()
+            self._demander_fermeture()   # [BROUILLONS]
+            return
         self._finaliser_fermeture()
         super().closeEvent(event)
 
@@ -39150,7 +39717,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.111")
+        self.setWindowTitle("COURRIER ADRIEN 1.112")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -40837,6 +41404,7 @@ class ClientMail(QMainWindow):
         self.liste_messages.setItemDelegate(MessageDelegate(self.liste_messages, self))
         self.liste_messages.clic_etoile.connect(self.basculer_epingle)
         self.liste_messages.clic_personne.connect(self.filtrer_par_expediteur)
+        self.liste_messages.itemDoubleClicked.connect(self._sur_double_clic_mail)  # [BROUILLONS]
         self.liste_messages.itemSelectionChanged.connect(self._on_selection_changee)
         self.liste_messages.installEventFilter(self)
         self.liste_messages.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -45540,7 +46108,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.111 du 18/12/2026 à 14h41")
+        lbl_version = QLabel("Version 1.112 du 18/12/2026 à 16h20")
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -49323,6 +49891,10 @@ if (typeof module === 'object') {
                 msg["To"]      = formater_entete_adresses(liste_a)
                 if liste_cc: msg["Cc"] = formater_entete_adresses(liste_cc)
                 msg["Subject"] = entree.get("sujet", "")
+                if entree.get("message_id_original") and not entree.get("uid_original"):
+                    # Brouillon de réponse commencé ailleurs [BROUILLONS]
+                    msg["In-Reply-To"] = f"<{_nettoyer_message_id(entree['message_id_original'])}>"
+                    msg["References"] = msg["In-Reply-To"]
                 from email.utils import formatdate
                 msg["Date"] = formatdate(localtime=True)
                 if entree.get("accusé"):
@@ -49573,7 +50145,12 @@ if (typeof module === 'object') {
 
         fenetre.lbl_statut_envoi.setStyleSheet("color: #ffcc44; font-family: Verdana; font-size: 11px;")
         fenetre.lbl_statut_envoi.setText("Repris depuis la file d'attente — son envoi différé a été annulé.")
+        # [BROUILLONS] Plus dans la file : proposer de le garder à la fermeture
+        fenetre._toujours_proposer_brouillon = True
+        if not est_une_reponse:
+            fenetre._message_id_original = _nettoyer_message_id(entree.get("message_id_original") or "")
         fenetre.show()
+        self._fenetres_redaction = getattr(self, "_fenetres_redaction", []) + [fenetre]
 
     def _on_selection_changee(self):
         """Compteur de mails sélectionnés (10/09/2026, demandé par
@@ -51029,6 +51606,132 @@ if (typeof module === 'object') {
                                avec_pj=avec_pj)
         if fenetre and cc_liste:
             fenetre.champ_cc.setText(", ".join(cc_liste))
+
+    # --- [BROUILLONS] 18/12/2026 -------------------------------------------
+    def _est_dossier_brouillons(self, dossier):
+        if not dossier or not self.compte_actif:
+            return False
+        brut = self._nom_imap(dossier)
+        return (brut == _DOSSIER_BROUILLONS_CONNU.get(self.compte_actif.get("adresse"))
+                or est_dossier_brouillons(brut) or est_dossier_brouillons(dossier))
+
+    def _sur_double_clic_mail(self, item):
+        """Double-clic dans la liste : reprend le mail si c'est un brouillon."""
+        uid = item.data(Qt.ItemDataRole.UserRole) if item else None
+        if uid and not item.data(ROLE_SEPARATEUR):
+            self.reprendre_brouillon(uid)
+
+    def reprendre_brouillon(self, uid=None):
+        """Rouvre un brouillon dans la fenêtre de rédaction."""
+        uid = uid or self._item_selectionne
+        msg_info = next((m for m in self.messages if m["uid"] == uid), None)
+        if not msg_info:
+            return
+        dossier = msg_info.get("dossier") or self.dossier_actif
+        if not self._est_dossier_brouillons(dossier):
+            return
+        compte = self.compte_actif
+        dossier_imap = self._nom_imap(dossier)
+        uid_str = uid.decode() if isinstance(uid, bytes) else str(uid)
+        # Déjà ouvert : la même fenêtre revient devant, jamais deux copies
+        for f in getattr(self, "_fenetres_redaction", []):
+            try:
+                ref = getattr(f, "_brouillon", None)
+                if (ref and not getattr(f, "_fenetre_fermee", False)
+                        and f.compte.get("adresse") == compte.get("adresse")
+                        and ref["dossier"] == dossier_imap and ref["uid"] == uid_str):
+                    if f.isMinimized():
+                        f.showNormal()
+                    f.raise_()
+                    f.activateWindow()
+                    return
+            except RuntimeError:
+                continue
+        if self._attendre_contenu_puis(msg_info, lambda: self.reprendre_brouillon(uid)):
+            return
+        try:
+            msg = lire_message_cache_eml(compte, dossier_imap, uid)
+        except Exception as e:
+            print(f"[BROUILLONS] lecture : {e}")
+            msg = None
+        if msg is None:
+            self.label_statut.setText("  Ce brouillon n'est pas encore téléchargé — réessayez dans un instant.")
+            return
+        import tempfile
+        corps, pjs, images = lire_parties_brouillon(msg)
+        chemins, images_cid = [], {}
+        if pjs or images:
+            racine = tempfile.mkdtemp(prefix="brouillon_", dir=DOSSIER_APERCU)
+
+            def _ecrire(sous_dossier, nom, donnees):
+                # Un sous-dossier par fichier : deux pièces du même nom gardent leur nom
+                rep = os.path.join(racine, sous_dossier)
+                os.makedirs(rep, exist_ok=True)
+                chemin = os.path.join(rep, nom)
+                with open(chemin, "wb") as fic:
+                    fic.write(donnees)
+                return chemin
+            try:
+                for i, (nom, donnees) in enumerate(pjs):
+                    chemins.append(_ecrire(f"pj{i}", nom, donnees))
+                for i, (cid, mime, nom, donnees) in enumerate(images):
+                    images_cid[_ecrire(f"img{i}", nom, donnees)] = (cid, mime)
+            except OSError as e:
+                from PySide6.QtWidgets import QMessageBox
+                QMessageBox.warning(self, "Brouillon",
+                                    f"Les pièces jointes n'ont pas pu être préparées :\n{e}")
+                return
+            corps = cid_vers_data_uri_pour_editeur(corps, images_cid)
+
+        def entete(nom):
+            return " ".join(decoder_entete(msg.get(nom, "") or "").split())
+        infos = _lire_infos_brouillon(msg)
+        uid_original = str(infos.get("uid") or "").encode() or None
+        dossier_original = str(infos.get("dossier") or "") or None
+        if not (uid_original and dossier_original):
+            uid_original = dossier_original = None
+        fenetre = FenetreRedaction(
+            compte=compte, destinataire=entete("To"), sujet=entete("Subject"), corps_html=corps,
+            parent=self, uid_original=uid_original, dossier_imap_original=dossier_original)
+        fenetre.champ_cc.setText(entete("Cc"))
+        fenetre.champ_cci.setText(entete("Bcc"))
+        fenetre.btn_accuse_reception.setChecked(bool(msg.get("Disposition-Notification-To")))
+        if chemins:
+            fenetre._ajouter_pieces_jointes(chemins)
+        if images_cid:
+            fenetre._ajouter_images_cid_preservees(images_cid)
+        mid_original = _nettoyer_message_id(str(infos.get("mid") or msg.get("In-Reply-To") or ""))
+        fenetre._message_id_original = mid_original
+        fenetre._brouillon = {"dossier": dossier_imap, "uid": uid_str, "mid": msg.get("Message-ID", "") or ""}
+        if uid_original:
+            fenetre.reponse_envoyee.connect(
+                lambda u, date_rep, dos, c=compte, m=mid_original:
+                    self._marquer_repondu(c, dos, u, date_rep, message_id_connu=m or None))
+        fenetre._action_barre = "brouillon"
+        fenetre.setWindowTitle("Rédiger - BROUILLON")
+        fenetre.show()
+        self._fenetres_redaction = getattr(self, "_fenetres_redaction", []) + [fenetre]
+
+    def _apres_operation_brouillon(self, succes, erreur, infos):
+        """Brouillon déposé ou effacé sur le serveur : cache local et liste
+        affichée remis d'accord."""
+        compte, ref, ancien = infos["compte"], infos["ref"], infos["ancien"]
+        dossiers = []
+        if infos["ancien_efface"] and ancien.get("uid"):
+            try:
+                marquer_tombes_cache(compte, ancien["dossier"], [ancien["uid"]])
+                self._invalider_cache_html(ancien["uid"])
+                chemin = chemin_cache_eml(compte, ancien["dossier"], ancien["uid"])
+                if os.path.exists(chemin):
+                    os.remove(chemin)
+                supprimer_cache_html_disque(chemin)
+            except Exception as e:
+                print(f"[BROUILLONS] cache de l'ancienne version : {e}")
+            dossiers.append(ancien["dossier"])
+        if ref and ref.get("dossier"):
+            dossiers.append(ref["dossier"])
+        for dossier in dict.fromkeys(dossiers):
+            self._rafraichir_envoyes_si_affiche(compte, dossier)
 
     def renvoyer(self):
         """Renvoie un mail identique : ouvre la fenêtre de rédaction avec le
@@ -57859,6 +58562,17 @@ if (typeof module === 'object') {
             else:
                 self._retour_apres_ouverture_reponse = None
 
+        # [BROUILLONS] Premier bouton du bandeau, en jaune clair
+        if msg_info and self._est_dossier_brouillons(msg_info.get("dossier") or self.dossier_actif):
+            repere = '<button data-courrier-action="copier"'
+            style_jaune = STYLE_BOUTON_BANDEAU.replace(
+                "background:#A52A2A;color:white;", "background:#F5DEB3;color:black;font-weight:bold;")
+            bandeau = bandeau.replace(
+                repere,
+                f'<button data-courrier-action="reprendreBrouillon" style="{style_jaune}" '
+                f'title="Rouvrir ce brouillon pour le finir et l\'envoyer (ou double-clic dans la liste)">'
+                f'REPRENDRE LE BROUILLON</button>\n    ' + repere, 1)
+
         # [INVITATION] Boutons de réponse à une invitation de réunion
         # (30/11/2026) : ACCEPTER / PROVISOIRE / REFUSER, la réponse déjà
         # envoyée allumée en or (#DAA520).
@@ -58364,6 +59078,7 @@ if (typeof module === 'object') {
       },
       ouvrirMailReponse: function() { ouvrirMailReponse(); },
       retournerOrigine: function() { retournerOrigine(); },
+      reprendreBrouillon: function() { if (pyBridge) pyBridge.reprendreBrouillon(); },
       hautPage: function() { window.scrollTo({top: 0, behavior: 'smooth'}); },
       basPage: function() { window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'}); },
       ouvrirPJ: function(el) { if (window.ouvrirPJ) window.ouvrirPJ(parseInt(el.dataset.index, 10)); },
@@ -62124,6 +62839,27 @@ __JS_TRADUCTION__
 
 
     def closeEvent(self, event):
+        # [BROUILLONS] Mail en cours de rédaction : sa fenêtre est fermée
+        # d'abord (avec la question s'il y a du texte à perdre) ; COURRIER se
+        # referme ensuite tout seul, sauf si on répond Annuler.
+        for f in list(getattr(self, "_fenetres_redaction", [])):
+            try:
+                if getattr(f, "_fenetre_fermee", False) or not f.isVisible():
+                    continue
+                f._fermer_courrier_ensuite = True
+                if not getattr(f, "_suite_fermeture_branchee", False):
+                    f._suite_fermeture_branchee = True
+                    f.finished.connect(lambda _r=None, w=f: QTimer.singleShot(0, self.close)
+                                       if w._fermer_courrier_ensuite else None)
+                if f.isMinimized():
+                    f.showNormal()
+                f.raise_()
+                f.activateWindow()
+                f.close()
+            except RuntimeError:  # fenêtre déjà détruite côté Qt
+                continue
+            event.ignore()
+            return
         # [AGENDA-COMPLET] 09/12/2026 (demandé) : AGENDA ouvert → fermé d'abord,
         # avec sa copie de sauvegarde et son message « ✓ Agenda sauvegardé »,
         # comme TEXTE et TABLEUR ; COURRIER se referme ensuite tout seul.
