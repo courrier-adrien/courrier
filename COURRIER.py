@@ -1,3 +1,4 @@
+from langue import _T, _TF, _TE, _TV, _TN, _TM, langue as _LANGUE  # [LANGUE] traduire.py
 # COURRIER ADRIEN — client mail multi-comptes IMAP.
 # Copyright Stéphane Grannec-Besson.
 #
@@ -782,7 +783,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-18 21h36"
+VERSION_BUILD = "2026-12-19 10h45"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -1650,8 +1651,8 @@ def sauvegarder_intervalle_compte(adresse, minutes):
 # est « À la demande », les dossiers le sont aussi. Voir VerificateurDossiers.
 FICHIER_CONFIG_RELEVE_DOSSIERS = os.path.join(DOSSIER_APP, "config_releve_dossiers.json")
 INTERVALLE_DOSSIERS_DEFAUT = 10
-OPTIONS_INTERVALLE_DOSSIERS = [(0, "À la demande"), (10, "10 minutes"), (20, "20 minutes"),
-                               (30, "30 minutes"), (60, "1 heure"), (480, "8 heures")]
+OPTIONS_INTERVALLE_DOSSIERS = [(0, _T('À la demande')), (10, "10 minutes"), (20, "20 minutes"),
+                               (30, "30 minutes"), (60, _T('1 heure')), (480, _T('8 heures'))]
 
 
 def charger_intervalle_dossiers_reglage(adresse):
@@ -1828,7 +1829,7 @@ def _dpapi(donnees, chiffrer):
         ok = fonction(ctypes.byref(entree), None, ctypes.byref(entropie),
                       None, None, CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(sortie))
     if not ok:
-        raise OSError(f"DPAPI : échec ({ctypes.GetLastError()})")
+        raise OSError(_TF('DPAPI : échec ({0})', (ctypes.GetLastError())))
     try:
         return ctypes.string_at(sortie.pbData, sortie.cbData)
     finally:
@@ -1867,7 +1868,7 @@ def _trousseau(fonction, *args, delai):
     fil.start()
     fil.join(delai)
     if fil.is_alive():
-        raise TimeoutError(f"pas de réponse du trousseau en {delai} s")
+        raise TimeoutError(_TF('pas de réponse du trousseau en {0} s', (delai)))
     if "erreur" in resultat:
         raise resultat["erreur"]
     return resultat.get("ok")
@@ -1897,19 +1898,19 @@ def _cle_secrets_linux():
                     _trousseau(keyring.set_password, _SERVICE_TROUSSEAU, _COMPTE_TROUSSEAU, nouvelle, delai=delai)
                     if _trousseau(keyring.get_password, _SERVICE_TROUSSEAU, _COMPTE_TROUSSEAU,
                                   delai=delai) != nouvelle:
-                        raise OSError("clé non relue dans le trousseau")
+                        raise OSError(_T('clé non relue dans le trousseau'))
                     cle = nouvelle
                 if cle is not None:
                     rangement = "trousseau"
             except Exception as e:
                 if rangement == "trousseau":
-                    raise OSError(f"trousseau du système injoignable : {e}")
+                    raise OSError(_TF('trousseau du système injoignable : {0}', (e)))
                 print(f"[SECURITE] Trousseau du système indisponible ({e!r}) : "
                       f"clé rangée dans un fichier protégé")
                 cle = None
         if cle is None:
             if rangement == "trousseau":
-                raise OSError("clé de chiffrement absente du trousseau du système")
+                raise OSError(_T('clé de chiffrement absente du trousseau du système'))
             if os.path.exists(fichier_cle):
                 with open(fichier_cle, encoding="ascii") as f:
                     cle = f.read().strip()
@@ -1947,11 +1948,11 @@ def dechiffrer_secret(valeur):
     import base64
     if valeur.startswith(PREFIXE_LINUX):
         if EST_WINDOWS:
-            raise OSError("mot de passe chiffré sous Linux : à ressaisir sous Windows")
+            raise OSError(_T('mot de passe chiffré sous Linux : à ressaisir sous Windows'))
         from cryptography.fernet import Fernet
         return Fernet(_cle_secrets_linux()).decrypt(valeur[len(PREFIXE_LINUX):].encode("ascii")).decode("utf-8")
     if not EST_WINDOWS:
-        raise OSError("mot de passe chiffré sous Windows : à ressaisir sous Linux")
+        raise OSError(_T('mot de passe chiffré sous Windows : à ressaisir sous Linux'))
     return _dpapi(base64.b64decode(valeur[len(PREFIXE_DPAPI):]), False).decode("utf-8")
 
 import threading as _threading_secrets
@@ -2090,7 +2091,7 @@ def _dechiffrer_cbc(algo, cle, iv, texte_chiffre):
     clair = d.update(texte_chiffre) + d.finalize()
     bourrage = clair[-1]
     if not 1 <= bourrage <= taille_bloc or clair[-bourrage:] != bytes([bourrage]) * bourrage:
-        raise ValueError("bourrage invalide")
+        raise ValueError(_T('bourrage invalide'))
     return clair[:-bourrage]
 
 def _dechiffrer_bloc_nss(bloc, sel_global, mot_de_passe):
@@ -2118,7 +2119,7 @@ def _dechiffrer_bloc_nss(bloc, sel_global, mot_de_passe):
         k2 = hmac.new(cle_h, tk + sel, hashlib.sha1).digest()
         cle = k1 + k2
         return _dechiffrer_cbc("3des", cle[:24], cle[-8:], texte_chiffre)
-    raise ValueError(f"chiffrement inconnu : {oid}")
+    raise ValueError(_TF('chiffrement inconnu : {0}', (oid)))
 
 def _cles_profil_thunderbird(dossier, mot_de_passe=""):
     """Clés de chiffrement du profil (key4.db), par identifiant de clé."""
@@ -2275,11 +2276,11 @@ def _comptes_profil_thunderbird(dossier, logins):
                           pop3_garder_jours=garder)
 
         if _regler_compte_microsoft(compte):
-            entree["note"] = "connexion Microsoft à faire"
+            entree["note"] = _T('connexion Microsoft à faire')
             continue
         if est_oauth and "office365" in hote.lower():
             entree.update(importable=False,
-                          note="compte Microsoft professionnel, non pris en charge")
+                          note=_T('compte Microsoft professionnel, non pris en charge'))
             continue
 
         if prefs.get(s + "socketType") == 3 and type_serveur == "imap":
@@ -2292,7 +2293,7 @@ def _comptes_profil_thunderbird(dossier, logins):
         hote_smtp = str(prefs.get(p + "hostname", "")).strip()
         utilisateur_smtp = str(prefs.get(p + "username", "")).strip()
         if not hote_smtp:
-            entree.update(importable=False, note="aucun serveur d'envoi dans Thunderbird")
+            entree.update(importable=False, note=_T("aucun serveur d'envoi dans Thunderbird"))
             continue
         securite = prefs.get(p + "try_ssl", 0)
         if securite == 3:
@@ -2309,7 +2310,7 @@ def _comptes_profil_thunderbird(dossier, logins):
             compte["mdp"] = logins.get(("imap" if type_serveur == "imap" else "mailbox",
                                         hote.lower(), utilisateur.lower())) \
                 or logins.get(("smtp", hote_smtp.lower(), utilisateur_smtp.lower())) or ""
-        notes = ["mot de passe récupéré" if compte["mdp"] else "mot de passe à saisir"]
+        notes = [_T('mot de passe récupéré') if compte["mdp"] else _T('mot de passe à saisir')]
         if est_compte_pop3(compte):
             notes.insert(0, "POP3")
             if utilisateur and utilisateur.lower() != adresse.lower():
@@ -2319,7 +2320,7 @@ def _comptes_profil_thunderbird(dossier, logins):
         # gardé (avant, COURRIER le perdait et se connectait avec l'adresse)
         if utilisateur and utilisateur.lower() != adresse.lower():
             compte["identifiant"] = utilisateur
-            notes.append(f"identifiant « {utilisateur} » repris de Thunderbird")
+            notes.append(_TF('identifiant « {0} » repris de Thunderbird', (utilisateur)))
         entree["note"] = ", ".join(notes)
     return entrees
 
@@ -2408,11 +2409,11 @@ def _compte_foxmail(champs):
     entree = {"compte": compte, "importable": True, "note": ""}
     est_pop3 = port in (110, 995) or hote.lower().startswith("pop")
     if not hote:
-        entree.update(importable=False, note="compte Exchange, non pris en charge")
+        entree.update(importable=False, note=_T('compte Exchange, non pris en charge'))
     elif _regler_compte_microsoft(compte):
-        entree["note"] = "connexion Microsoft à faire"
+        entree["note"] = _T('connexion Microsoft à faire')
     elif not _texte("OutgoingServer"):
-        entree.update(importable=False, note="aucun serveur d'envoi dans Foxmail")
+        entree.update(importable=False, note=_T("aucun serveur d'envoi dans Foxmail"))
     else:
         if est_pop3:
             # Compte POP3 (21/11/2026) : réglage « Copie serveur » de Foxmail
@@ -2433,16 +2434,16 @@ def _compte_foxmail(champs):
         compte.update(smtp_host=hote_smtp, smtp_port=port_smtp, smtp_starttls=starttls)
         compte["mdp"] = _debrouiller_mdp_foxmail(_texte("Password")) \
             or _debrouiller_mdp_foxmail(_texte("SmtpPassword"))
-        notes = ["mot de passe récupéré" if compte["mdp"] else "mot de passe à saisir"]
+        notes = [_T('mot de passe récupéré') if compte["mdp"] else _T('mot de passe à saisir')]
         utilisateur = _texte("Account")
         if est_pop3:
-            notes.insert(0, "POP3, copie serveur : Indéfiniment")
+            notes.insert(0, _T('POP3, copie serveur : Indéfiniment'))
             if utilisateur and utilisateur.lower() != adresse.lower():
                 compte["pop3_user"] = utilisateur
                 utilisateur = ""
         if utilisateur and utilisateur.lower() != adresse.lower():
             compte["identifiant"] = utilisateur   # [IDENTIFIANT-FREE]
-            notes.append(f"identifiant « {utilisateur} » repris de Foxmail")
+            notes.append(_TF('identifiant « {0} » repris de Foxmail', (utilisateur)))
         entree["note"] = ", ".join(notes)
     return entree
 
@@ -2483,7 +2484,7 @@ def lire_comptes_foxmail():
                 with open(chemin, "rb") as f:
                     contenu = f.read()
             except PermissionError:
-                raise OSError("Fermez Foxmail, puis recommencez.")
+                raise OSError(_T('Fermez Foxmail, puis recommencez.'))
             entree = _compte_foxmail(_champs_foxmail(contenu))
             cle = entree["compte"]["adresse"].lower()
             if cle and (cle not in par_adresse or (entree["compte"]["mdp"] and not par_adresse[cle]["compte"]["mdp"])):
@@ -2563,11 +2564,11 @@ def _compte_outlook(valeurs):
                       pop3_port=(_nombre("POP3 Port") or 995) if _nombre("POP3 Use SSL") else 995,
                       pop3_garder_jours=garder)
     if _regler_compte_microsoft(compte):
-        entree["note"] = "connexion Microsoft à faire"
+        entree["note"] = _T('connexion Microsoft à faire')
     elif not compte["imap_host"] and not est_compte_pop3(compte):
-        entree.update(importable=False, note="compte Exchange, non pris en charge")
+        entree.update(importable=False, note=_T('compte Exchange, non pris en charge'))
     elif not _texte("SMTP Server"):
-        entree.update(importable=False, note="aucun serveur d'envoi dans Outlook")
+        entree.update(importable=False, note=_T("aucun serveur d'envoi dans Outlook"))
     else:
         if _nombre("IMAP Use SSL"):
             compte["imap_port"] = _nombre("IMAP Port") or 993
@@ -2582,7 +2583,7 @@ def _compte_outlook(valeurs):
         compte["mdp"] = _dechiffrer_mdp_outlook(valeurs.get("IMAP Password")) \
             or _dechiffrer_mdp_outlook(valeurs.get("POP3 Password")) \
             or _dechiffrer_mdp_outlook(valeurs.get("SMTP Password"))
-        notes = ["mot de passe récupéré" if compte["mdp"] else "mot de passe à saisir"]
+        notes = [_T('mot de passe récupéré') if compte["mdp"] else _T('mot de passe à saisir')]
         utilisateur = _texte("IMAP User")
         if est_compte_pop3(compte):
             notes.insert(0, "POP3")
@@ -2592,7 +2593,7 @@ def _compte_outlook(valeurs):
                 utilisateur = ""
         if utilisateur and utilisateur.lower() != adresse.lower():
             compte["identifiant"] = utilisateur   # [IDENTIFIANT-FREE]
-            notes.append(f"identifiant « {utilisateur} » repris d'Outlook")
+            notes.append(_TF("identifiant « {0} » repris d'Outlook", (utilisateur)))
         entree["note"] = ", ".join(notes)
     return entree
 
@@ -2830,9 +2831,9 @@ def _app_msal_pour(adresse):
     (acquire_token_silent ou acquire_token_by_device_flow)."""
     if msal is None:
         raise RuntimeError(
-            "Le module 'msal' n'est pas installé (pip install msal dans le "
-            "venv de COURRIER) — impossible de se connecter à ce compte "
-            "Outlook/Hotmail."
+            _T("Le module 'msal' n'est pas installé (pip install msal dans le venv de COURRIER) — impossible de se connecter à ce compte Outlook/Hotmail."
+
+)
         )
     cache = _charger_cache_oauth(adresse)
     app = msal.PublicClientApplication(
@@ -2882,11 +2883,11 @@ def obtenir_jeton_oauth_silencieux(compte, scopes=None):
         if resultat and "error" in resultat:
             diagnostic = f"{resultat.get('error')} — {resultat.get('error_description', '')}"
     elif tous_comptes:
-        diagnostic = (f"{len(tous_comptes)} compte(s) présent(s) dans ce cache mais aucun "
-                      f"ne correspond exactement à {adresse} (voir noms d'utilisateur : "
-                      f"{[c.get('username') for c in tous_comptes]}).")
+        diagnostic = (_TF("{0} compte(s) présent(s) dans ce cache mais aucun ne correspond exactement à {1} (voir noms d'utilisateur : {2}).", (len(tous_comptes)), (adresse), ([c.get('username') for c in tous_comptes])
+
+))
     else:
-        diagnostic = "aucun compte trouvé dans le cache de jetons local (fichier absent, vide, ou adresse différente de celle utilisée lors de la connexion)."
+        diagnostic = _T('aucun compte trouvé dans le cache de jetons local (fichier absent, vide, ou adresse différente de celle utilisée lors de la connexion).')
     _sauvegarder_cache_oauth(adresse, cache)
     if not resultat or "access_token" not in resultat:
         # Diagnostic (01/09/2026, ajouté après un échec de reconnexion
@@ -2899,12 +2900,12 @@ def obtenir_jeton_oauth_silencieux(compte, scopes=None):
         # cette adresse). Le détail s'affiche maintenant dans le message
         # d'erreur remonté à l'utilisateur (barre de statut).
         msg = (
-            f"Connexion Microsoft nécessaire pour {adresse} — ouvrez "
-            f"COMPTES, sélectionnez ce compte puis cliquez "
-            f"\"Se connecter avec Microsoft\"."
+            _TF('Connexion Microsoft nécessaire pour {0} — ouvrez COMPTES, sélectionnez ce compte puis cliquez "Se connecter avec Microsoft".', (adresse)
+
+)
         )
         if diagnostic:
-            msg += f" [Détail : {diagnostic}]"
+            msg += _TF(' [Détail : {0}]', (diagnostic))
         print(f"[OAUTH] Échec rafraîchissement silencieux pour {adresse} (scopes={scopes}) : {diagnostic}")
         raise RuntimeError(msg)
     return resultat["access_token"]
@@ -2937,7 +2938,7 @@ class FluxDeviceCodeOAuth(QThread):
             app, cache = _app_msal_pour(self.adresse)
             flow = app.initiate_device_flow(scopes=self.scopes)
             if "user_code" not in flow:
-                self.termine.emit(False, flow.get("error_description", "Échec de l'initialisation du flux OAuth."))
+                self.termine.emit(False, flow.get("error_description", _T("Échec de l'initialisation du flux OAuth.")))
                 return
             self.instructions_pretes.emit(flow.get("verification_uri", ""), flow.get("user_code", ""))
             resultat = app.acquire_token_by_device_flow(flow)  # bloquant, poll jusqu'à autorisation/expiration
@@ -2945,7 +2946,7 @@ class FluxDeviceCodeOAuth(QThread):
             if resultat and "access_token" in resultat:
                 self.termine.emit(True, "OK")
             else:
-                msg = (resultat or {}).get("error_description", "Autorisation refusée ou expirée.")
+                msg = (resultat or {}).get("error_description", _T('Autorisation refusée ou expirée.'))
                 self.termine.emit(False, msg)
         except Exception as e:
             self.termine.emit(False, str(e))
@@ -2955,7 +2956,7 @@ class DialogueConnexionOAuth(QDialog):
     flux 'device code', puis se ferme automatiquement une fois autorisé."""
     def __init__(self, adresse, parent=None, scopes=None):
         super().__init__(parent)
-        self.setWindowTitle(f"Connexion Microsoft — {adresse}")
+        self.setWindowTitle(_TF('Connexion Microsoft — {0}', (adresse)))
         self.setFixedSize(440, 280)
         # WindowStaysOnTopHint (01/09/2026, demandé — cette boîte passait
         # inaperçue derrière la fenêtre principale) : garantit que la boîte
@@ -2965,7 +2966,7 @@ class DialogueConnexionOAuth(QDialog):
         self.reussite = False
         layout = QVBoxLayout(self)
 
-        self.lbl_etape = QLabel("Préparation de la connexion…")
+        self.lbl_etape = QLabel(_T('Préparation de la connexion…'))
         self.lbl_etape.setWordWrap(True)
         self.lbl_etape.setStyleSheet("font-family: Verdana; font-size: 12px;")
         layout.addWidget(self.lbl_etape)
@@ -2980,13 +2981,13 @@ class DialogueConnexionOAuth(QDialog):
         self.lbl_code.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.lbl_code)
 
-        self.lbl_statut = QLabel("En attente de votre autorisation…")
+        self.lbl_statut = QLabel(_T('En attente de votre autorisation…'))
         self.lbl_statut.setStyleSheet("font-family: Verdana; font-size: 11px; color: #808080;")
         self.lbl_statut.setWordWrap(True)
         layout.addWidget(self.lbl_statut)
 
         layout.addStretch(1)
-        self.btn_fermer = QPushButton(" Annuler ")
+        self.btn_fermer = QPushButton(_T(' Annuler '))
         self.btn_fermer.setStyleSheet(STYLE_BOUTON)
         self.btn_fermer.clicked.connect(self.reject)
         layout.addWidget(self.btn_fermer)
@@ -3000,9 +3001,9 @@ class DialogueConnexionOAuth(QDialog):
         self.lbl_etape.setTextFormat(Qt.TextFormat.RichText)
         self.lbl_etape.setOpenExternalLinks(True)
         self.lbl_etape.setText(
-            f"1. Ouvrez cette adresse dans votre navigateur :<br>"
-            f"<a href=\"{url}\" style=\"color:#A52A2A;\">{url}</a><br>"
-            f"2. Saisissez le code ci-dessous, puis connectez-vous et autorisez l'accès."
+            _TF('1. Ouvrez cette adresse dans votre navigateur :<br><a href="{0}" style="color:#A52A2A;">{1}</a><br>2. Saisissez le code ci-dessous, puis connectez-vous et autorisez l\'accès.', (url), (url)
+
+)
         )
         self.lbl_code.setText(code)
 
@@ -3010,13 +3011,13 @@ class DialogueConnexionOAuth(QDialog):
         self.reussite = succes
         if succes:
             self.lbl_statut.setStyleSheet("font-family: Verdana; font-size: 11px; color: #80c080;")
-            self.lbl_statut.setText("Connecté avec succès !")
-            self.btn_fermer.setText(" Fermer ")
+            self.lbl_statut.setText(_T('Connecté avec succès !'))
+            self.btn_fermer.setText(_T(' Fermer '))
             QTimer.singleShot(1200, self.accept)
         else:
             self.lbl_statut.setStyleSheet("font-family: Verdana; font-size: 11px; color: #e08080;")
-            self.lbl_statut.setText(f"Échec : {message}")
-            self.btn_fermer.setText(" Fermer ")
+            self.lbl_statut.setText(_TF('Échec : {0}', (message)))
+            self.btn_fermer.setText(_T(' Fermer '))
 
 def lancer_authentification_oauth_interactive(adresse, parent=None, scopes=None):
     """Ouvre la boîte de dialogue de connexion Microsoft (flux device
@@ -3026,10 +3027,10 @@ def lancer_authentification_oauth_interactive(adresse, parent=None, scopes=None)
     if msal is None:
         from PySide6.QtWidgets import QMessageBox
         QMessageBox.critical(
-            parent, "Module manquant",
-            "Le module 'msal' n'est pas installé.\n\n"
-            "Ouvrez une invite de commande et lancez :\n"
-            "C:\\COURRIER\\venv\\Scripts\\pip install msal"
+            parent, _T('Module manquant'),
+            _T("Le module 'msal' n'est pas installé.\n\nOuvrez une invite de commande et lancez :\nC:\\COURRIER\\venv\\Scripts\\pip install msal"
+
+)
         )
         return False
     dlg = DialogueConnexionOAuth(adresse, parent, scopes=scopes)
@@ -3096,8 +3097,8 @@ def _authentifier_connexion_imap(conn, compte):
         # authentification IMAP, protège tous les appelants d'un coup
         # (~35 sites dans COURRIER) sans avoir à les auditer un par un.
         raise RuntimeError(
-            f"{compte.get('adresse','?')} est un compte Microsoft Graph — "
-            f"aucune connexion IMAP ne doit être tentée pour lui."
+            _TF('{0} est un compte Microsoft Graph — aucune connexion IMAP ne doit être tentée pour lui.', (compte.get('adresse','?'))
+)
         )
     if compte.get("auth_oauth2", False):
         with _verrou_oauth_imap(compte["adresse"]):
@@ -3111,7 +3112,7 @@ def _authentifier_connexion_imap(conn, compte):
                     if statut == "OK":
                         conn.close()  # referme juste la sélection, connexion authentifiée conservée
                         return conn
-                    derniere_erreur = f"SELECT INBOX a échoué après AUTHENTICATE (statut={statut})"
+                    derniere_erreur = _TF('SELECT INBOX a échoué après AUTHENTICATE (statut={0})', (statut))
                 except Exception as e:
                     derniere_erreur = str(e)
                 print(f"[OAUTH-IMAP] Tentative {tentative + 1}/3 échouée pour {compte.get('adresse','?')} : {derniere_erreur}")
@@ -3122,9 +3123,9 @@ def _authentifier_connexion_imap(conn, compte):
                         pass
                     conn = connexion_imap(compte)
             raise RuntimeError(
-                f"Connexion IMAP Outlook instable côté Microsoft après 3 tentatives "
-                f"pour {compte.get('adresse','?')} : {derniere_erreur} — bug "
-                f"intermittent connu côté Microsoft, réessayez plus tard."
+                _TF('Connexion IMAP Outlook instable côté Microsoft après 3 tentatives pour {0} : {1} — bug intermittent connu côté Microsoft, réessayez plus tard.', (compte.get('adresse','?')), (derniere_erreur)
+
+)
             )
     else:
         conn = _login_imap_mot_de_passe(conn, compte)
@@ -3186,9 +3187,9 @@ def _verifier_pause_refus(compte, identifiants):
     reste = _PAUSE_APRES_REFUS - (time.time() - heure)
     if empreinte == _empreinte_auth(compte, identifiants) and reste > 0:
         raise imaplib.IMAP4.error(
-            f"identifiant ou mot de passe refusé par le serveur — nouvel essai "
-            f"automatique dans {int(reste // 60) + 1} min (ou dès que le mot de "
-            f"passe est changé dans COMPTES)")
+            _TF('identifiant ou mot de passe refusé par le serveur — nouvel essai automatique dans {0} min (ou dès que le mot de passe est changé dans COMPTES)', (int(reste // 60) + 1)
+
+))
     with _VERROU_REFUS_AUTH:
         _REFUS_AUTH.pop(adresse, None)
 
@@ -3234,9 +3235,9 @@ def _authentifier_connexion_smtp(serveur, compte):
     """Équivalent SMTP de _authentifier_connexion_imap ci-dessus."""
     if compte.get("protocole") == "graph":
         raise RuntimeError(
-            f"{compte.get('adresse','?')} est un compte Microsoft Graph — "
-            f"aucune connexion SMTP ne doit être tentée pour lui (envoi via "
-            f"POST /me/sendMail, pas encore câblé)."
+            _TF('{0} est un compte Microsoft Graph — aucune connexion SMTP ne doit être tentée pour lui (envoi via POST /me/sendMail, pas encore câblé).', (compte.get('adresse','?'))
+
+)
         )
     if compte.get("auth_oauth2", False):
         jeton = obtenir_jeton_oauth_silencieux(compte)
@@ -3327,18 +3328,18 @@ def _appel_graph(compte, methode, chemin, corps=None, params=None, timeout=20):
                       f"{compte.get('adresse','?')} — attente {attente:.1f}s "
                       f"avant nouvelle tentative ({tentative + 1}/3).")
                 _time.sleep(attente)
-                derniere_erreur = f"429 après {attente:.1f}s d'attente"
+                derniere_erreur = _TF("429 après {0}s d'attente", f"""{attente:.1f}""")
                 continue
             try:
                 detail = _json.loads(e.read().decode("utf-8", errors="replace"))
                 msg_detail = detail.get("error", {}).get("message", str(e))
             except Exception:
                 msg_detail = str(e)
-            raise RuntimeError(f"Erreur Graph {e.code} sur {chemin} : {msg_detail}")
+            raise RuntimeError(_TF('Erreur Graph {0} sur {1} : {2}', (e.code), (chemin), (msg_detail)))
         except Exception as e:
             derniere_erreur = str(e)
             break
-    raise RuntimeError(f"Échec de l'appel Graph {chemin} après 3 tentatives : {derniere_erreur}")
+    raise RuntimeError(_TF("Échec de l'appel Graph {0} après 3 tentatives : {1}", (chemin), (derniere_erreur)))
 
 
 def _appel_graph_brut(compte, chemin, timeout=30):
@@ -3365,13 +3366,13 @@ def _appel_graph_brut(compte, chemin, timeout=30):
                 except (TypeError, ValueError):
                     attente = 5.0 * (tentative + 1)
                 _time.sleep(attente)
-                derniere_erreur = f"429 après {attente:.1f}s d'attente"
+                derniere_erreur = _TF("429 après {0}s d'attente", f"""{attente:.1f}""")
                 continue
-            raise RuntimeError(f"Erreur Graph {e.code} sur {chemin} : {e}")
+            raise RuntimeError(_TF('Erreur Graph {0} sur {1} : {2}', (e.code), (chemin), (e)))
         except Exception as e:
             derniere_erreur = str(e)
             break
-    raise RuntimeError(f"Échec de l'appel Graph brut {chemin} après 3 tentatives : {derniere_erreur}")
+    raise RuntimeError(_TF("Échec de l'appel Graph brut {0} après 3 tentatives : {1}", (chemin), (derniere_erreur)))
 
 
 def _creer_brouillon_graph_mime(compte, corps_mime, timeout=30):
@@ -3412,18 +3413,18 @@ def _creer_brouillon_graph_mime(compte, corps_mime, timeout=30):
                 except (TypeError, ValueError):
                     attente = 5.0 * (tentative + 1)
                 _time.sleep(attente)
-                derniere_erreur = f"429 après {attente:.1f}s d'attente"
+                derniere_erreur = _TF("429 après {0}s d'attente", f"""{attente:.1f}""")
                 continue
             try:
                 detail = _json.loads(e.read().decode("utf-8", errors="replace"))
                 msg_detail = detail.get("error", {}).get("message", str(e))
             except Exception:
                 msg_detail = str(e)
-            raise RuntimeError(f"Erreur Graph {e.code} à la création du brouillon : {msg_detail}")
+            raise RuntimeError(_TF('Erreur Graph {0} à la création du brouillon : {1}', (e.code), (msg_detail)))
         except Exception as e:
             derniere_erreur = str(e)
             break
-    raise RuntimeError(f"Échec de la création du brouillon Graph après 3 tentatives : {derniere_erreur}")
+    raise RuntimeError(_TF('Échec de la création du brouillon Graph après 3 tentatives : {0}', (derniere_erreur)))
 
 
 def envoyer_via_graph(compte, msg, liste_cci=None):
@@ -3723,7 +3724,7 @@ def _graph_message_vers_eml(compte, msg_json):
                 for d in destinataires if d.get("emailAddress", {}).get("address")
             )
 
-    m["Subject"] = msg_json.get("subject", "") or "(sans objet)"
+    m["Subject"] = msg_json.get("subject", "") or _T('(sans objet)')
 
     date_envoi = msg_json.get("sentDateTime") or msg_json.get("receivedDateTime")
     if date_envoi:
@@ -3760,7 +3761,7 @@ def _graph_message_vers_eml(compte, msg_json):
     corps = msg_json.get("body", {})
     contenu = corps.get("content", "") or ""
     if corps.get("contentType", "").lower() == "html":
-        m.set_content("Ce message nécessite un client compatible HTML.")
+        m.set_content(_T('Ce message nécessite un client compatible HTML.'))
         m.add_alternative(contenu, subtype="html")
     else:
         m.set_content(contenu)
@@ -3941,8 +3942,8 @@ class SynchroniseurGraph(QThread):
                             print(f"[SYNCHRO-GRAPH] {adresse} — {nom_dossier} — page en échec "
                                   f"({type(e).__name__}), {len(ids_serveur)} mail(s) déjà reçus traités, "
                                   f"reprise au prochain passage")
-                            moteur_evenement(adresse, f"Microsoft lent : synchronisation de "
-                                             f"« {nom_dossier} » reprise au prochain passage")
+                            moteur_evenement(adresse, _TF('Microsoft lent : synchronisation de « {0} » reprise au prochain passage', (nom_dossier)
+))
 
                         if nouveau_delta_link:
                             _ecrire_delta_dossier(compte, id_dossier, nouveau_delta_link)
@@ -4134,7 +4135,7 @@ class MinuteurPollingGraph(QObject):
         id_inbox, nom = _lire_marqueur_inbox_graph(self.compte)
         if not id_inbox:
             return self._lancer("dossiers")
-        return self._lancer("reception", dossiers=[(nom or "Boîte de réception", id_inbox)])
+        return self._lancer("reception", dossiers=[(nom or _T('Boîte de réception'), id_inbox)])
 
     def lancer_dossiers(self):
         """Tous les dossiers sauf la boîte de réception."""
@@ -4517,7 +4518,7 @@ class BoiteLocaleImap:
             rep = self._rep(nom)
             if rep is None:
                 self.dossier = None
-                return "NO", [f"Dossier inexistant : {nom}".encode("utf-8")]
+                return "NO", [_TF('Dossier inexistant : {0}', (nom)).encode("utf-8")]
             self.dossier = nom
             self.lecture_seule = bool(readonly)
             return "OK", [str(len(self._uids(rep))).encode()]
@@ -4592,7 +4593,7 @@ class BoiteLocaleImap:
                     self._store(rep, args[0], "+FLAGS.SILENT", "(\\Deleted)")
                     self.expunge()
                 return statut, data
-        return "BAD", [f"Commande non prise en charge : UID {commande}".encode()]
+        return "BAD", [_TF('Commande non prise en charge : UID {0}', (commande)).encode()]
 
     @staticmethod
     def _ensemble(texte, uids):
@@ -4634,7 +4635,7 @@ class BoiteLocaleImap:
             while jetons:
                 tests.append(self._critere(jetons, uids))
         except Exception as e:
-            return "BAD", [f"Recherche non comprise : {e}".encode("utf-8", "replace")]
+            return "BAD", [_TF('Recherche non comprise : {0}', (e)).encode("utf-8", "replace")]
         trouves = []
         for uid in uids:
             ctx = _MessageBoitePop3(rep, uid, etat)
@@ -4717,7 +4718,7 @@ class BoiteLocaleImap:
             rangs = set(self._ensemble(mot, list(range(1, len(uids) + 1))))
             choisis = {uids[r - 1] for r in rangs}
             return lambda c, e=choisis: c.uid in e
-        raise ValueError(f"critère inconnu {mot}")
+        raise ValueError(_TF('critère inconnu {0}', (mot)))
 
     def _fetch(self, rep, ensemble, elements):
         if isinstance(elements, bytes):
@@ -4961,7 +4962,7 @@ def _connexion_pop3(compte, timeout=30):
     hote = compte.get("pop3_host", "").strip()
     port = int(compte.get("pop3_port") or 995)
     if not hote:
-        raise RuntimeError("aucun serveur POP3 indiqué pour ce compte")
+        raise RuntimeError(_T('aucun serveur POP3 indiqué pour ce compte'))
     if port == 995 or compte.get("pop3_ssl", port != 110 and port != 0):
         srv = poplib.POP3_SSL(hote, port, timeout=timeout, context=CONTEXTE_SSL)
     else:
@@ -4973,8 +4974,8 @@ def _connexion_pop3(compte, timeout=30):
                 srv.quit()
             except Exception:
                 pass
-            raise RuntimeError(f"le serveur {hote}:{port} refuse le chiffrement (STARTTLS) : "
-                               f"utilisez le port 995 ({e})")
+            raise RuntimeError(_TF('le serveur {0}:{1} refuse le chiffrement (STARTTLS) : utilisez le port 995 ({2})', (hote), (port), (e)
+))
     if compte.get("pop3_user"):
         identifiants = [compte["pop3_user"]]
     else:
@@ -5001,7 +5002,7 @@ def _connexion_pop3(compte, timeout=30):
         srv.quit()
     except Exception:
         pass
-    raise RuntimeError(f"identifiant ou mot de passe refusé par {hote} ({derniere})")
+    raise RuntimeError(_TF('identifiant ou mot de passe refusé par {0} ({1})', (hote), (derniere)))
 
 
 def relever_pop3(compte, forcer=False):
@@ -5025,7 +5026,7 @@ def relever_pop3(compte, forcer=False):
         boite = BoiteLocaleImap(compte)
         chemin_vus = os.path.join(boite.racine, "_pop3_uidl.json")
         vus = _lire_json_pop3(chemin_vus, {})   # identifiant serveur -> date de téléchargement
-        moteur_activite(adresse, "pop3", "Relève POP3 : connexion au serveur…")
+        moteur_activite(adresse, "pop3", _T('Relève POP3 : connexion au serveur…'))
         srv = _connexion_pop3(compte)
         # Identifiants uniques des messages (UIDL) ; repli, pour les rares
         # serveurs sans UIDL : empreinte des en-têtes (TOP n 0).
@@ -5044,7 +5045,7 @@ def relever_pop3(compte, forcer=False):
         print(f"[POP3] {adresse} : {len(serveur)} message(s) sur le serveur, "
               f"{len(a_telecharger)} nouveau(x)")
         for k, (num, ident) in enumerate(a_telecharger, 1):
-            moteur_activite(adresse, "pop3", "Relève POP3 : téléchargement des nouveaux mails",
+            moteur_activite(adresse, "pop3", _T('Relève POP3 : téléchargement des nouveaux mails'),
                             k, len(a_telecharger))
             lignes = srv.retr(num)[1]
             raw = b"\r\n".join(lignes) + b"\r\n"
@@ -5071,12 +5072,12 @@ def relever_pop3(compte, forcer=False):
         if effaces:
             print(f"[POP3] {adresse} : {len(effaces)} message(s) effacé(s) du serveur "
                   f"(copie serveur : {garder} jour(s))")
-            moteur_evenement(adresse, f"POP3 : {len(effaces)} mail(s) effacé(s) du serveur")
+            moteur_evenement(adresse, _TF('POP3 : {0} mail(s) effacé(s) du serveur', (len(effaces))))
         moteur_erreur(adresse, None)
         return nb_nouveaux
     except Exception as e:
         print(f"[POP3] {adresse} : relève impossible ({type(e).__name__}: {e})")
-        moteur_erreur(adresse, f"Relève POP3 impossible : {e}")
+        moteur_erreur(adresse, _TF('Relève POP3 impossible : {0}', (e)))
         if nb_nouveaux and chemin_vus:
             try:
                 _ecrire_json_pop3(chemin_vus, vus)
@@ -5122,8 +5123,8 @@ def connexion_imap(compte, nb_essais=3, delai=2.0, timeout=15, prioritaire=False
             # message explicite. Si ça arrive, c'est le signe d'une fuite
             # de connexion quelque part (slot jamais relâché).
             raise RuntimeError(
-                "Toutes les connexions IMAP sont occupées depuis plus de "
-                "30s (fuite de connexion probable) — réessayez."
+                _T('Toutes les connexions IMAP sont occupées depuis plus de 30s (fuite de connexion probable) — réessayez.'
+)
             )
         _attente_semaphore = _time.time() - _t_avant_acquire
         if _attente_semaphore > 0.5:
@@ -5763,7 +5764,7 @@ def enregistrer_client_mail_windows():
     _creer_cle(rf"SOFTWARE\Classes\{nom_appli}.mailto\shell\open\command", {"": commande_mailto})
     _creer_cle(base + r"\Capabilities", {
         "ApplicationName": nom_appli,
-        "ApplicationDescription": "Client mail COURRIER",
+        "ApplicationDescription": _T('Client mail COURRIER'),
         "ApplicationIcon": icone,
     })
     # Fait apparaître COURRIER dans Paramètres > Applications par défaut
@@ -5852,25 +5853,25 @@ FICHIER_MODE_AFFICHAGE = os.path.join(DOSSIER_APP, "mode_affichage.json")
 
 # (clé, libellé, explication) — dans l'ordre des barres
 BOUTONS_MODULABLES = [
-    ("controle", "CONTRÔLE",     "Poste de contrôle : ce que fait COURRIER, compte par compte"),
-    ("macros",   "MACROS",       "Actions automatiques enregistrées, avec leur bouton en bas"),
-    ("modeles",  "MODÈLES",      "Textes tout prêts à reprendre dans un nouveau message"),
-    ("sons",     "SONS",         "Son joué à l'arrivée d'un mail, compte par compte"),
-    ("mailing",  "MAILING",      "Envoyer un même message à beaucoup de destinataires"),
-    ("rss",      "RSS to Email", "Recevoir les nouveautés de sites internet sous forme de mails"),
-    ("tel",      "TÉL",          "Afficher et piloter l'écran du téléphone relié"),
-    ("sms",      "SMS",          "Envoyer des SMS par le téléphone relié"),
+    ("controle", _T('CONTRÔLE'),     _T('Poste de contrôle : ce que fait COURRIER, compte par compte')),
+    ("macros",   "MACROS",       _T('Actions automatiques enregistrées, avec leur bouton en bas')),
+    ("modeles",  _T('MODÈLES'),      _T('Textes tout prêts à reprendre dans un nouveau message')),
+    ("sons",     _T('SONS'),         _T("Son joué à l'arrivée d'un mail, compte par compte")),
+    ("mailing",  "MAILING",      _T('Envoyer un même message à beaucoup de destinataires')),
+    ("rss",      "RSS to Email", _T('Recevoir les nouveautés de sites internet sous forme de mails')),
+    ("tel",      _T('TÉL'),          _T("Afficher et piloter l'écran du téléphone relié")),
+    ("sms",      "SMS",          _T('Envoyer des SMS par le téléphone relié')),
     # [MODE-AGENDA] 17/12/2026 (demandé) : AGENDA, TÂCHES, NOTES, TABLEUR
     # (TÂCHES, NOTES et TABLEUR sont dans la fenêtre AGENDA : onglets de la
     # colonne de gauche et vue TABLEUR ; sans agenda, TÂCHES = son bouton)
-    ("agenda",   "AGENDA",       "Agenda : jour, semaine, mois, année"),
-    ("taches",   "TÂCHES",       "Rappels programmés"),
-    ("notes",    "NOTES",        "Bloc-notes, dans l'agenda"),
-    ("tableur",  "TABLEUR",      "Vue tableur de l'agenda (saisie case par case)"),
-    ("compteurs", "COMPTEURS",   "Compteurs de l'agenda (heures, congés, frais, kilomètres…)"),
-    ("console",  "CONSOLE",      "Fenêtre technique de diagnostic (barre du bas)"),
+    ("agenda",   _T('AGENDA'),       _T('Agenda : jour, semaine, mois, année')),
+    ("taches",   _T('TÂCHES'),       _T('Rappels programmés')),
+    ("notes",    "NOTES",        _T("Bloc-notes, dans l'agenda")),
+    ("tableur",  _T('TABLEUR'),      _T("Vue tableur de l'agenda (saisie case par case)")),
+    ("compteurs", _T('COMPTEURS'),   _T("Compteurs de l'agenda (heures, congés, frais, kilomètres…)")),
+    ("console",  "CONSOLE",      _T('Fenêtre technique de diagnostic (barre du bas)')),
 ]
-MODES_AFFICHAGE = {"simple": "SIMPLE", "expert": "EXPERT", "perso": "PERSO"}
+MODES_AFFICHAGE = {"simple": "SIMPLE", "expert": "EXPERT", "perso": _T('PERSO')}
 # [MODE-AGENDA] SIMPLE cache tous les boutons avancés, sauf ceux-ci
 VISIBLES_EN_SIMPLE = {"agenda", "taches", "notes"}
 
@@ -6066,7 +6067,7 @@ class DialogueModeAffichage(QDialog):
         from PySide6.QtWidgets import QCheckBox
         self._appliquer = appliquer
         self._config = charger_mode_affichage()
-        self.setWindowTitle("Mode d'affichage")
+        self.setWindowTitle(_T("Mode d'affichage"))
         self.setStyleSheet(
             "QDialog { background-color: #2a2a2a; } "
             "QLabel { color: white; font-family: Verdana; font-size: 12px; } "
@@ -6079,8 +6080,8 @@ class DialogueModeAffichage(QDialog):
         layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(8)
 
-        intro = QLabel("Choisissez les boutons affichés. Seul l'affichage change : "
-                       "rien n'est supprimé, et vous pouvez revenir en arrière à tout moment.")
+        intro = QLabel(_T("Choisissez les boutons affichés. Seul l'affichage change : rien n'est supprimé, et vous pouvez revenir en arrière à tout moment."
+))
         intro.setWordWrap(True)
         layout.addWidget(intro)
         layout.addSpacing(4)
@@ -6092,9 +6093,9 @@ class DialogueModeAffichage(QDialog):
         ligne_modes.setSpacing(8)
         self._boutons_modes = {}
         for cle, libelle, bulle in [
-            ("simple", "SIMPLE", "Pour débuter : les boutons avancés sont cachés"),
-            ("expert", "EXPERT", "Tous les boutons sont affichés"),
-            ("perso",  "PERSONNALISÉ", "Vous cochez vous-même les boutons à afficher"),
+            ("simple", "SIMPLE", _T('Pour débuter : les boutons avancés sont cachés')),
+            ("expert", "EXPERT", _T('Tous les boutons sont affichés')),
+            ("perso",  _T('PERSONNALISÉ'), _T('Vous cochez vous-même les boutons à afficher')),
         ]:
             b = QPushButton(libelle)
             b.setToolTip(bulle)
@@ -6105,7 +6106,7 @@ class DialogueModeAffichage(QDialog):
         layout.addLayout(ligne_modes)
         layout.addSpacing(6)
 
-        layout.addWidget(QLabel("Boutons affichés (cochés) :"))
+        layout.addWidget(QLabel(_T('Boutons affichés (cochés) :')))
         self._cases = {}
         for cle, libelle, explication in BOUTONS_MODULABLES:
             if cle in ("agenda", "notes", "tableur", "compteurs") and not agenda_complet_present():
@@ -6122,7 +6123,7 @@ class DialogueModeAffichage(QDialog):
             layout.addWidget(detail)
             self._cases[cle] = case
 
-        note = QLabel("Les autres boutons (NOUVEAU, RÉPONDRE, ADRESSES…) restent toujours affichés.")
+        note = QLabel(_T('Les autres boutons (NOUVEAU, RÉPONDRE, ADRESSES…) restent toujours affichés.'))
         note.setStyleSheet("color: #aaaaaa; font-size: 11px;")
         note.setWordWrap(True)
         layout.addSpacing(4)
@@ -6130,7 +6131,7 @@ class DialogueModeAffichage(QDialog):
 
         ligne_bas = QHBoxLayout()
         ligne_bas.addStretch(1)
-        fermer = QPushButton("FERMER")
+        fermer = QPushButton(_T('FERMER'))
         fermer.clicked.connect(self.accept)
         ligne_bas.addWidget(fermer)
         layout.addLayout(ligne_bas)
@@ -6391,17 +6392,17 @@ def _titre_si_flux(contenu):
     nom = racine.tag.split("}")[-1].lower()
     if nom == "rss":
         canal = racine.find("channel")
-        return ((canal.findtext("title") if canal is not None else "") or "").strip() or "(flux sans titre)"
+        return ((canal.findtext("title") if canal is not None else "") or "").strip() or _T('(flux sans titre)')
     if nom == "feed":
         titre = racine.find("{http://www.w3.org/2005/Atom}title")
-        return ((titre.text if titre is not None else "") or "").strip() or "(flux sans titre)"
+        return ((titre.text if titre is not None else "") or "").strip() or _T('(flux sans titre)')
     if nom == "rdf":
         for enfant in racine:
             if enfant.tag.split("}")[-1].lower() == "channel":
                 for e in enfant:
                     if e.tag.split("}")[-1].lower() == "title":
-                        return (e.text or "").strip() or "(flux sans titre)"
-        return "(flux sans titre)"
+                        return (e.text or "").strip() or _T('(flux sans titre)')
+        return _T('(flux sans titre)')
     return None
 
 def chercher_flux_depuis_url(adresse):
@@ -6601,9 +6602,9 @@ def listes_articles_candidates(html, url_page, nb_max=5):
 
 def libelle_liste_articles(motif, liens):
     """« Rubrique news — 191 articles — ex. « MotoGP : … » »."""
-    rubrique = " / ".join(p for p in motif.get("forme", []) if p not in ("#", "*")) or "racine du site"
+    rubrique = " / ".join(p for p in motif.get("forme", []) if p not in ("#", "*")) or _T('racine du site')
     exemple = next((l[1] for l in liens if len(l[1]) >= 15), liens[0][1] if liens else "")
-    return f"Rubrique « {rubrique} » — {len(liens)} article(s) — ex. « {exemple[:60]} »"
+    return _TF('Rubrique « {0} » — {1} article(s) — ex. « {2} »', (rubrique), (len(liens)), (exemple[:60]))
 
 def detecter_liste_articles(html, url_page):
     """Le groupe de liens qui ressemble le plus à une liste d'articles :
@@ -6706,18 +6707,18 @@ def message_erreur_site(erreur):
     """Erreur réseau traduite en clair pour l'utilisateur (10/10/2026)."""
     e = str(erreur)
     if "403" in e or "401" in e:
-        return "le site refuse la lecture automatique de ses pages (accès interdit)"
+        return _T('le site refuse la lecture automatique de ses pages (accès interdit)')
     if "404" in e or "410" in e:
-        return "cette page n'existe pas (ou plus) — vérifiez l'adresse"
+        return _T("cette page n'existe pas (ou plus) — vérifiez l'adresse")
     if "CERTIFICATE_VERIFY_FAILED" in e or "SSL" in e:
-        return "le certificat de sécurité du site est invalide : COURRIER refuse de s'y connecter, comme un navigateur"
+        return _T("le certificat de sécurité du site est invalide : COURRIER refuse de s'y connecter, comme un navigateur")
     if "getaddrinfo" in e or "Name or service" in e or "11001" in e:
-        return "adresse introuvable — vérifiez l'orthographe du site"
+        return _T("adresse introuvable — vérifiez l'orthographe du site")
     if "timed out" in e or "timeout" in e.lower():
-        return "le site ne répond pas (délai dépassé) — réessayez plus tard"
+        return _T('le site ne répond pas (délai dépassé) — réessayez plus tard')
     if "429" in e:
-        return "le site limite le nombre de visites — réessayez plus tard"
-    return f"site injoignable ({e[:100]})"
+        return _T('le site limite le nombre de visites — réessayez plus tard')
+    return _TF('site injoignable ({0})', (e[:100]))
 
 
 class AnalyseurPageRSS(QThread):
@@ -7076,7 +7077,7 @@ class VerificateurRSS(QThread):
         nom_flux = flux.get("nom") or "RSS"
         lien_site = flux.get("site_lien") or ""
         description_site = flux.get("site_description") or ""
-        titre = article.get("titre") or "(sans titre)"
+        titre = article.get("titre") or _T('(sans titre)')
         lien = article.get("lien") or ""
         resume = article.get("resume") or ""
         image = article.get("image") or ""
@@ -7121,9 +7122,9 @@ class VerificateurRSS(QThread):
         # "Aug 18th 2026, 16:00 by André Lecondé").
         morceaux_byline = []
         if date_article:
-            morceaux_byline.append(date_article.strftime("%d/%m/%Y à %H:%M"))
+            morceaux_byline.append(date_article.strftime(_T('%d/%m/%Y à %H:%M')))
         if auteur:
-            morceaux_byline.append(f"par {_html_mod.escape(auteur)}")
+            morceaux_byline.append(_TF('par {0}', (_html_mod.escape(auteur))))
         byline_html = (
             f'<div style="font-size:13px; color:#888; margin-bottom:14px;">{" — ".join(morceaux_byline)}</div>'
             if morceaux_byline else ""
@@ -7135,9 +7136,9 @@ class VerificateurRSS(QThread):
             if image else ""
         )
         lien_html = (
-            f'<p style="margin-top:22px;"><a href="{lien}" '
-            f'style="font-size:18px; color:#A52A2A; font-weight:bold; text-decoration:none;">'
-            f'Lire l\'article complet →</a></p>'
+            _TF('<p style="margin-top:22px;"><a href="{0}" style="font-size:18px; color:#A52A2A; font-weight:bold; text-decoration:none;">Lire l\'article complet →</a></p>', (lien)
+
+)
             if lien else ""
         )
         # Résumé/contenu "assaini" avant insertion (18/08/2026, bug corrigé
@@ -7227,30 +7228,30 @@ class RecuperateurAnciensArticles(VerificateurRSS):
         donnees = charger_abonnements_rss()
         flux = next((f for f in donnees.get("flux", []) if f.get("id") == self.id_flux), None)
         if not flux:
-            self.resultat.emit(False, "Flux introuvable.")
+            self.resultat.emit(False, _T('Flux introuvable.'))
             return
         compte = next((c for c in COMPTES if c.get("adresse") == flux.get("compte")), None)
         if not compte:
-            self.resultat.emit(False, "Compte introuvable.")
+            self.resultat.emit(False, _T('Compte introuvable.'))
             return
         if flux.get("programme"):
-            self.progression.emit("Lancement du programme de mise à jour du flux...", 0, 0)
+            self.progression.emit(_T('Lancement du programme de mise à jour du flux...'), 0, 0)
 
         import urllib.request
         url = flux.get("url", "")
-        self.progression.emit("Téléchargement du flux...", 0, 0)
+        self.progression.emit(_T('Téléchargement du flux...'), 0, 0)
         try:
             requete = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; COURRIER RSS)"})
             with urllib.request.urlopen(requete, timeout=15, context=CONTEXTE_SSL) as reponse:
                 contenu = reponse.read()
         except Exception as e:
-            self.resultat.emit(False, f"Échec du téléchargement : {e}")
+            self.resultat.emit(False, _TF('Échec du téléchargement : {0}', (e)))
             return
 
         resultat_parse = parser_flux_rss(contenu)
         articles = resultat_parse["articles"]
         if not articles:
-            self.resultat.emit(False, "Aucun article trouvé dans ce flux.")
+            self.resultat.emit(False, _T('Aucun article trouvé dans ce flux.'))
             return
         if resultat_parse.get("site_lien"):
             flux["site_lien"] = resultat_parse["site_lien"]
@@ -7259,14 +7260,14 @@ class RecuperateurAnciensArticles(VerificateurRSS):
         nb_deposes = 0
         total = len(a_recuperer)
         for i, article in enumerate(a_recuperer):
-            self.progression.emit(f"Dépôt de l'article {i + 1} sur {total}...", i, total)
+            self.progression.emit(_TF("Dépôt de l'article {0} sur {1}...", (i + 1), (total)), i, total)
             try:
                 self._deposer_article(compte, flux, article)
                 nb_deposes += 1
             except Exception as e:
                 print(f"[RSS] Échec du dépôt (récupération manuelle) de "
                       f"'{article.get('titre','?')}' : {e}")
-        self.progression.emit("Enregistrement...", total, total)
+        self.progression.emit(_T('Enregistrement...'), total, total)
 
         # TOUS les articles vus par ce téléchargement sont marqués "vus" —
         # pas seulement ceux effectivement récupérés — pour que la
@@ -7277,7 +7278,7 @@ class RecuperateurAnciensArticles(VerificateurRSS):
         flux["items_vus"] = list(items_vus)[-NB_MAX_ITEMS_VUS_PAR_FLUX:]
         memoriser_reperes_rss(flux, articles)   # [RSS-REDEPOSES]
         sauvegarder_abonnements_rss(donnees)
-        self.resultat.emit(True, f"{nb_deposes} article(s) récupéré(s) sur {len(a_recuperer)} demandé(s).")
+        self.resultat.emit(True, _TF('{0} article(s) récupéré(s) sur {1} demandé(s).', (nb_deposes), (len(a_recuperer))))
 
 # --- Bouton TÉL : écran du téléphone Android (07/10/2026) ---
 # Repris du bouton téléphone de navigateur.py : connexion par adb (déjà
@@ -7293,14 +7294,14 @@ CHEMIN_SCRCPY = os.path.join(DOSSIER_SCRCPY, "scrcpy.exe")
 CHEMINS_ADB = (
     os.path.join(DOSSIER_SCRCPY, "adb.exe"),
 )
-INFOBULLE_BOUTON_TEL = "Afficher l'écran du téléphone (Wi-Fi ou USB)"
+INFOBULLE_BOUTON_TEL = _T("Afficher l'écran du téléphone (Wi-Fi ou USB)")
 # Titre de la fenêtre scrcpy, donc du bouton dans la barre des tâches de
 # Windows : en majuscules depuis le 17/10/2026 (demandé). Le navigateur
 # ouvre encore la sienne sous "Téléphone" ; FindWindowW ne retrouve pas une
 # fenêtre "Téléphone" quand on cherche "TÉLÉPHONE" (testé), d'où la
 # recherche des deux titres dans _hwnd_fenetre_telephone.
-TITRE_FENETRE_TELEPHONE = "TÉLÉPHONE"
-TITRES_FENETRE_TELEPHONE = (TITRE_FENETRE_TELEPHONE, "Téléphone")
+TITRE_FENETRE_TELEPHONE = _T('TÉLÉPHONE')
+TITRES_FENETRE_TELEPHONE = (TITRE_FENETRE_TELEPHONE, _T('Téléphone'))
 CHEMIN_JOURNAL_SCRCPY = os.path.join(DOSSIER_APP, "journal_scrcpy.log")
 _processus_scrcpy = None
 
@@ -7419,12 +7420,12 @@ def connecter_adresse_bloquant(adresse):
     try:
         socket.create_connection((ip, int(port)), timeout=3).close()
     except ConnectionRefusedError:
-        return False, ("Le téléphone répond, mais pas sur ce port. Android change de port à "
-                       "chaque rallumage du Débogage sans fil : relisez l'adresse affichée.")
+        return False, (_T("Le téléphone répond, mais pas sur ce port. Android change de port à chaque rallumage du Débogage sans fil : relisez l'adresse affichée."
+))
     except OSError:
-        return False, ("Aucune réponse à cette adresse. Vérifiez l'adresse IP, que le Débogage "
-                       "sans fil est allumé et que le téléphone est sur le même Wi-Fi que "
-                       "l'ordinateur.")
+        return False, (_T("Aucune réponse à cette adresse. Vérifiez l'adresse IP, que le Débogage sans fil est allumé et que le téléphone est sur le même Wi-Fi que l'ordinateur."
+
+))
     sortie = _adb_bloquant("connect", adresse, delai=10)
     etat = _etats_adb().get(adresse)
     for _ in range(6):  # « offline » ou « authorizing » un instant après la connexion
@@ -7436,17 +7437,17 @@ def connecter_adresse_bloquant(adresse):
         return True, ""
     _adb_bloquant("disconnect", adresse, delai=5)
     if "authenticate" in sortie or etat == "unauthorized":
-        return False, ("Le téléphone ne reconnaît pas cet ordinateur : associez-le d'abord "
-                       "(bouton « Associer un téléphone… »).")
+        return False, (_T("Le téléphone ne reconnaît pas cet ordinateur : associez-le d'abord (bouton « Associer un téléphone… »)."
+))
     if "failed to connect" in sortie:
         # 10/12/2026 (testeur) : le port répond mais le téléphone refuse la
         # liaison chiffrée d'un ordinateur qu'il ne connaît pas
-        return False, ("Le téléphone répond, mais refuse la connexion : cet ordinateur n'est pas "
-                       "(ou plus) associé. Cliquez sur « Associer un téléphone… » et associez-le "
-                       "avec le code à 6 chiffres, en tapant l'adresse affichée SOUS LE CODE, puis "
-                       "revenez à cette adresse-ci.\n\n"
-                       f"Détail : {sortie.strip()}")
-    return False, f"Connexion refusée. Détail : {sortie.strip() or 'pas de réponse'}"
+        return False, (_TF("Le téléphone répond, mais refuse la connexion : cet ordinateur n'est pas (ou plus) associé. Cliquez sur « Associer un téléphone… » et associez-le avec le code à 6 chiffres, en tapant l'adresse affichée SOUS LE CODE, puis revenez à cette adresse-ci.\n\nDétail : {0}", (sortie.strip())
+
+
+
+))
+    return False, _TF('Connexion refusée. Détail : {0}', (sortie.strip() or _T('pas de réponse')))
 
 
 def chercher_service_mdns(service, delai=3.0, garder=None, tous=False):
@@ -7534,7 +7535,7 @@ COULEUR_TEL_ERREUR = "#e08080"
 COULEUR_TEL_DISCRET = "#aaaaaa"
 # Surtout pas "Téléphone" : c'est le titre de la fenêtre scrcpy, cherchée
 # par son titre (_ramener_fenetre_telephone, _fermer_quand_ecran_affiche)
-TITRE_BOITES_TELEPHONE = "Connexion au téléphone"
+TITRE_BOITES_TELEPHONE = _T('Connexion au téléphone')
 
 
 def _fermer_quand_ecran_affiche(dialogue, delai=15.0, minimum=0.0):
@@ -7761,8 +7762,8 @@ def _traiter_synchro_spam(ligne, secret):
     _ecrire_synchro_telephone(confirme=True)
     _synchro_spam_bilan.update(ajouts=nb_ajouts, retraits=nb_retraits)
     _synchro_spam_faite.set()
-    _signaler_synchro("spam", f"spams : {len(liste)} expéditeurs bloqués (du téléphone : {nb_ajouts} bloqué(s), "
-                              f"{nb_retraits} débloqué(s))")
+    _signaler_synchro("spam", _TF('spams : {0} expéditeurs bloqués (du téléphone : {1} bloqué(s), {2} débloqué(s))', (len(liste)), (nb_ajouts), (nb_retraits)
+))
     return json.dumps({"spam": liste, "spam_dates": {a: dates_connues[a] for a in liste if a in dates_connues},
                        "sceau": _sceau_synchro(secret, nonce, "reponse", ",".join(liste))}, ensure_ascii=False)
 
@@ -7872,32 +7873,32 @@ def _synchro_carnet_telephone(serie):
     _adb_bloquant("-s", serie, "shell", "am", "broadcast", "-n", "fr.courrieradrien.android/.SynchroRecepteur",
                   "--es", "quoi", "adresses")
     if not _synchro_carnet_faite.wait(40):
-        return ("Le téléphone n'a pas répondu. Vérifiez que COURRIER ADRIEN ANDROID est à jour "
-                "et que le téléphone est déverrouillé, puis recommencez.")
+        return (_T("Le téléphone n'a pas répondu. Vérifiez que COURRIER ADRIEN ANDROID est à jour et que le téléphone est déverrouillé, puis recommencez."
+))
     b = dict(_synchro_carnet_bilan)
     if b.get("erreur") == "pas_de_base":
-        return "Première fois : sur le téléphone, écran Adresses, touchez « Recevoir de COURRIER »."
+        return _T('Première fois : sur le téléphone, écran Adresses, touchez « Recevoir de COURRIER ».')
     noms = b.get("noms", {})
 
     def _ligne(titre, cle):
         liste = noms.get(cle, [])
         if not liste:
-            return f"   • {titre} : aucun"
+            return _TF('   • {0} : aucun', (titre))
         # 27/11/2026 (demandé) : tous les noms, sans limite à 40 (fenêtres avec ascenseur)
-        return f"   • {titre} : {len(liste)}\n" + "\n".join("      – " + n for n in liste)
+        return _TF('   • {0} : {1}\n', (titre), (len(liste))) + "\n".join("      – " + n for n in liste)
     return "\n".join([
-        f"Synchro faite : {b.get('contacts', 0)} contacts dans chacun des deux carnets.",
+        _TF('Synchro faite : {0} contacts dans chacun des deux carnets.', (b.get('contacts', 0))),
         "",
-        "Du carnet COURRIER ADRIEN Windows vers le carnet Android :",   # Windows d'abord : on est sur le PC
-        _ligne("nouveaux contacts", "venues_pc"),
-        _ligne("contacts modifiés", "modifiees_pc"),
-        _ligne("supprimés sur Windows, donc aussi sur Android", "supprimees_tel"),
+        _T('Du carnet COURRIER ADRIEN Windows vers le carnet Android :'),   # Windows d'abord : on est sur le PC
+        _ligne(_T('nouveaux contacts'), "venues_pc"),
+        _ligne(_T('contacts modifiés'), "modifiees_pc"),
+        _ligne(_T('supprimés sur Windows, donc aussi sur Android'), "supprimees_tel"),
         "",
-        "Du carnet COURRIER ADRIEN Android vers le carnet Windows :",
-        _ligne("nouveaux contacts", "venues_tel"),
-        _ligne("contacts modifiés", "modifiees_tel"),
-        _ligne("supprimés sur Android, donc aussi sur Windows", "supprimees_pc"),
-        *(["", _ligne("dossiers supprimés d'un côté, donc des deux", "dossiers_supprimes")]
+        _T('Du carnet COURRIER ADRIEN Android vers le carnet Windows :'),
+        _ligne(_T('nouveaux contacts'), "venues_tel"),
+        _ligne(_T('contacts modifiés'), "modifiees_tel"),
+        _ligne(_T('supprimés sur Android, donc aussi sur Windows'), "supprimees_pc"),
+        *(["", _ligne(_T("dossiers supprimés d'un côté, donc des deux"), "dossiers_supprimes")]
           if noms.get("dossiers_supprimes") else []),
     ])
 
@@ -7907,8 +7908,8 @@ def _synchro_carnet_telephone(serie):
 _synchro_signaux = {}        # clé → [Event, bilan à afficher]
 _synchro_demandee = set()    # synchros lancées d'ici (MACROS : la fenêtre ouverte vient d'enregistrer)
 NOMS_SYNCHRO = {"spam": "spams", "sons": "sons", "macros": "macros", "rss": "RSS to Email",
-                "modeles": "modèles", "todo": "TÂCHES", "adresses": "carnet", "notes": "NOTES",
-                "agenda": "AGENDA"}   # [AGENDA-SYNCHRO] 15/12/2026   # 14/12/2026 : TODO → TÂCHES, + NOTES
+                "modeles": _T('modèles'), "todo": _T('TÂCHES'), "adresses": "carnet", "notes": "NOTES",
+                "agenda": _T('AGENDA')}   # [AGENDA-SYNCHRO] 15/12/2026   # 14/12/2026 : TODO → TÂCHES, + NOTES
 
 def _signaler_synchro(cle, bilan):
     s = _synchro_signaux.get(cle)
@@ -7939,11 +7940,11 @@ def _synchro_telephone(serie, quoi):
         for k in quoi:
             _synchro_signaux.pop(k, None)
     if not faites:
-        return ("Le téléphone n'a pas répondu. Vérifiez que COURRIER ADRIEN ANDROID est à jour "
-                "et que le téléphone est déverrouillé, puis recommencez.")
-    texte = "Synchro faite :\n\n" + "\n".join("   • " + f for f in faites)
+        return (_T("Le téléphone n'a pas répondu. Vérifiez que COURRIER ADRIEN ANDROID est à jour et que le téléphone est déverrouillé, puis recommencez."
+))
+    texte = _T('Synchro faite :\n\n') + "\n".join("   • " + f for f in faites)
     if absentes:
-        texte += "\n\nPas de réponse du téléphone pour : " + ", ".join(absentes) + "."
+        texte += _T('\n\nPas de réponse du téléphone pour : ') + ", ".join(absentes) + "."
     return texte
 
 def _synchro_spam_telephone(serie):
@@ -7956,9 +7957,9 @@ def _synchro_spam_telephone(serie):
     if not _synchro_spam_faite.wait(20):
         # application réinstallée (secret perdu) ou téléphone verrouillé : le prochain clic repasse par la copie
         _ecrire_synchro_telephone(confirme=False)
-        return "Le téléphone n'a pas répondu. Déverrouillez-le et recommencez."
-    return (f"Synchro faite. Venus du téléphone : {_synchro_spam_bilan.get('ajouts', 0)} expéditeur(s) "
-            f"bloqué(s), {_synchro_spam_bilan.get('retraits', 0)} débloqué(s).")
+        return _T("Le téléphone n'a pas répondu. Déverrouillez-le et recommencez.")
+    return (_TF('Synchro faite. Venus du téléphone : {0} expéditeur(s) bloqué(s), {1} débloqué(s).', (_synchro_spam_bilan.get('ajouts', 0)), (_synchro_spam_bilan.get('retraits', 0))
+))
 
 
 def _image_locale_en_donnees(html):
@@ -8052,7 +8053,7 @@ def fusionner_carnets(pc, tel, base):
 
     def _nom(c):
         return ((c.get("nom") or "").strip() or (c.get("email") or "").strip()
-                or (c.get("portable") or "").strip() or (c.get("fixe") or "").strip() or "(sans nom)")
+                or (c.get("portable") or "").strip() or (c.get("fixe") or "").strip() or _T('(sans nom)'))
     resultat, supprimees_pc = [], []
     for i in list(P) + [i for i in T if i not in P]:
         p, t, b = P.get(i), T.get(i), B.get(i)
@@ -8158,7 +8159,7 @@ def _traiter_synchro_modeles(d, secret):
                     "date_nouveau": dates.get(a, {}).get("nouveau", 0),
                     "date_reponse": dates.get(a, {}).get("reponse", 0)} for a, v in pc.items()}
     print(f"[SYNCHRO MODÈLES] {len(resultat)} compte(s), {venus} modèle(s) venu(s) du téléphone")
-    _signaler_synchro("modeles", f"modèles : {len(resultat)} compte(s) avec modèles, {venus} modèle(s) venu(s) du téléphone")
+    _signaler_synchro("modeles", _TF('modèles : {0} compte(s) avec modèles, {1} modèle(s) venu(s) du téléphone', (len(resultat)), (venus)))
     contenu = json.dumps({"modeles": resultat, "venus": venus}, ensure_ascii=False)
     return json.dumps({"contenu": contenu, "sceau": _sceau_synchro(secret, nonce, "reponse",
                        hashlib.sha256(contenu.encode("utf-8")).hexdigest())}, ensure_ascii=False)
@@ -8187,8 +8188,8 @@ def _traiter_synchro_todo(d, secret):
         sauvegarder_rappels(rappels)
     sauvegarder_rappels_supprimes(sup)
     print(f"[SYNCHRO TODO] {len(rappels)} rappel(s), {venus} changement(s) venu(s) du téléphone, {partis} parti(s)")
-    _signaler_synchro("todo", f"TÂCHES : {len(rappels)} rappel(s) ; du téléphone : {venus} changement(s), "
-                              f"vers le téléphone : {partis}")
+    _signaler_synchro("todo", _TF('TÂCHES : {0} rappel(s) ; du téléphone : {1} changement(s), vers le téléphone : {2}', (len(rappels)), (venus), (partis)
+))
     agenda_rendu = {"rappels": rappels, "supprimes": sup}
     if liste_cats is not None:
         agenda_rendu["categories"] = liste_cats
@@ -8217,8 +8218,8 @@ def _traiter_synchro_notes(d, secret):
     if rappels_tel:
         sauvegarder_base_rappels_notes(notes)
     print(f"[SYNCHRO NOTES] {len(notes)} note(s), {venus} changement(s) venu(s) du téléphone, {partis} parti(s)")
-    _signaler_synchro("notes", f"NOTES : {len(notes)} note(s) ; du téléphone : {venus} changement(s), "
-                               f"vers le téléphone : {partis}")
+    _signaler_synchro("notes", _TF('NOTES : {0} note(s) ; du téléphone : {1} changement(s), vers le téléphone : {2}', (len(notes)), (venus), (partis)
+))
     notes_rendues = {"notes": notes, "supprimes": sup, "ordre_modifie": ordre, "rappels": rappels_tel}
     if liste_cats is not None:
         notes_rendues["categories"] = liste_cats
@@ -8240,7 +8241,7 @@ class _RelaisAgenda(QObject):
 def _module_agenda():
     dossier = os.path.dirname(os.path.abspath(__file__))
     if not agenda_complet_present():               # [AGENDA-DANS-LA-BUILD]
-        raise ValueError("pas d'AGENDA dans ce COURRIER")
+        raise ValueError(_T("pas d'AGENDA dans ce COURRIER"))
     if dossier not in sys.path:
         sys.path.append(dossier)
     import agenda_complet
@@ -8264,7 +8265,7 @@ def _traiter_synchro_agenda(d, secret):
         r = _module_agenda().synchroniser_agenda(DOSSIER_APP, tel)
     except Exception as e:
         print(f"[SYNCHRO AGENDA] {e}")
-        _signaler_synchro("agenda", f"AGENDA : pas fait ({e})")
+        _signaler_synchro("agenda", _TF('AGENDA : pas fait ({0})', (e)))
         return _reponse_scellee(secret, nonce, {"erreur": str(e)[:300]})
     finally:
         if relais is not None:
@@ -8274,8 +8275,8 @@ def _traiter_synchro_agenda(d, secret):
                 pass
     venus, partis = r.pop("venus"), r.pop("partis")
     print(f"[SYNCHRO AGENDA] {len(r['evenements'])} évènement(s), {venus} changement(s) venu(s) du téléphone, {partis} parti(s)")
-    _signaler_synchro("agenda", f"AGENDA : {len(r['evenements'])} évènement(s) ; du téléphone : {venus} changement(s), "
-                                f"vers le téléphone : {partis}")
+    _signaler_synchro("agenda", _TF('AGENDA : {0} évènement(s) ; du téléphone : {1} changement(s), vers le téléphone : {2}', (len(r['evenements'])), (venus), (partis)
+))
     return _reponse_scellee(secret, nonce, {"agenda": r, "venus": venus, "partis": partis})
 
 # Synchro des macros et des flux RSS dans les deux sens (18/11/2026, demandé) : avant, simple
@@ -8475,7 +8476,7 @@ def _bilan_synchro_court(titre, total, bilan, du_tel, vers_tel):
             return "aucun"
         montres = ", ".join(noms[:8]) + (f"… (+{len(noms) - 8})" if len(noms) > 8 else "")
         return f"{len(noms)} ({montres})"
-    return f"{titre} : {total} ; du téléphone : {_partie(du_tel)} ; vers le téléphone : {_partie(vers_tel)}"
+    return _TF('{0} : {1} ; du téléphone : {2} ; vers le téléphone : {3}', (titre), (total), (_partie(du_tel)), (_partie(vers_tel)))
 
 def _verifier_demande(d, secret, cle):
     """Demande du téléphone scellée par le secret partagé : rend (nonce, objet JSON), ou None."""
@@ -8523,7 +8524,7 @@ def _traiter_synchro_macros(d, secret):
     _signaler_synchro("macros", _bilan_synchro_court(
         "macros", len(macros), bilan, ("venues_tel", "modifiees_tel", "supprimees_pc"),
         ("venues_pc", "modifiees_pc", "supprimees_tel"))
-        + (f" ; modifiée(s) des deux côtés, version Android gardée en « (Android) » : {', '.join(bilan['conflits'])}"
+        + (_TF(' ; modifiée(s) des deux côtés, version Android gardée en « (Android) » : {0}', (', '.join(bilan['conflits'])))
            if bilan.get("conflits") else ""))
     return _reponse_scellee(secret, nonce, {"macros": macros, "bilan": bilan})
 
@@ -8535,7 +8536,7 @@ def _traiter_synchro_rss(d, secret):
     # pas pendant une vérification du PC : elle réécrirait le fichier par-dessus (voir _verrou_rss_global)
     if _verrou_rss_global["en_cours"]:
         print("[SYNCHRO RSS] reportée : vérification RSS en cours sur le PC")
-        _signaler_synchro("rss", "RSS to Email : reportée, une vérification RSS est en cours sur le PC")
+        _signaler_synchro("rss", _T('RSS to Email : reportée, une vérification RSS est en cours sur le PC'))
         return _reponse_scellee(secret, nonce, {"erreur": "verification_en_cours"})
     _verrou_rss_global["en_cours"] = True
     try:
@@ -8668,7 +8669,7 @@ def _traiter_synchro_apercu(d, secret):
         try:
             tel = json.loads(texte)
             if not isinstance(tel, dict):
-                raise ValueError("pas un objet")
+                raise ValueError(_T('pas un objet'))
             vers_pc, vers_tel = _apercu_synchro(cle, tel)
             resultats[cle] = {"vers_pc": vers_pc, "vers_tel": vers_tel}
         except Exception as e:   # une synchro illisible n'empêche pas les autres
@@ -8697,7 +8698,7 @@ def _traiter_synchro_auto(ligne, secret):
     _ecrire_synchro_telephone(confirme=True)
     print(f"[SYNCHRO AUTO] envoyé au téléphone : {', '.join(quoi) or 'rien'}")
     if "sons" in quoi:
-        _signaler_synchro("sons", "sons : envoyés au téléphone (ils se règlent sur le PC)")
+        _signaler_synchro("sons", _T('sons : envoyés au téléphone (ils se règlent sur le PC)'))
     return json.dumps({"contenu": contenu, "sceau": _sceau_synchro(secret, nonce, "reponse", empreinte)}, ensure_ascii=False)
 
 
@@ -8728,7 +8729,7 @@ def _envoyer_comptes_android(serie, comptes, avec_mdp, macros=False, sons=False,
     import secrets, socket
     paquet = "fr.courrieradrien.android"
     if "package:" not in _adb_bloquant("-s", serie, "shell", "pm", "path", paquet):
-        return "l'application COURRIER ADRIEN n'est pas installée sur ce téléphone."
+        return _T("l'application COURRIER ADRIEN n'est pas installée sur ce téléphone.")
     jeton = secrets.token_hex(16)
     port_tel = 40000 + secrets.randbelow(10000)
     contenu = {
@@ -8761,7 +8762,7 @@ def _envoyer_comptes_android(serie, comptes, avec_mdp, macros=False, sons=False,
                   "--ei", "port_comptes", str(port_tel), "--es", "jeton_comptes", jeton)
     sortie = _adb_bloquant("-s", serie, "forward", "tcp:0", f"tcp:{port_tel}", erreurs=False).strip()
     if not sortie.isdigit():
-        return "la liaison avec l'application n'a pas pu s'établir. Recommencez."
+        return _T("la liaison avec l'application n'a pas pu s'établir. Recommencez.")
     port_pc = int(sortie)
     try:
         # adb accepte la connexion côté PC même si l'appli n'écoute pas
@@ -8798,9 +8799,9 @@ def _envoyer_comptes_android(serie, comptes, avec_mdp, macros=False, sons=False,
                         bilan_spam.update(ajouts=ajouts, retraits=retraits)
                 return True
             if reponse:
-                return "l'application a refusé l'envoi. Recommencez."
+                return _T("l'application a refusé l'envoi. Recommencez.")
             time.sleep(0.5)
-        return "l'application n'a pas répondu. Déverrouillez le téléphone et recommencez."
+        return _T("l'application n'a pas répondu. Déverrouillez le téléphone et recommencez.")
     finally:
         _adb_bloquant("-s", serie, "forward", "--remove", f"tcp:{port_pc}")
 
@@ -8986,14 +8987,14 @@ def _refermer_porte_modem():
     Renvoie un message pour l'utilisateur. Bloquant."""
     appareils, _ = _lire_appareils(_adb_bloquant("devices", "-l"))
     if not appareils:
-        return ("Le téléphone n'est pas joignable en ce moment : impossible de couper la "
-                "liaison. Elle sera de toute façon coupée au prochain redémarrage du téléphone, "
-                "ou à la prochaine relance de son Débogage sans fil.")
+        return (_T("Le téléphone n'est pas joignable en ce moment : impossible de couper la liaison. Elle sera de toute façon coupée au prochain redémarrage du téléphone, ou à la prochaine relance de son Débogage sans fil."
+
+))
     serie = appareils[0][0]
     _adb_bloquant("-s", serie, "usb", delai=15)
     print(f"[TELEPHONE] liaison du mode modem Wi-Fi coupée ({serie})")
-    return ("La liaison du mode modem Wi-Fi est coupée. Le téléphone peut mettre quelques "
-            "secondes à se reconnecter normalement.")
+    return (_T('La liaison du mode modem Wi-Fi est coupée. Le téléphone peut mettre quelques secondes à se reconnecter normalement.'
+))
 
 
 def _etat_porte_modem():
@@ -9093,10 +9094,10 @@ class DialogueCableModem(QDialog):
         self._fini = False
         self._serie = None
         self.serie_ecran = None  # porte rouverte : série par laquelle ouvrir l'écran
-        texte = QLabel(f"L'ordinateur est relié au point d'accès de votre téléphone{nom}, mais la "
-                       f"liaison du mode modem Wi-Fi est coupée : le téléphone a sans doute "
-                       f"redémarré.\n\nPour la rétablir, branchez une fois le téléphone avec son "
-                       f"câble USB (Débogage USB activé).")
+        texte = QLabel(_TF("L'ordinateur est relié au point d'accès de votre téléphone{0}, mais la liaison du mode modem Wi-Fi est coupée : le téléphone a sans doute redémarré.\n\nPour la rétablir, branchez une fois le téléphone avec son câble USB (Débogage USB activé).", (nom)
+
+
+))
         texte.setWordWrap(True)
         texte.setFixedWidth(460)
         self.lbl_statut = QLabel()
@@ -9104,10 +9105,10 @@ class DialogueCableModem(QDialog):
         self.lbl_statut.setFixedWidth(460)
         self.barre = QProgressBar()
         self.barre.setTextVisible(False)
-        self.btn_ouvrir = QPushButton("Rétablir la liaison")
+        self.btn_ouvrir = QPushButton(_T('Rétablir la liaison'))
         self.btn_ouvrir.clicked.connect(self._ouvrir)
         self.btn_ouvrir.hide()
-        self.btn_fermer = QPushButton("Pas maintenant")
+        self.btn_fermer = QPushButton(_T('Pas maintenant'))
         self.btn_fermer.clicked.connect(self.reject)
         for b in (self.btn_ouvrir, self.btn_fermer):
             b.setAutoDefault(False)
@@ -9123,7 +9124,7 @@ class DialogueCableModem(QDialog):
         principal.addLayout(boutons)
         self._relais = _RelaisCable(self)
         self._relais.evenement.connect(self._evenement)
-        self._statut("En attente du câble USB…", animee=True)
+        self._statut(_T('En attente du câble USB…'), animee=True)
         _threading.Thread(target=self._guetter_cable, daemon=True).start()
 
     def _statut(self, texte, couleur=None, animee=False):
@@ -9155,32 +9156,32 @@ class DialogueCableModem(QDialog):
 
     def _evenement(self, cas, serie):
         if cas == "non_autorise":
-            self._statut("Téléphone branché : touchez « Autoriser » sur son écran (en cochant "
-                         "« Toujours autoriser depuis cet ordinateur »).", COULEUR_TEL_OK, animee=True)
+            self._statut(_T('Téléphone branché : touchez « Autoriser » sur son écran (en cochant « Toujours autoriser depuis cet ordinateur »).'
+), COULEUR_TEL_OK, animee=True)
         elif cas == "branche":
-            self._statut("Téléphone branché. Rétablir la liaison du mode modem Wi-Fi maintenant ? Le "
-                         "téléphone pourra ensuite s'afficher sans câble, jusqu'à son prochain "
-                         "redémarrage.", COULEUR_TEL_OK)
+            self._statut(_T("Téléphone branché. Rétablir la liaison du mode modem Wi-Fi maintenant ? Le téléphone pourra ensuite s'afficher sans câble, jusqu'à son prochain redémarrage."
+
+), COULEUR_TEL_OK)
             self.btn_ouvrir.show()
             self.btn_ouvrir.setDefault(True)
             self.raise_()
         elif cas == "ouverte":
             self.btn_fermer.setEnabled(True)
-            self.btn_fermer.setText("Fermer")
+            self.btn_fermer.setText(_T('Fermer'))
             if serie:
                 # Rejoint par le point d'accès (_essayer_passerelle) : l'écran
                 # ne se fermera pas au débranchement du câble ; sinon par le câble
                 self.serie_ecran = serie
                 self.accept()
             else:
-                self._statut("La liaison n'a pas pu être rétablie : le téléphone ne répond plus. "
-                             "Vérifiez le câble, puis réessayez avec le bouton TÉL.",
+                self._statut(_T("La liaison n'a pas pu être rétablie : le téléphone ne répond plus. Vérifiez le câble, puis réessayez avec le bouton TÉL."
+),
                              COULEUR_TEL_ERREUR)
 
     def _ouvrir(self):
         self.btn_ouvrir.hide()
         self.btn_fermer.setEnabled(False)
-        self._statut("Rétablissement de la liaison du mode modem Wi-Fi (quelques secondes)…", animee=True)
+        self._statut(_T('Rétablissement de la liaison du mode modem Wi-Fi (quelques secondes)…'), animee=True)
 
         def _travail():
             # Validé par l'utilisateur : maintenant seulement, adb démarre et
@@ -9239,7 +9240,7 @@ def surveiller_porte_modem(fenetre):
             return
         from PySide6.QtWidgets import QMessageBox
         nom = (lire_telephone_associe() or {}).get("nom", "")
-        nom = f" « {nom} »" if nom else ""
+        nom = _TF(' « {0} »', (nom)) if nom else ""
         if etat[0] == "point_acces_ouverte":
             # Ordinateur sur le point d'accès du téléphone, porte ouverte :
             # proposer d'afficher l'écran (15/10/2026, demandé), une fois par
@@ -9255,13 +9256,13 @@ def surveiller_porte_modem(fenetre):
             etat_global["point_acces_propose"] = ssid_actuel
             etat_global["fenetre"] = True
             boite = QMessageBox(QMessageBox.Question, TITRE_BOITES_TELEPHONE,
-                                f"L'ordinateur est relié au point d'accès de votre téléphone{nom}."
-                                f"\n\nAfficher l'écran du téléphone ?",
+                                _TF("L'ordinateur est relié au point d'accès de votre téléphone{0}.\n\nAfficher l'écran du téléphone ?", (nom)
+),
                                 QMessageBox.NoButton, fenetre)
             boite.setStyleSheet(style_boites_telephone())
             boite.setWindowFlag(Qt.WindowStaysOnTopHint, True)
-            b_afficher = boite.addButton("Afficher l'écran", QMessageBox.AcceptRole)
-            boite.addButton("Pas maintenant", QMessageBox.RejectRole)
+            b_afficher = boite.addButton(_T("Afficher l'écran"), QMessageBox.AcceptRole)
+            boite.addButton(_T('Pas maintenant'), QMessageBox.RejectRole)
             boite.exec()
             etat_global["fenetre"] = False
             if boite.clickedButton() is b_afficher:
@@ -9285,9 +9286,9 @@ def surveiller_porte_modem(fenetre):
                 # son téléphone (15/10/2026, demandé) -> écran ouvert aussitôt
                 # (après le code de protection s'il est activé)
                 cable = not serie_ecran.endswith(f":{PORT_ADB_MODEM}")
-                attente_telephone(fenetre, "Ouverture de l'écran du téléphone…"
-                                  + (" Gardez le câble branché." if cable else
-                                     " Vous pouvez débrancher le câble."))
+                attente_telephone(fenetre, _T("Ouverture de l'écran du téléphone…")
+                                  + (_T(' Gardez le câble branché.') if cable else
+                                     _T(' Vous pouvez débrancher le câble.')))
                 afficher_ecran_telephone(serie_ecran, fenetre)
                 attente_telephone_fermer(apres_ecran=True)
             return
@@ -9306,18 +9307,18 @@ def surveiller_porte_modem(fenetre):
         # Textes de l'auteur (17/10/2026), mot pour mot : « On ne peut pas
         # inventer des scénarii dont on ne sait rien »
         boite = QMessageBox(QMessageBox.Question, TITRE_BOITES_TELEPHONE,
-                            "Voulez-vous rétablir la liaison entre Courrier Adrien et votre téléphone ?",
+                            _T('Voulez-vous rétablir la liaison entre Courrier Adrien et votre téléphone ?'),
                             QMessageBox.NoButton, fenetre)
         boite.setStyleSheet(style_boites_telephone())
         boite.setWindowFlag(Qt.WindowStaysOnTopHint, True)
-        b_ouvrir = boite.addButton("Rétablir la liaison", QMessageBox.AcceptRole)
-        boite.addButton("Pas maintenant", QMessageBox.RejectRole)
+        b_ouvrir = boite.addButton(_T('Rétablir la liaison'), QMessageBox.AcceptRole)
+        boite.addButton(_T('Pas maintenant'), QMessageBox.RejectRole)
         boite.exec()
         if boite.clickedButton() is not b_ouvrir:
             _ecrire_telephone_associe(porte_refusee_boot=boot)
             etat_global["fenetre"] = False
             return
-        attente_telephone(fenetre, "Rétablissement de la liaison")
+        attente_telephone(fenetre, _T('Rétablissement de la liaison'))
         relais_ouverture = _RelaisTelephone(fenetre)
 
         def _ouverte(nouvelle_serie):
@@ -9325,19 +9326,19 @@ def surveiller_porte_modem(fenetre):
             attente_telephone_fermer()
             etat_global["fenetre"] = False
             if not nouvelle_serie:
-                _boite_telephone(fenetre, "La liaison n'a pas pu être rétablie : le téléphone ne "
-                                          "répond plus. Réessayez avec le bouton TÉL.")
+                _boite_telephone(fenetre, _T("La liaison n'a pas pu être rétablie : le téléphone ne répond plus. Réessayez avec le bouton TÉL."
+))
                 return
             question = QMessageBox(QMessageBox.Question, TITRE_BOITES_TELEPHONE,
-                                   "La liaison est rétablie. Voulez-vous afficher l'écran de votre téléphone ?",
+                                   _T("La liaison est rétablie. Voulez-vous afficher l'écran de votre téléphone ?"),
                                    QMessageBox.NoButton, fenetre)
             question.setStyleSheet(style_boites_telephone())
             question.setWindowFlag(Qt.WindowStaysOnTopHint, True)
-            b_afficher = question.addButton("Afficher l'écran", QMessageBox.AcceptRole)
-            question.addButton("Pas maintenant", QMessageBox.RejectRole)
+            b_afficher = question.addButton(_T("Afficher l'écran"), QMessageBox.AcceptRole)
+            question.addButton(_T('Pas maintenant'), QMessageBox.RejectRole)
             question.exec()
             if question.clickedButton() is b_afficher and verifier_code_telephone(fenetre):
-                attente_telephone(fenetre, "Ouverture de l'écran du téléphone…")
+                attente_telephone(fenetre, _T("Ouverture de l'écran du téléphone…"))
                 afficher_ecran_telephone(nouvelle_serie, fenetre)
                 attente_telephone_fermer(apres_ecran=True)
 
@@ -9434,19 +9435,19 @@ def surveiller_telephone_maison(fenetre):
         etat["deja_proposee"] = True
         from PySide6.QtWidgets import QMessageBox
         nom = (lire_telephone_associe() or {}).get("nom", "")
-        nom = f" « {nom} »" if nom else ""
+        nom = _TF(' « {0} »', (nom)) if nom else ""
         _surveillance_porte["fenetre"] = True  # pas deux fenêtres du téléphone à la fois
         boite = QMessageBox(QMessageBox.Question, TITRE_BOITES_TELEPHONE,
-                            f"Votre téléphone{nom} est sur le même Wi-Fi que l'ordinateur.\n\n"
-                            f"Afficher son écran ?\n\n"
-                            f"(« Ne plus demander » : vous pourrez changer d'avis à tout moment "
-                            f"avec la roue dentée ⚙ à droite de TÉL › Réglages.)",
+                            _TF("Votre téléphone{0} est sur le même Wi-Fi que l'ordinateur.\n\nAfficher son écran ?\n\n(« Ne plus demander » : vous pourrez changer d'avis à tout moment avec la roue dentée ⚙ à droite de TÉL › Réglages.)", (nom)
+
+
+),
                             QMessageBox.NoButton, fenetre)
         boite.setStyleSheet(style_boites_telephone())
         boite.setWindowFlag(Qt.WindowStaysOnTopHint, True)
-        b_afficher = boite.addButton("Afficher l'écran", QMessageBox.AcceptRole)
-        boite.addButton("Pas maintenant", QMessageBox.RejectRole)
-        b_jamais = boite.addButton("Ne plus demander", QMessageBox.DestructiveRole)
+        b_afficher = boite.addButton(_T("Afficher l'écran"), QMessageBox.AcceptRole)
+        boite.addButton(_T('Pas maintenant'), QMessageBox.RejectRole)
+        b_jamais = boite.addButton(_T('Ne plus demander'), QMessageBox.DestructiveRole)
         boite.exec()
         _surveillance_porte["fenetre"] = False
         if boite.clickedButton() is b_jamais:
@@ -9512,31 +9513,31 @@ class DialogueModemWifi(QDialog):
     """Option « voir le téléphone quand il sert de modem Wi-Fi »."""
 
     EXPLICATION = (
-        "<p><b>Voir le téléphone quand il sert de modem Wi-Fi (point d'accès)</b></p>"
-        "<p>Quand le téléphone partage sa connexion en Wi-Fi, Android coupe le Débogage sans "
-        "fil. COURRIER peut alors utiliser une autre liaison d'Android, qu'il met en place "
-        "lui-même pendant une connexion normale.</p>"
-        "<p><b>Conditions :</b><br>"
-        "&nbsp;• <b>Débogage USB</b> activé dans les Options de développement ;<br>"
-        "&nbsp;• avoir relié le téléphone <b>une fois depuis son dernier redémarrage</b>, sur "
-        "le Wi-Fi de la maison ou par câble USB : COURRIER met alors la liaison en place (l'écran du "
-        "téléphone peut se couper quelques secondes à ce moment-là, c'est normal).<br>"
-        "En partage de connexion <b>par câble USB</b>, rien de tout cela n'est nécessaire : "
-        "le câble suffit (avec le Débogage USB).</p>"
-        "<p><b>Bon à savoir :</b> une fois en place, la possibilité de liaison reste active "
-        "jusqu'au prochain redémarrage du téléphone ou à la prochaine relance de son Débogage "
-        "sans fil, mais seuls les ordinateurs que vous "
-        "avez déjà autorisés peuvent l'utiliser : toute tentative d'intrusion afficherait "
-        "une demande d'autorisation sur votre téléphone, il suffirait de toucher « Refuser ». "
-        "Si vous voulez néanmoins couper la liaison, utilisez le bouton ci-dessous, ou "
-        "décochez « Débogage USB » dans les Options de développement, ou redémarrez votre "
-        "téléphone.</p>"
+        _T("<p><b>Voir le téléphone quand il sert de modem Wi-Fi (point d'accès)</b></p><p>Quand le téléphone partage sa connexion en Wi-Fi, Android coupe le Débogage sans fil. COURRIER peut alors utiliser une autre liaison d'Android, qu'il met en place lui-même pendant une connexion normale.</p><p><b>Conditions :</b><br>&nbsp;• <b>Débogage USB</b> activé dans les Options de développement ;<br>&nbsp;• avoir relié le téléphone <b>une fois depuis son dernier redémarrage</b>, sur le Wi-Fi de la maison ou par câble USB : COURRIER met alors la liaison en place (l'écran du téléphone peut se couper quelques secondes à ce moment-là, c'est normal).<br>En partage de connexion <b>par câble USB</b>, rien de tout cela n'est nécessaire : le câble suffit (avec le Débogage USB).</p><p><b>Bon à savoir :</b> une fois en place, la possibilité de liaison reste active jusqu'au prochain redémarrage du téléphone ou à la prochaine relance de son Débogage sans fil, mais seuls les ordinateurs que vous avez déjà autorisés peuvent l'utiliser : toute tentative d'intrusion afficherait une demande d'autorisation sur votre téléphone, il suffirait de toucher « Refuser ». Si vous voulez néanmoins couper la liaison, utilisez le bouton ci-dessous, ou décochez « Débogage USB » dans les Options de développement, ou redémarrez votre téléphone.</p>"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+)
     )
 
     def __init__(self, parent=None):
         super().__init__(parent)
         from PySide6.QtWidgets import QCheckBox
-        self.setWindowTitle("Mode modem Wi-Fi")
+        self.setWindowTitle(_T('Mode modem Wi-Fi'))
         # Toujours au premier plan : proposée juste après l'ouverture de
         # l'écran du téléphone, Windows la laissait derrière la fenêtre
         # scrcpy (raise_/activateWindow ignorés pour un autre programme)
@@ -9546,16 +9547,16 @@ class DialogueModemWifi(QDialog):
         texte.setTextFormat(Qt.RichText)
         texte.setWordWrap(True)
         texte.setFixedWidth(560)
-        self.case = QCheckBox("Mettre en place cette liaison automatiquement (mode modem Wi-Fi)")
+        self.case = QCheckBox(_T('Mettre en place cette liaison automatiquement (mode modem Wi-Fi)'))
         self.case.setChecked(modem_wifi_active())
         self.lbl_statut = QLabel()
         self.lbl_statut.setWordWrap(True)
         self.lbl_statut.setFixedWidth(560)
-        self.btn_refermer = QPushButton("Couper la liaison maintenant")
+        self.btn_refermer = QPushButton(_T('Couper la liaison maintenant'))
         self.btn_refermer.clicked.connect(self._refermer)
         btn_ok = QPushButton("OK")
         btn_ok.clicked.connect(self._valider)
-        btn_annuler = QPushButton("Annuler")
+        btn_annuler = QPushButton(_T('Annuler'))
         btn_annuler.clicked.connect(self.reject)
         for b in (self.btn_refermer, btn_ok, btn_annuler):
             b.setAutoDefault(False)
@@ -9585,7 +9586,7 @@ class DialogueModemWifi(QDialog):
 
     def _refermer(self):
         self.btn_refermer.setEnabled(False)
-        self.lbl_statut.setText("Fermeture en cours…")
+        self.lbl_statut.setText(_T('Fermeture en cours…'))
 
         def _travail():
             message = _refermer_porte_modem()
@@ -9597,8 +9598,8 @@ class DialogueModemWifi(QDialog):
 
     def _refermee(self, message):
         if self.case.isChecked():
-            message += (" Option toujours cochée : COURRIER la rétablira à la prochaine "
-                        "connexion. Décochez l'option pour qu'elle reste coupée.")
+            message += (_T(" Option toujours cochée : COURRIER la rétablira à la prochaine connexion. Décochez l'option pour qu'elle reste coupée."
+))
         self.lbl_statut.setText(message)
         self.btn_refermer.setEnabled(True)
 
@@ -9622,23 +9623,23 @@ class LigneAdresseTelephone(QWidget):
         self._relais.resultat.connect(self._resultat)
         # Repliée : un simple lien qui la déplie (boîte « introuvable », déjà
         # haute : elle ne tenait plus sur un petit écran)
-        self._lien = QLabel("<a href='#' style='color:#e08080'>Détection bloquée par la box ? "
-                            "Taper l'adresse IP du téléphone…</a>")
+        self._lien = QLabel(_T("<a href='#' style='color:#e08080'>Détection bloquée par la box ? Taper l'adresse IP du téléphone…</a>"
+))
         self._lien.setTextFormat(Qt.RichText)
         self._lien.linkActivated.connect(lambda _l: self.deplier())
         self._lien.setVisible(repliee)
         self._contenu = QWidget(self)
         self._contenu.setVisible(not repliee)
         explication = QLabel(
-            ("<b>Une fois le téléphone associé, s'il n'est toujours pas détecté :</b> fermez la "
-             "fenêtre du code sur le téléphone ; l'écran « Débogage sans fil » affiche alors "
-             "l'<b>adresse IP et le port</b> de connexion (ex. 192.168.1.23:41235). Tapez-les "
-             "ici :" if apres_association else
-             "<b>Toujours introuvable alors que le Débogage sans fil est allumé ?</b> Certaines "
-             "box bloquent la détection automatique. Sur le téléphone, touchez le <u>texte</u> "
-             "« Débogage sans fil » et tapez ici l'<b>adresse IP et le port</b> affichés "
-             "(ex. 192.168.1.23:41235). Cela ne marche qu'avec un téléphone <b>déjà associé</b> "
-             "à cet ordinateur :"))
+            (_T("<b>Une fois le téléphone associé, s'il n'est toujours pas détecté :</b> fermez la fenêtre du code sur le téléphone ; l'écran « Débogage sans fil » affiche alors l'<b>adresse IP et le port</b> de connexion (ex. 192.168.1.23:41235). Tapez-les ici :"
+
+
+) if apres_association else
+             _T("<b>Toujours introuvable alors que le Débogage sans fil est allumé ?</b> Certaines box bloquent la détection automatique. Sur le téléphone, touchez le <u>texte</u> « Débogage sans fil » et tapez ici l'<b>adresse IP et le port</b> affichés (ex. 192.168.1.23:41235). Cela ne marche qu'avec un téléphone <b>déjà associé</b> à cet ordinateur :"
+
+
+
+)))
         explication.setTextFormat(Qt.RichText)
         explication.setWordWrap(True)
         explication.setFixedWidth(largeur)
@@ -9647,7 +9648,7 @@ class LigneAdresseTelephone(QWidget):
         self.champ.setFixedWidth(180)
         self.champ.setText((lire_telephone_associe() or {}).get("adresse_ip", ""))
         self.champ.returnPressed.connect(self._clic)
-        self.bouton = QPushButton("Se connecter")
+        self.bouton = QPushButton(_T('Se connecter'))
         self.bouton.setAutoDefault(False)
         self.bouton.clicked.connect(self._clic)
         self.lbl_statut = QLabel()
@@ -9695,13 +9696,13 @@ class LigneAdresseTelephone(QWidget):
     def _clic(self):
         adresse = normaliser_adresse_tel(self.champ.text())
         if not adresse:
-            self._statut("Adresse incomplète : il faut l'adresse IP ET le port, séparés par « : » "
-                         "(ex. 192.168.1.23:41235).", COULEUR_TEL_ERREUR)
+            self._statut(_T("Adresse incomplète : il faut l'adresse IP ET le port, séparés par « : » (ex. 192.168.1.23:41235)."
+), COULEUR_TEL_ERREUR)
             return
         self.champ.setText(adresse)
         self.champ.setEnabled(False)
         self.bouton.setEnabled(False)
-        self._statut(f"Connexion à {adresse}…", COULEUR_TEL_OK)
+        self._statut(_TF('Connexion à {0}…', (adresse)), COULEUR_TEL_OK)
         self._adresse = adresse
 
         def _travail():
@@ -9722,7 +9723,7 @@ class LigneAdresseTelephone(QWidget):
             return
         print(f"[TELEPHONE] connecté à l'adresse tapée : {self._adresse}")
         _ecrire_telephone_associe(adresse_ip=self._adresse)
-        self._statut("Connecté !", COULEUR_TEL_OK)
+        self._statut(_T('Connecté !'), COULEUR_TEL_OK)
         self._si_connecte(self._adresse)
 
 
@@ -9771,7 +9772,7 @@ class DialogueTelephoneIntrouvable(QDialog):
         haut.addSpacing(10)
         haut.addLayout(colonne)
 
-        btn_reessayer = QPushButton("Réessayer")
+        btn_reessayer = QPushButton(_T('Réessayer'))
         btn_reessayer.clicked.connect(self._guetter)
         # Visible seulement une fois la recherche arrêtée (17/10/2026 : un
         # bouton Réessayer pendant une recherche en cours était contradictoire)
@@ -9779,13 +9780,13 @@ class DialogueTelephoneIntrouvable(QDialog):
         # Téléphone connu qui ne reconnaît plus l'ordinateur : association
         # effacée (Options de développement coupées) -> QR code, version courte
         self.rapide = cas == "refuse" and bool(lire_telephone_associe())
-        btn_associer = QPushButton("Rescanner le QR code" if self.rapide
-                                   else "Associer un téléphone…")
+        btn_associer = QPushButton(_T('Rescanner le QR code') if self.rapide
+                                   else _T('Associer un téléphone…'))
         btn_associer.clicked.connect(self._associer)
-        btn_modem = QPushButton("Mode modem…")
-        btn_modem.setToolTip("Voir le téléphone quand il sert de modem Wi-Fi (point d'accès)")
+        btn_modem = QPushButton(_T('Mode modem…'))
+        btn_modem.setToolTip(_T("Voir le téléphone quand il sert de modem Wi-Fi (point d'accès)"))
         btn_modem.clicked.connect(lambda: DialogueModemWifi(self).exec())
-        btn_fermer = QPushButton("Fermer")
+        btn_fermer = QPushButton(_T('Fermer'))
         btn_fermer.clicked.connect(self.reject)
         self._boutons = (btn_reessayer, btn_associer, btn_modem, btn_fermer)
         for b in self._boutons:
@@ -9809,61 +9810,61 @@ class DialogueTelephoneIntrouvable(QDialog):
     @staticmethod
     def _texte(cas, detail):
         reactiver = (
-            "<b>Pour le réactiver</b>, sur le téléphone :<br>"
-            "&nbsp;&nbsp;• faites glisser le haut de l'écran vers le bas et touchez la vignette "
-            "« Débogage sans fil » ;<br>"
-            "&nbsp;&nbsp;• ou bien : <i>Paramètres → Options de développement (tout en bas) → "
-            "Débogage sans fil → Activer</i>.<br>"
-            "S'il demande « Autoriser le débogage sans fil sur ce réseau ? », cochez « Toujours "
-            "autoriser sur ce réseau » puis touchez <b>Autoriser</b>.<br>"
-            f"<span style='color:{COULEUR_TEL_DISCRET}'>Pas encore de vignette ? <i>Options de "
-            "développement → Vignettes de développeur pour paramètres rapides → Débogage sans "
-            "fil</i>.</span><br>"
-            f"<span style='color:{COULEUR_TEL_DISCRET}'>Plus d'« Options de développement » dans "
-            "les Paramètres ? Certaines applis (banque, paiement…) obligent à les couper : "
-            "refaites les 7 touches sur « Numéro de version » (étape 1 de l'assistant), puis "
-            "réactivez le Débogage sans fil.</span>")
-        nouveau = ("<b>Nouveau téléphone, ou téléphone réinitialisé ?</b> Cliquez sur « Associer "
-                   "un téléphone… » : l'assistant vous guide pas à pas (une seule fois par "
-                   "téléphone).")
+            _TF("<b>Pour le réactiver</b>, sur le téléphone :<br>&nbsp;&nbsp;• faites glisser le haut de l'écran vers le bas et touchez la vignette « Débogage sans fil » ;<br>&nbsp;&nbsp;• ou bien : <i>Paramètres → Options de développement (tout en bas) → Débogage sans fil → Activer</i>.<br>S'il demande « Autoriser le débogage sans fil sur ce réseau ? », cochez « Toujours autoriser sur ce réseau » puis touchez <b>Autoriser</b>.<br><span style='color:{0}'>Pas encore de vignette ? <i>Options de développement → Vignettes de développeur pour paramètres rapides → Débogage sans fil</i>.</span><br><span style='color:{1}'>Plus d'« Options de développement » dans les Paramètres ? Certaines applis (banque, paiement…) obligent à les couper : refaites les 7 touches sur « Numéro de version » (étape 1 de l'assistant), puis réactivez le Débogage sans fil.</span>", (COULEUR_TEL_DISCRET), (COULEUR_TEL_DISCRET)
+
+
+
+
+
+
+
+
+
+
+
+
+))
+        nouveau = (_T("<b>Nouveau téléphone, ou téléphone réinitialisé ?</b> Cliquez sur « Associer un téléphone… » : l'assistant vous guide pas à pas (une seule fois par téléphone)."
+
+))
         if cas == "jamais":
-            return ("<b>Aucun téléphone n'est encore associé à cet ordinateur.</b><br><br>"
-                    "Pour afficher l'écran du téléphone et envoyer des SMS, il faut d'abord "
-                    "associer le téléphone à cet ordinateur. Cela se fait <b>une seule fois</b>, "
-                    "en quelques minutes : cliquez sur « Associer un téléphone… », l'assistant "
-                    "vous guide pas à pas.<br><br>"
-                    "Téléphone déjà associé ? Son « Débogage sans fil » est sans doute coupé "
-                    "(Android le fait après un redémarrage ou un changement de Wi-Fi).<br>"
+            return (_T("<b>Aucun téléphone n'est encore associé à cet ordinateur.</b><br><br>Pour afficher l'écran du téléphone et envoyer des SMS, il faut d'abord associer le téléphone à cet ordinateur. Cela se fait <b>une seule fois</b>, en quelques minutes : cliquez sur « Associer un téléphone… », l'assistant vous guide pas à pas.<br><br>Téléphone déjà associé ? Son « Débogage sans fil » est sans doute coupé (Android le fait après un redémarrage ou un changement de Wi-Fi).<br>"
+
+
+
+
+
+)
                     + reactiver)
         nom = (lire_telephone_associe() or {}).get("nom", "")
         if cas == "refuse" and nom:
             # Constaté le 14/10/2026 (Samsung, Android 13) : couper les
             # Options de développement EFFACE l'association. Cas courant
             # (applis de banque) : on va droit au QR code, version courte.
-            return (f"<b>Le téléphone « {html.escape(nom)} » ne reconnaît plus cet "
-                    "ordinateur.</b><br><br>"
-                    "C'est ce qui arrive quand les Options de développement ont été coupées "
-                    "(certaines applis de banque l'exigent) : Android efface alors "
-                    "l'association.<br><br>"
-                    "<b>Il suffit de rescanner le QR code</b> : 30 secondes, sans rien refaire "
-                    "d'autre.<br><br>"
-                    f"<span style='color:{COULEUR_TEL_DISCRET}'>Détail : {html.escape(detail)}</span>")
+            return (_TF("<b>Le téléphone « {0} » ne reconnaît plus cet ordinateur.</b><br><br>C'est ce qui arrive quand les Options de développement ont été coupées (certaines applis de banque l'exigent) : Android efface alors l'association.<br><br><b>Il suffit de rescanner le QR code</b> : 30 secondes, sans rien refaire d'autre.<br><br><span style='color:{1}'>Détail : {2}</span>", (html.escape(nom)), (COULEUR_TEL_DISCRET), (html.escape(detail))
+
+
+
+
+
+
+))
         if cas == "refuse":
-            return ("<b>Le téléphone a été trouvé sur le Wi-Fi, mais il ne reconnaît pas cet "
-                    "ordinateur.</b><br><br>"
-                    "C'est normal pour un nouveau téléphone. Sinon, l'association a été effacée "
-                    "sur le téléphone (« Oublier » dans Débogage sans fil, ou Options de "
-                    "développement coupées puis remises, ce que demandent certaines applis de "
-                    "banque). Cliquez sur « Associer un téléphone… » : l'assistant vous guide "
-                    "pas à pas, avec un QR code à scanner.<br><br>"
-                    f"<span style='color:{COULEUR_TEL_DISCRET}'>Détail : {html.escape(detail)}</span>")
+            return (_TF("<b>Le téléphone a été trouvé sur le Wi-Fi, mais il ne reconnaît pas cet ordinateur.</b><br><br>C'est normal pour un nouveau téléphone. Sinon, l'association a été effacée sur le téléphone (« Oublier » dans Débogage sans fil, ou Options de développement coupées puis remises, ce que demandent certaines applis de banque). Cliquez sur « Associer un téléphone… » : l'assistant vous guide pas à pas, avec un QR code à scanner.<br><br><span style='color:{0}'>Détail : {1}</span>", (COULEUR_TEL_DISCRET), (html.escape(detail))
+
+
+
+
+
+
+))
         if cas == "non_autorise":
-            return ("<b>Le téléphone est branché en USB mais n'a pas encore autorisé cet "
-                    "ordinateur.</b><br><br>"
-                    "Sur l'écran du téléphone, touchez <b>Autoriser</b> (en cochant « Toujours "
-                    "autoriser depuis cet ordinateur »).<br>"
-                    "Rien ne s'affiche ? Débranchez puis rebranchez le câble, téléphone "
-                    "déverrouillé.")
+            return (_T("<b>Le téléphone est branché en USB mais n'a pas encore autorisé cet ordinateur.</b><br><br>Sur l'écran du téléphone, touchez <b>Autoriser</b> (en cochant « Toujours autoriser depuis cet ordinateur »).<br>Rien ne s'affiche ? Débranchez puis rebranchez le câble, téléphone déverrouillé."
+
+
+
+
+))
         associe = lire_telephone_associe() or {}
         nom = associe.get("nom", "")
         # Wi-Fi : on compare chaque appareil à lui-même d'une fois sur
@@ -9876,47 +9877,47 @@ class DialogueTelephoneIntrouvable(QDialog):
         wifi_pc = wifi_ordinateur()
         reseau = ""
         if wifi_pc and reseaux and wifi_pc not in reseaux:
-            reseau = (f"<b style='color:{COULEUR_TEL_ERREUR}'>L'ordinateur est sur le Wi-Fi "
-                      f"« {html.escape(wifi_pc)} », où le téléphone n'a encore jamais été "
-                      "joint.</b> Connectez le téléphone à ce même réseau (même box), puis "
-                      "activez le Débogage sans fil : la première fois sur ce réseau, cochez "
-                      "« Toujours autoriser sur ce réseau ». Inutile de refaire "
-                      "l'association.<br><br>")
+            reseau = (_TF("<b style='color:{0}'>L'ordinateur est sur le Wi-Fi « {1} », où le téléphone n'a encore jamais été joint.</b> Connectez le téléphone à ce même réseau (même box), puis activez le Débogage sans fil : la première fois sur ce réseau, cochez « Toujours autoriser sur ce réseau ». Inutile de refaire l'association.<br><br>", (COULEUR_TEL_ERREUR), (html.escape(wifi_pc))
+
+
+
+
+))
         wifi_tel = reseaux.get(wifi_pc, "")
-        meme_wifi = (f"connecté au Wi-Fi « {html.escape(wifi_tel)} »" if wifi_tel
-                     else "sur le même Wi-Fi que l'ordinateur")
+        meme_wifi = (_TF('connecté au Wi-Fi « {0} »', (html.escape(wifi_tel))) if wifi_tel
+                     else _T("sur le même Wi-Fi que l'ordinateur"))
         # Le geste simple d'abord (17/10/2026, décidé avec l'auteur)
-        return (f"<b>Le téléphone{' « ' + html.escape(nom) + ' »' if nom else ''} est introuvable "
-                "sur le Wi-Fi.</b><br><br>"
-                "<b>Sur le téléphone, touchez la vignette « Débogage sans fil »</b> (faites "
-                "glisser le haut de l'écran vers le bas). Il sera détecté tout seul quelques "
-                "secondes après.<br>"
-                f"<span style='color:{COULEUR_TEL_DISCRET}'>Android coupe le Débogage sans fil "
-                "après un redémarrage ou un changement de Wi-Fi : c'est normal, ce geste le "
-                "rallume.</span><br><br>" + reseau +
-                reactiver + "<br><br>"
-                f"Vérifiez aussi que le téléphone est déverrouillé et {meme_wifi}. "
-                "Ou branchez-le simplement en USB.<br><br>"
-                "<b>Le téléphone sert de modem Wi-Fi (point d'accès) ?</b> "
-                + ("Il a sans doute redémarré depuis la dernière connexion : reliez-le une "
-                   "fois par câble USB ou sur le Wi-Fi de la maison, COURRIER rétablira la "
-                   "liaison du mode modem.<br><br>" if modem_wifi_active() else
-                   "Voir le bouton « Mode modem… ».<br><br>")
+        return (_TF("<b>Le téléphone{0} est introuvable sur le Wi-Fi.</b><br><br><b>Sur le téléphone, touchez la vignette « Débogage sans fil »</b> (faites glisser le haut de l'écran vers le bas). Il sera détecté tout seul quelques secondes après.<br><span style='color:{1}'>Android coupe le Débogage sans fil après un redémarrage ou un changement de Wi-Fi : c'est normal, ce geste le rallume.</span><br><br>", (_T(' « ') + html.escape(nom) + ' »' if nom else ''), (COULEUR_TEL_DISCRET)
+
+
+
+
+
+
+) + reseau +
+                reactiver + _TF("<br><br>Vérifiez aussi que le téléphone est déverrouillé et {0}. Ou branchez-le simplement en USB.<br><br><b>Le téléphone sert de modem Wi-Fi (point d'accès) ?</b> ", (meme_wifi)
+
+
+)
+                + (_T('Il a sans doute redémarré depuis la dernière connexion : reliez-le une fois par câble USB ou sur le Wi-Fi de la maison, COURRIER rétablira la liaison du mode modem.<br><br>'
+
+) if modem_wifi_active() else
+                   _T('Voir le bouton « Mode modem… ».<br><br>'))
                 + nouveau)
 
     def _guetter(self):
         """(Re)lance la recherche automatique pour DUREE_GUET_TELEPHONE secondes."""
         self._fin_guet = time.monotonic() + DUREE_GUET_TELEPHONE
         self._btn_reessayer.hide()
-        self.lbl_statut.setText("Recherche du téléphone en cours… Dès qu'il sera prêt, "
-                                "il sera détecté tout seul.")
+        self.lbl_statut.setText(_T("Recherche du téléphone en cours… Dès qu'il sera prêt, il sera détecté tout seul."
+))
         self.lbl_statut.setStyleSheet(f"color: {COULEUR_TEL_OK}; font-style: italic;")
         QTimer.singleShot(DUREE_GUET_TELEPHONE * 1000 + 500, self._fin_recherche)
 
     def _fin_recherche(self):
         if not self._fini and time.monotonic() >= self._fin_guet:
-            self.lbl_statut.setText("Recherche arrêtée. Cliquez sur Réessayer quand le téléphone "
-                                    "est prêt.")
+            self.lbl_statut.setText(_T('Recherche arrêtée. Cliquez sur Réessayer quand le téléphone est prêt.'
+))
             self._btn_reessayer.show()
             self.lbl_statut.setStyleSheet(f"color: {COULEUR_TEL_DISCRET};")
 
@@ -9944,7 +9945,7 @@ class DialogueTelephoneIntrouvable(QDialog):
             return
         for b in self._boutons:
             b.setEnabled(False)
-        self.lbl_statut.setText("Téléphone trouvé ! Ouverture de son écran…")
+        self.lbl_statut.setText(_T('Téléphone trouvé ! Ouverture de son écran…'))
         self.lbl_statut.setStyleSheet(f"color: {COULEUR_TEL_OK}; font-weight: bold;")
         self._si_trouve(serie)
         _fermer_quand_ecran_affiche(self)
@@ -10011,28 +10012,28 @@ class DialogueCodeTelephone(QDialog):
         self.mode = mode
         self.oubli = False
         self._essais = 0
-        texte = QLabel(message or ("Choisissez un code pour protéger l'affichage du téléphone et "
-                                   "l'envoi de SMS (au moins 4 caractères). Il vous sera demandé "
-                                   "chaque fois que vous voudrez afficher le téléphone."
+        texte = QLabel(message or (_T("Choisissez un code pour protéger l'affichage du téléphone et l'envoi de SMS (au moins 4 caractères). Il vous sera demandé chaque fois que vous voudrez afficher le téléphone."
+
+)
                                    if mode == "creer" else
-                                   "Code de protection du téléphone :"))
+                                   _T('Code de protection du téléphone :')))
         texte.setWordWrap(True)
         texte.setFixedWidth(380)
         self.champ = QLineEdit()
         self.champ.setEchoMode(QLineEdit.Password)
         self.champ2 = QLineEdit()
         self.champ2.setEchoMode(QLineEdit.Password)
-        self.champ2.setPlaceholderText("Retapez le code")
+        self.champ2.setPlaceholderText(_T('Retapez le code'))
         self.lbl_erreur = QLabel()
         self.lbl_erreur.setStyleSheet(f"color: {COULEUR_TEL_ERREUR};")
         self.lbl_erreur.setWordWrap(True)
         btn_ok = QPushButton("OK")
         btn_ok.clicked.connect(self._valider)
-        btn_annuler = QPushButton("Annuler")
+        btn_annuler = QPushButton(_T('Annuler'))
         btn_annuler.clicked.connect(self.reject)
         boutons = QHBoxLayout()
         if mode == "verifier":
-            btn_oubli = QPushButton("Code oublié ?")
+            btn_oubli = QPushButton(_T('Code oublié ?'))
             btn_oubli.setAutoDefault(False)
             btn_oubli.clicked.connect(self._oublie)
             boutons.addWidget(btn_oubli)
@@ -10058,9 +10059,9 @@ class DialogueCodeTelephone(QDialog):
         code = self.champ.text()
         if self.mode == "creer":
             if len(code) < 4:
-                self.lbl_erreur.setText("Au moins 4 caractères.")
+                self.lbl_erreur.setText(_T('Au moins 4 caractères.'))
             elif code != self.champ2.text():
-                self.lbl_erreur.setText("Les deux codes sont différents.")
+                self.lbl_erreur.setText(_T('Les deux codes sont différents.'))
             else:
                 _enregistrer_code(code)
                 self.accept()
@@ -10070,8 +10071,8 @@ class DialogueCodeTelephone(QDialog):
             return
         self._essais += 1
         self.champ.clear()
-        self.lbl_erreur.setText("Code incorrect." if self._essais < 3 else
-                                "Code incorrect. En cas d'oubli : « Code oublié ? ».")
+        self.lbl_erreur.setText(_T('Code incorrect.') if self._essais < 3 else
+                                _T("Code incorrect. En cas d'oubli : « Code oublié ? »."))
         print("[TELEPHONE] code de protection incorrect")
 
     def _oublie(self):
@@ -10094,16 +10095,16 @@ def verifier_code_telephone(parent):
         return True
     if not oubli:
         return False
-    _boite_telephone(parent, "Pour choisir un nouveau code, il faut rescanner le QR code avec le "
-                             "téléphone : cela prouve que vous l'avez en main.\n\nL'assistant va "
-                             "s'ouvrir.", None)
+    _boite_telephone(parent, _T("Pour choisir un nouveau code, il faut rescanner le QR code avec le téléphone : cela prouve que vous l'avez en main.\n\nL'assistant va s'ouvrir."
+
+), None)
     serie = ouvrir_assistant_association(parent, rapide=True)
     if not serie:
         return False
     print("[TELEPHONE] code oublié : téléphone réassocié, nouveau code")
     nouveau = DialogueCodeTelephone(parent, "creer",
-                                    "Téléphone réassocié. Choisissez votre nouveau code (au moins "
-                                    "4 caractères).")
+                                    _T('Téléphone réassocié. Choisissez votre nouveau code (au moins 4 caractères).'
+))
     cree = nouveau.exec() == QDialog.Accepted
     nouveau.deleteLater()
     return cree
@@ -10114,33 +10115,33 @@ class DialogueProtectionCode(QDialog):
 
     def __init__(self, parent):
         super().__init__(parent)
-        self.setWindowTitle("Protection par code")
+        self.setWindowTitle(_T('Protection par code'))
         self.setStyleSheet(style_boites_telephone())
         self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         self.setProperty("centrer_ecran", True)
         texte = QLabel(
-            "<p><b>Protéger l'affichage du téléphone et l'envoi de SMS par un code</b></p>"
-            # Texte sobre (15/10/2026, demandé) : conseillé surtout dans un lieu
-            # public, sans laisser croire que le téléphone avec COURRIER serait
-            # plus risqué que la normale
-            "<p>Conseillé surtout si vous utilisez votre ordinateur dans un lieu public.</p>"
-            "<p>Si vous vous éloignez de votre ordinateur en restant dans sa zone Wi-Fi avec "
-            "votre téléphone, quelqu'un pourrait utiliser l'ordinateur pour voir ce que vous "
-            "faites sur votre téléphone, ou envoyer des SMS à votre place. Avec le code, c'est "
-            "impossible : il est demandé chaque fois qu'on veut ouvrir la fenêtre du téléphone "
-            "ou envoyer des SMS. Pensez seulement à fermer la fenêtre du téléphone avant de "
-            "vous éloigner.</p>"
-            "<p style='color:#aaaaaa'>Code oublié : il faudra rescanner le QR code avec le "
-            "téléphone, preuve que vous l'avez en main.</p>")
+            _T("<p><b>Protéger l'affichage du téléphone et l'envoi de SMS par un code</b></p><p>Conseillé surtout si vous utilisez votre ordinateur dans un lieu public.</p><p>Si vous vous éloignez de votre ordinateur en restant dans sa zone Wi-Fi avec votre téléphone, quelqu'un pourrait utiliser l'ordinateur pour voir ce que vous faites sur votre téléphone, ou envoyer des SMS à votre place. Avec le code, c'est impossible : il est demandé chaque fois qu'on veut ouvrir la fenêtre du téléphone ou envoyer des SMS. Pensez seulement à fermer la fenêtre du téléphone avant de vous éloigner.</p><p style='color:#aaaaaa'>Code oublié : il faudra rescanner le QR code avec le téléphone, preuve que vous l'avez en main.</p>"
+
+
+
+
+
+
+
+
+
+
+
+))
         texte.setTextFormat(Qt.RichText)
         texte.setWordWrap(True)
         texte.setFixedWidth(500)
         self.lbl_etat = QLabel()
         self.btn_activer = QPushButton()
         self.btn_activer.clicked.connect(self._activer_ou_changer)
-        self.btn_desactiver = QPushButton("Désactiver la protection")
+        self.btn_desactiver = QPushButton(_T('Désactiver la protection'))
         self.btn_desactiver.clicked.connect(self._desactiver)
-        btn_fermer = QPushButton("Fermer")
+        btn_fermer = QPushButton(_T('Fermer'))
         btn_fermer.clicked.connect(self.accept)
         for b in (self.btn_activer, self.btn_desactiver, btn_fermer):
             b.setAutoDefault(False)
@@ -10157,10 +10158,10 @@ class DialogueProtectionCode(QDialog):
 
     def _maj(self):
         actif = code_telephone_actif()
-        self.lbl_etat.setText("Protection : ACTIVÉE" if actif else "Protection : désactivée")
+        self.lbl_etat.setText(_T('Protection : ACTIVÉE') if actif else _T('Protection : désactivée'))
         self.lbl_etat.setStyleSheet(f"color: {COULEUR_TEL_OK if actif else COULEUR_TEL_DISCRET}; "
                                     "font-weight: bold;")
-        self.btn_activer.setText("Changer le code…" if actif else "Activer (choisir un code)…")
+        self.btn_activer.setText(_T('Changer le code…') if actif else _T('Activer (choisir un code)…'))
         self.btn_desactiver.setVisible(actif)
 
     def _code_actuel_ok(self, message):
@@ -10170,7 +10171,7 @@ class DialogueProtectionCode(QDialog):
         return ok
 
     def _activer_ou_changer(self):
-        if code_telephone_actif() and not self._code_actuel_ok("Code actuel :"):
+        if code_telephone_actif() and not self._code_actuel_ok(_T('Code actuel :')):
             return
         dialogue = DialogueCodeTelephone(self, "creer")
         dialogue.exec()
@@ -10178,7 +10179,7 @@ class DialogueProtectionCode(QDialog):
         self._maj()
 
     def _desactiver(self):
-        if not self._code_actuel_ok("Pour désactiver la protection, tapez le code actuel :"):
+        if not self._code_actuel_ok(_T('Pour désactiver la protection, tapez le code actuel :')):
             return
         _ecrire_telephone_associe(code_tel=None)
         print("[TELEPHONE] protection par code désactivée")
@@ -10196,21 +10197,21 @@ def proposer_code_telephone(parent):
     _code_propose_cette_session["fait"] = True
     from PySide6.QtWidgets import QMessageBox
     boite = QMessageBox(QMessageBox.Question, TITRE_BOITES_TELEPHONE,
-                        "Protéger l'affichage du téléphone et l'envoi de SMS par un code ?\n\n"
-                        "Conseillé surtout si vous utilisez votre ordinateur dans un lieu public : "
-                        "si vous vous éloignez en restant dans sa zone Wi-Fi avec votre "
-                        "téléphone, personne ne pourra utiliser l'ordinateur pour voir ce que "
-                        "vous faites sur votre téléphone ou envoyer des SMS à votre place.\n\n"
-                        "(« Ne plus demander » : vous pourrez l'activer à tout moment avec la "
-                        "roue dentée ⚙ à droite de TÉL › Réglages.)",
+                        _T("Protéger l'affichage du téléphone et l'envoi de SMS par un code ?\n\nConseillé surtout si vous utilisez votre ordinateur dans un lieu public : si vous vous éloignez en restant dans sa zone Wi-Fi avec votre téléphone, personne ne pourra utiliser l'ordinateur pour voir ce que vous faites sur votre téléphone ou envoyer des SMS à votre place.\n\n(« Ne plus demander » : vous pourrez l'activer à tout moment avec la roue dentée ⚙ à droite de TÉL › Réglages.)"
+
+
+
+
+
+),
                         QMessageBox.NoButton, parent)
     boite.setStyleSheet(style_boites_telephone())
     boite.setWindowFlag(Qt.WindowStaysOnTopHint, True)
     # Deux choix seulement (15/10/2026, demandé) : la décision est binaire
     # et réversible par ⚙ ; « Plus tard » ne servait qu'à reposer la
     # question à chaque lancement. Fermer la fenêtre = « Ne plus demander ».
-    b_activer = boite.addButton("Activer la protection", QMessageBox.AcceptRole)
-    boite.addButton("Ne plus demander", QMessageBox.RejectRole)
+    b_activer = boite.addButton(_T('Activer la protection'), QMessageBox.AcceptRole)
+    boite.addButton(_T('Ne plus demander'), QMessageBox.RejectRole)
     boite.exec()
     if boite.clickedButton() is not b_activer:
         _ecrire_telephone_associe(proposer_code=False)
@@ -10316,7 +10317,7 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
         # tunnel de la synchro de la liste de spam : le bouton du téléphone peut alors joindre COURRIER
         _threading.Thread(target=_preparer_synchro_telephone, args=(serie, True), daemon=True).start()
         if attendre_ecran:
-            attente_telephone_etape("Téléphone trouvé. Ouverture de son écran…")
+            attente_telephone_etape(_T('Téléphone trouvé. Ouverture de son écran…'))
         attente_telephone_fermer(apres_ecran=attendre_ecran)
         if apres:
             apres(serie)
@@ -10332,8 +10333,8 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
         # Wi-Fi : constaté le 16/10/2026, port sans fil changé dans la nuit)
         # AVANT d'ouvrir l'écran, sinon le redémarrage d'adb sur
         # le téléphone couperait l'écran juste ouvert
-        attente_telephone_etape("Téléphone trouvé. Préparation de la liaison "
-                                "(quelques secondes, seulement de temps en temps)…")
+        attente_telephone_etape(_T('Téléphone trouvé. Préparation de la liaison (quelques secondes, seulement de temps en temps)…'
+))
         relais_porte = _RelaisTelephone(parent)
 
         def _porte_prete(nouvelle_serie):
@@ -10350,7 +10351,7 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
             si_echec()
 
     def _echec(cas, detail=""):
-        print(f"[TELEPHONE] échec : {cas} {detail}".strip())
+        print(_TF('[TELEPHONE] échec : {0} {1}', (cas), (detail)).strip())
         attente_telephone_fermer()
         # Les deux boîtes appellent elles-mêmes _reussi (qui ouvre l'écran
         # du téléphone) et restent affichées jusqu'à son apparition.
@@ -10364,8 +10365,8 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
             _abandon()
 
     if not adb:
-        _boite_telephone(parent, "adb.exe introuvable : impossible de joindre le téléphone.\n\n"
-                                 "Il se trouve normalement dans :\n" + CHEMINS_ADB[0])
+        _boite_telephone(parent, _T('adb.exe introuvable : impossible de joindre le téléphone.\n\nIl se trouve normalement dans :\n'
+) + CHEMINS_ADB[0])
         _abandon()
         return
     # Protection par code (15/10/2026) : demandée AVANT toute connexion
@@ -10374,7 +10375,7 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
     if attendre_ecran and not verifier_code_telephone(parent):
         _abandon()
         return
-    attente_telephone(parent, "Recherche du téléphone…")
+    attente_telephone(parent, _T('Recherche du téléphone…'))
 
     def _lancer(arguments, suite):
         processus = QProcess(parent)
@@ -10387,7 +10388,7 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
 
         def _erreur(e):
             if e == QProcess.FailedToStart:
-                _boite_telephone(parent, f"adb n'a pas pu être lancé ({e}).")
+                _boite_telephone(parent, _TF("adb n'a pas pu être lancé ({0}).", (e)))
                 _abandon()
 
         processus.finished.connect(_fini)
@@ -10408,7 +10409,7 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
             if serie:
                 _reussi(serie)
             else:
-                _echec("refuse", f"{adresse} : {sortie.strip()}")
+                _echec("refuse", _TF('{0} : {1}', (adresse), (sortie.strip())))
 
         relais_secours.fini.connect(_apres_secours)
         _threading.Thread(target=lambda: relais_secours.fini.emit(_essayer_porte_maison(adresse)),
@@ -10421,7 +10422,7 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
         # Pas de Débogage sans fil sur le Wi-Fi : le téléphone sert peut-être
         # de modem (point d'accès) avec la porte 5555 ouverte, ou Android a
         # coupé le Débogage sans fil [SECOURS-5555]
-        attente_telephone_etape("Recherche par la liaison du mode modem Wi-Fi…")
+        attente_telephone_etape(_T('Recherche par la liaison du mode modem Wi-Fi…'))
         relais_modem = _RelaisTelephone(parent)
 
         def _apres_passerelle(serie):
@@ -10448,9 +10449,9 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
         n'arrive que si le téléphone reste introuvable. Fermer la fenêtre
         de recherche arrête tout."""
         duree = 12
-        attente_telephone_etape("Recherche du téléphone…\n"
-                                f"Cela peut prendre jusqu'à {duree} secondes : le téléphone sera "
-                                "détecté tout seul dès qu'il se signale.")
+        attente_telephone_etape(_TF("Recherche du téléphone…\nCela peut prendre jusqu'à {0} secondes : le téléphone sera détecté tout seul dès qu'il se signale.", (duree)
+
+))
         fenetre = _attente_telephone
         arret = {"stop": False}
         if fenetre is not None:
@@ -10491,10 +10492,10 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
             noms = [m.replace("_", " ") for _, m in appareils]
             choix = QInputDialog(parent)
             choix.setWindowTitle(TITRE_BOITES_TELEPHONE)
-            choix.setLabelText("Plusieurs téléphones sont reliés. Lequel utiliser ?")
+            choix.setLabelText(_T('Plusieurs téléphones sont reliés. Lequel utiliser ?'))
             choix.setComboBoxItems(noms)
-            choix.setOkButtonText("Utiliser ce téléphone")
-            choix.setCancelButtonText("Annuler")
+            choix.setOkButtonText(_T('Utiliser ce téléphone'))
+            choix.setCancelButtonText(_T('Annuler'))
             choix.setStyleSheet(style_boites_telephone())
             choix.setProperty("centrer_ecran", True)  # centrée à l'ouverture (centrer_fenetre_ecran)
             if choix.exec() == QDialog.Accepted:
@@ -10507,7 +10508,7 @@ def connecter_telephone(parent=None, apres=None, si_echec=None, attendre_ecran=F
             _echec("non_autorise")
             return
         print("[TELEPHONE] aucun téléphone relié, recherche en Wi-Fi…")
-        attente_telephone_etape("Recherche du téléphone sur le Wi-Fi…")
+        attente_telephone_etape(_T('Recherche du téléphone sur le Wi-Fi…'))
         relais = _RelaisTelephone(parent)
 
         def _resultat(adresse):
@@ -10549,52 +10550,52 @@ class DialogueAssociationTelephone(QDialog):
     associé qui devient joignable. self.serie est rempli si tout a marché."""
 
     ETAPES = (
-        f"<p style='color:{COULEUR_TEL_OK}'>Téléphone déjà associé ? Inutile de recommencer : "
-        "activez simplement son « Débogage sans fil » (étape 2), il sera détecté tout seul.</p>"
-        "<p><b>1. Une seule fois : faire apparaître les « Options de développement »</b><br>"
-        "Sur le téléphone : <i>Paramètres → À propos du téléphone → Informations sur le "
-        "logiciel</i>, puis touchez <b>7 fois de suite</b> « Numéro de version » (le code du "
-        "téléphone est demandé). Le message « Mode développeur activé » apparaît.<br>"
-        f"<span style='color:{COULEUR_TEL_DISCRET}'>Pas trouvé ? Le chemin change selon la "
-        "marque. Dans Paramètres, touchez la <b>loupe</b> et tapez <b>version</b> : touchez "
-        "le résultat « Numéro de version » (« Numéro de build » sur Pixel, « Version MIUI » ou "
-        "« Version de HyperOS » sur Xiaomi), puis les 7 touches.</span></p>"
-        "<p><b>2. Activer le débogage sans fil</b><br>"
-        "Le téléphone doit être sur le <b>même Wi-Fi</b> que cet ordinateur. "
-        "<i>Paramètres → Options de développement</i> (tout en bas de la liste) → "
-        "<b>Débogage sans fil</b> → activez l'interrupteur → cochez « Toujours autoriser sur "
-        "ce réseau » → <b>Autoriser</b>.</p>"
-        "<p><b>3. Scanner le code</b><br>"
-        "Touchez le <u>texte</u> « Débogage sans fil » (pas l'interrupteur) → "
-        "<b>Associer l'appareil avec un code QR</b>, et visez le code ci-contre. "
-        "C'est tout : COURRIER s'occupe du reste.</p>"
-        "<p><b>Astuce, fortement conseillée</b> : Android coupe le débogage sans fil après un "
-        "redémarrage du téléphone. Pour le rallumer en un geste, ajoutez sa vignette au volet "
-        "rapide : <i>Options de développement → Vignettes de développeur pour paramètres "
-        "rapides</i> → activez <b>Débogage sans fil</b>. Ensuite : faites glisser le haut de "
-        "l'écran vers le bas et touchez la vignette.</p>"
-        f"<p style='color:{COULEUR_TEL_DISCRET}'>Android 10 ou plus ancien : le débogage sans "
-        "fil n'existe pas, branchez le téléphone en USB.</p>"
+        _TF("<p style='color:{0}'>Téléphone déjà associé ? Inutile de recommencer : activez simplement son « Débogage sans fil » (étape 2), il sera détecté tout seul.</p><p><b>1. Une seule fois : faire apparaître les « Options de développement »</b><br>Sur le téléphone : <i>Paramètres → À propos du téléphone → Informations sur le logiciel</i>, puis touchez <b>7 fois de suite</b> « Numéro de version » (le code du téléphone est demandé). Le message « Mode développeur activé » apparaît.<br><span style='color:{1}'>Pas trouvé ? Le chemin change selon la marque. Dans Paramètres, touchez la <b>loupe</b> et tapez <b>version</b> : touchez le résultat « Numéro de version » (« Numéro de build » sur Pixel, « Version MIUI » ou « Version de HyperOS » sur Xiaomi), puis les 7 touches.</span></p><p><b>2. Activer le débogage sans fil</b><br>Le téléphone doit être sur le <b>même Wi-Fi</b> que cet ordinateur. <i>Paramètres → Options de développement</i> (tout en bas de la liste) → <b>Débogage sans fil</b> → activez l'interrupteur → cochez « Toujours autoriser sur ce réseau » → <b>Autoriser</b>.</p><p><b>3. Scanner le code</b><br>Touchez le <u>texte</u> « Débogage sans fil » (pas l'interrupteur) → <b>Associer l'appareil avec un code QR</b>, et visez le code ci-contre. C'est tout : COURRIER s'occupe du reste.</p><p><b>Astuce, fortement conseillée</b> : Android coupe le débogage sans fil après un redémarrage du téléphone. Pour le rallumer en un geste, ajoutez sa vignette au volet rapide : <i>Options de développement → Vignettes de développeur pour paramètres rapides</i> → activez <b>Débogage sans fil</b>. Ensuite : faites glisser le haut de l'écran vers le bas et touchez la vignette.</p><p style='color:{2}'>Android 10 ou plus ancien : le débogage sans fil n'existe pas, branchez le téléphone en USB.</p>", (COULEUR_TEL_OK), (COULEUR_TEL_DISCRET), (COULEUR_TEL_DISCRET)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+)
     )
     # Version courte : téléphone déjà associé une fois, association effacée
     # (Options de développement coupées pour une appli de banque, etc.)
     ETAPES_RAPIDES = (
-        "<p><b>Rescanner le QR code</b> (le téléphone a déjà été associé : inutile de tout "
-        "refaire)</p>"
-        "<p><b>1.</b> Sur le téléphone : <i>Paramètres → Options de développement</i> (tout en "
-        "bas) → activez <b>Débogage sans fil</b> si ce n'est pas fait, puis <b>Autoriser</b>.</p>"
-        "<p><b>2.</b> Touchez le <u>texte</u> « Débogage sans fil » (pas l'interrupteur) → "
-        "<b>Associer l'appareil avec un code QR</b>, et visez le code ci-contre.</p>"
-        f"<p style='color:{COULEUR_TEL_DISCRET}'>Plus d'« Options de développement » dans les "
-        "Paramètres ? Refaites les 7 touches sur « Numéro de version » (loupe des Paramètres : "
-        "tapez <b>version</b>).</p>"
-        "<p><a href='#' style='color:#e08080'>Afficher toutes les explications</a></p>"
+        _TF("<p><b>Rescanner le QR code</b> (le téléphone a déjà été associé : inutile de tout refaire)</p><p><b>1.</b> Sur le téléphone : <i>Paramètres → Options de développement</i> (tout en bas) → activez <b>Débogage sans fil</b> si ce n'est pas fait, puis <b>Autoriser</b>.</p><p><b>2.</b> Touchez le <u>texte</u> « Débogage sans fil » (pas l'interrupteur) → <b>Associer l'appareil avec un code QR</b>, et visez le code ci-contre.</p><p style='color:{0}'>Plus d'« Options de développement » dans les Paramètres ? Refaites les 7 touches sur « Numéro de version » (loupe des Paramètres : tapez <b>version</b>).</p><p><a href='#' style='color:#e08080'>Afficher toutes les explications</a></p>", (COULEUR_TEL_DISCRET)
+
+
+
+
+
+
+
+
+)
     )
 
     def __init__(self, parent=None, si_trouve=None, rapide=False):
         super().__init__(parent)
         import secrets, string
-        self.setWindowTitle("Rescanner le QR code" if rapide else "Associer un téléphone Android")
+        self.setWindowTitle(_T('Rescanner le QR code') if rapide else _T('Associer un téléphone Android'))
         self.setStyleSheet(style_boites_telephone())
         self.setProperty("centrer_ecran", True)  # centrée à l'ouverture (centrer_fenetre_ecran)
         self.serie = None
@@ -10623,13 +10624,13 @@ class DialogueAssociationTelephone(QDialog):
         try:
             self.lbl_qr.setPixmap(_image_qrcode(f"WIFI:T:ADB;S:{self._nom_qr};P:{self._mdp_qr};;"))
         except ImportError:
-            self.lbl_qr.setText("(QR code indisponible :\nmodule « qrcode » absent.\n"
-                                "Utilisez le code à 6 chiffres ci-dessous.)")
+            self.lbl_qr.setText(_T('(QR code indisponible :\nmodule « qrcode » absent.\nUtilisez le code à 6 chiffres ci-dessous.)'
+))
         self.lbl_statut = QLabel()
         self.lbl_statut.setWordWrap(True)
         self.lbl_statut.setAlignment(Qt.AlignCenter)
         self.lbl_statut.setFixedWidth(280)
-        self._statut("En attente du téléphone…", COULEUR_TEL_DISCRET)
+        self._statut(_T('En attente du téléphone…'), COULEUR_TEL_DISCRET)
         colonne_qr = QVBoxLayout()
         colonne_qr.addWidget(self.lbl_qr)
         colonne_qr.addWidget(self.lbl_statut)
@@ -10640,26 +10641,26 @@ class DialogueAssociationTelephone(QDialog):
         haut.addSpacing(12)
         haut.addLayout(colonne_qr)
 
-        lbl_code = QLabel("Le téléphone n'arrive pas à scanner ? Au lieu du QR code, choisissez "
-                          "plutôt "
-                          "« Associer l'appareil avec un code d'association », puis tapez ici "
-                          "le code à 6 chiffres affiché :")
+        lbl_code = QLabel(_T("Le téléphone n'arrive pas à scanner ? Au lieu du QR code, choisissez plutôt « Associer l'appareil avec un code d'association », puis tapez ici le code à 6 chiffres affiché :"
+
+
+))
         lbl_code.setWordWrap(True)
         self.champ_code = QLineEdit()
         self.champ_code.setMaxLength(6)
         self.champ_code.setPlaceholderText("123456")
         self.champ_code.setFixedWidth(90)
         self.champ_code.returnPressed.connect(self._clic_code)
-        btn_code = QPushButton("Associer avec ce code")
+        btn_code = QPushButton(_T('Associer avec ce code'))
         btn_code.setAutoDefault(False)
         btn_code.clicked.connect(self._clic_code)
         # Adresse de l'écran du code, facultative : sert quand la box bloque
         # la détection automatique [IP-MANUELLE]
         self.champ_ip_code = QLineEdit()
-        self.champ_ip_code.setPlaceholderText("adresse IP et port (facultatif)")
+        self.champ_ip_code.setPlaceholderText(_T('adresse IP et port (facultatif)'))
         self.champ_ip_code.setToolTip(
-            "Si le téléphone n'est pas détecté : tapez l'adresse IP et le port affichés "
-            "sous le code à 6 chiffres (ex. 192.168.1.23:37145)")
+            _T("Si le téléphone n'est pas détecté : tapez l'adresse IP et le port affichés sous le code à 6 chiffres (ex. 192.168.1.23:37145)"
+))
         self.champ_ip_code.setFixedWidth(230)
         self.champ_ip_code.returnPressed.connect(self._clic_code)
         ligne_code = QHBoxLayout()
@@ -10667,10 +10668,10 @@ class DialogueAssociationTelephone(QDialog):
         ligne_code.addWidget(self.champ_ip_code)
         ligne_code.addWidget(btn_code)
         ligne_code.addStretch()
-        lbl_ip_code = QLabel("Le téléphone n'est pas détecté ? Tapez aussi l'adresse IP et le port "
-                             "affichés <b>sous le code</b> (ex. 192.168.1.23:37145). Attention : "
-                             "ce port n'est <b>pas</b> celui de l'écran « Débogage sans fil », "
-                             "il change à chaque ouverture de la fenêtre du code.")
+        lbl_ip_code = QLabel(_T("Le téléphone n'est pas détecté ? Tapez aussi l'adresse IP et le port affichés <b>sous le code</b> (ex. 192.168.1.23:37145). Attention : ce port n'est <b>pas</b> celui de l'écran « Débogage sans fil », il change à chaque ouverture de la fenêtre du code."
+
+
+))
         lbl_ip_code.setTextFormat(Qt.RichText)
         lbl_ip_code.setWordWrap(True)
         lbl_ip_code.setStyleSheet(f"color: {COULEUR_TEL_DISCRET};")
@@ -10683,21 +10684,21 @@ class DialogueAssociationTelephone(QDialog):
         from PySide6.QtWidgets import QCheckBox
         # Décochée par défaut (14/10/2026, demandé) : COURRIER prévient
         # alors la veille de l'oubli (verifier_rappel_7_jours).
-        self.case_garder = QCheckBox("Ne pas oublier cet ordinateur au bout de 7 jours")
+        self.case_garder = QCheckBox(_T('Ne pas oublier cet ordinateur au bout de 7 jours'))
         self.case_garder.setChecked(
             (lire_telephone_associe() or {}).get("garder_autorisation") is True)
         lbl_garder = QLabel(
-            "Android oublie normalement un ordinateur resté 7 jours sans se connecter au "
-            "téléphone : il faudrait alors refaire l'association. Case décochée, COURRIER "
-            "vous prévient la veille : il suffit alors de relier le téléphone une fois. "
-            "Ne cochez pas si cet ordinateur n'est pas le vôtre ou s'il est partagé. Pour "
-            "retirer l'accès plus tard, sur le téléphone : Débogage sans fil → Appareils "
-            "associés → Oublier (à faire aussi avant de vendre, donner ou faire réparer cet "
-            "ordinateur).")
+            _T("Android oublie normalement un ordinateur resté 7 jours sans se connecter au téléphone : il faudrait alors refaire l'association. Case décochée, COURRIER vous prévient la veille : il suffit alors de relier le téléphone une fois. Ne cochez pas si cet ordinateur n'est pas le vôtre ou s'il est partagé. Pour retirer l'accès plus tard, sur le téléphone : Débogage sans fil → Appareils associés → Oublier (à faire aussi avant de vendre, donner ou faire réparer cet ordinateur)."
+
+
+
+
+
+))
         lbl_garder.setWordWrap(True)
         lbl_garder.setStyleSheet(f"color: {COULEUR_TEL_DISCRET};")
 
-        self.btn_fermer = QPushButton("Fermer")
+        self.btn_fermer = QPushButton(_T('Fermer'))
         self.btn_fermer.setAutoDefault(False)
         self.btn_fermer.clicked.connect(lambda: self.accept() if self.serie else self.reject())
         bas = QHBoxLayout()
@@ -10760,19 +10761,19 @@ class DialogueAssociationTelephone(QDialog):
             if self._code_en_attente:
                 self._associer(adresse, self._code_en_attente)
             else:
-                self._statut("Téléphone prêt : tapez ci-dessous le code à 6 chiffres qu'il affiche.",
+                self._statut(_T("Téléphone prêt : tapez ci-dessous le code à 6 chiffres qu'il affiche."),
                              COULEUR_TEL_OK)
 
     def _clic_code(self):
         code = re.sub(r"\D", "", self.champ_code.text())
         if len(code) != 6:
-            self._statut("Le code doit faire 6 chiffres.", COULEUR_TEL_ERREUR)
+            self._statut(_T('Le code doit faire 6 chiffres.'), COULEUR_TEL_ERREUR)
             return
         if self.champ_ip_code.text().strip():  # adresse tapée [IP-MANUELLE]
             adresse = normaliser_adresse_tel(self.champ_ip_code.text())
             if not adresse:
-                self._statut("Adresse incomplète : il faut l'adresse IP ET le port, séparés par "
-                             "« : » (ex. 192.168.1.23:37145).", COULEUR_TEL_ERREUR)
+                self._statut(_T("Adresse incomplète : il faut l'adresse IP ET le port, séparés par « : » (ex. 192.168.1.23:37145)."
+), COULEUR_TEL_ERREUR)
                 return
             if self._en_cours:
                 return
@@ -10781,9 +10782,9 @@ class DialogueAssociationTelephone(QDialog):
             connues = {normaliser_adresse_tel(self._ligne_ip.champ.text()),
                        (lire_telephone_associe() or {}).get("adresse_ip")}
             if adresse in connues:
-                self._statut("Cette adresse est celle de l'écran « Débogage sans fil ». Pour "
-                             "l'association, il faut le port affiché SOUS LE CODE à 6 chiffres "
-                             "(même adresse IP, port différent).", COULEUR_TEL_ERREUR)
+                self._statut(_T("Cette adresse est celle de l'écran « Débogage sans fil ». Pour l'association, il faut le port affiché SOUS LE CODE à 6 chiffres (même adresse IP, port différent)."
+
+), COULEUR_TEL_ERREUR)
                 return
             self.champ_ip_code.setText(adresse)
             self._par_adresse = True
@@ -10793,12 +10794,12 @@ class DialogueAssociationTelephone(QDialog):
             self._associer(self._adresse_code, code)
         else:
             self._code_en_attente = code
-            self._statut("Recherche du téléphone… (laissez l'écran du code ouvert sur le téléphone)",
+            self._statut(_T("Recherche du téléphone… (laissez l'écran du code ouvert sur le téléphone)"),
                          COULEUR_TEL_DISCRET)
 
     def _associer(self, adresse, mot_de_passe):
         self._en_cours = True
-        self._statut("Téléphone trouvé, association en cours…", COULEUR_TEL_OK)
+        self._statut(_T('Téléphone trouvé, association en cours…'), COULEUR_TEL_OK)
         print(f"[TELEPHONE] association avec {adresse}")
 
         def _travail():
@@ -10814,32 +10815,32 @@ class DialogueAssociationTelephone(QDialog):
             self._en_cours = False
             # 10/12/2026 (testeur) : causes reconnaissables [IP-MANUELLE]
             if "protocol fault" in sortie:
-                self._statut("L'association a échoué : ce n'est pas le bon port. Il faut celui "
-                             "affiché SOUS LE CODE à 6 chiffres, dans la fenêtre « Associer "
-                             "l'appareil avec un code d'association » (même adresse IP, mais un "
-                             "port différent de celui de l'écran « Débogage sans fil »). Laissez "
-                             "cette fenêtre ouverte sur le téléphone pendant l'association.\n\n"
-                             f"Détail : {sortie}", COULEUR_TEL_ERREUR)
+                self._statut(_TF("L'association a échoué : ce n'est pas le bon port. Il faut celui affiché SOUS LE CODE à 6 chiffres, dans la fenêtre « Associer l'appareil avec un code d'association » (même adresse IP, mais un port différent de celui de l'écran « Débogage sans fil »). Laissez cette fenêtre ouverte sur le téléphone pendant l'association.\n\nDétail : {0}", (sortie)
+
+
+
+
+), COULEUR_TEL_ERREUR)
                 return
             if "wrong password" in sortie.lower():
-                self._statut("L'association a échoué : le code à 6 chiffres ne correspond pas. "
-                             "Le téléphone en affiche un nouveau à chaque ouverture de la fenêtre "
-                             "du code : tapez celui qui est affiché en ce moment.\n\n"
-                             f"Détail : {sortie}", COULEUR_TEL_ERREUR)
+                self._statut(_TF("L'association a échoué : le code à 6 chiffres ne correspond pas. Le téléphone en affiche un nouveau à chaque ouverture de la fenêtre du code : tapez celui qui est affiché en ce moment.\n\nDétail : {0}", (sortie)
+
+
+), COULEUR_TEL_ERREUR)
                 return
-            self._statut(f"L'association a échoué. Recommencez l'étape 3 (pour le code à 6 "
-                         f"chiffres, vérifiez-le). Le téléphone doit être sur le Wi-Fi de la "
-                         f"maison, pas sur un Wi-Fi « invité » ni en 4G/5G.\n\n"
-                         f"Détail : {sortie or 'pas de réponse'}",
+            self._statut(_TF("L'association a échoué. Recommencez l'étape 3 (pour le code à 6 chiffres, vérifiez-le). Le téléphone doit être sur le Wi-Fi de la maison, pas sur un Wi-Fi « invité » ni en 4G/5G.\n\nDétail : {0}", (sortie or _T('pas de réponse'))
+
+
+),
                          COULEUR_TEL_ERREUR)
             return
-        self._statut("Association réussie ! Connexion au téléphone…", COULEUR_TEL_OK)
+        self._statut(_T('Association réussie ! Connexion au téléphone…'), COULEUR_TEL_OK)
         if getattr(self, "_par_adresse", False):
             # Détection bloquée par la box : la connexion se fera sans doute
             # par l'adresse de l'écran « Débogage sans fil » [IP-MANUELLE]
-            self._statut("Association réussie ! Fermez l'écran du code sur le téléphone, puis "
-                         "tapez en bas l'adresse IP et le port affichés sur l'écran « Débogage "
-                         "sans fil » (ce n'est pas le même port que pour le code).",
+            self._statut(_T("Association réussie ! Fermez l'écran du code sur le téléphone, puis tapez en bas l'adresse IP et le port affichés sur l'écran « Débogage sans fil » (ce n'est pas le même port que pour le code)."
+
+),
                          COULEUR_TEL_OK)
             self._ligne_ip.champ.clear()
             self._ligne_ip.champ.setFocus()
@@ -10852,8 +10853,8 @@ class DialogueAssociationTelephone(QDialog):
     def _connexion_lente(self):
         if (not self.serie and not self._fini and not self._en_cours
                 and not getattr(self, "_par_adresse", False)):
-            self._statut("Le téléphone est associé, mais pas encore joignable. Vérifiez que le "
-                         "« Débogage sans fil » est toujours activé : il sera détecté tout seul.",
+            self._statut(_T('Le téléphone est associé, mais pas encore joignable. Vérifiez que le « Débogage sans fil » est toujours activé : il sera détecté tout seul.'
+),
                          COULEUR_TEL_ERREUR)
 
     def _connecte(self, serie):
@@ -10865,9 +10866,9 @@ class DialogueAssociationTelephone(QDialog):
         nom = ""
         for s, modele in _lire_appareils(_adb_bloquant("devices", "-l", delai=5))[0]:
             if s == serie:
-                nom = f" « {modele.replace('_', ' ')} »"
-        self._statut(f"C'est fait : le téléphone{nom} est relié à cet ordinateur.\n"
-                     "Inutile de recommencer à l'avenir.\n\nOuverture de son écran…", COULEUR_TEL_OK)
+                nom = _TF(' « {0} »', (modele.replace('_', ' ')))
+        self._statut(_TF("C'est fait : le téléphone{0} est relié à cet ordinateur.\nInutile de recommencer à l'avenir.\n\nOuverture de son écran…", (nom)
+), COULEUR_TEL_OK)
         self.btn_fermer.setEnabled(False)
         if self._si_trouve:
             self._si_trouve(serie)
@@ -10930,24 +10931,24 @@ def verifier_rappel_7_jours(fenetre):
     echeance = derniere + _dt.timedelta(seconds=DELAI_OUBLI_ANDROID)
     from PySide6.QtWidgets import QMessageBox
     boite = QMessageBox(QMessageBox.Information, TITRE_BOITES_TELEPHONE,
-                        f"Le téléphone « {associe['nom']} » n'a pas été relié à COURRIER depuis "
-                        f"6 jours.\n\n"
-                        f"Le {echeance.strftime('%d/%m à %H:%M')}, Android oubliera cet "
-                        f"ordinateur, et il faudra rescanner le QR code.\n\n"
-                        f"Pour l'éviter, il suffit de relier le téléphone une fois maintenant "
-                        f"(Débogage sans fil activé, même Wi-Fi que l'ordinateur) : Android "
-                        f"repartira pour 7 jours.",
+                        _TF("Le téléphone « {0} » n'a pas été relié à COURRIER depuis 6 jours.\n\nLe {1}, Android oubliera cet ordinateur, et il faudra rescanner le QR code.\n\nPour l'éviter, il suffit de relier le téléphone une fois maintenant (Débogage sans fil activé, même Wi-Fi que l'ordinateur) : Android repartira pour 7 jours.", (associe['nom']), (echeance.strftime(_T('%d/%m à %H:%M')))
+
+
+
+
+
+),
                         QMessageBox.NoButton, fenetre)
     boite.setStyleSheet(style_boites_telephone())
     boite.setProperty("centrer_ecran", True)  # centrée à l'ouverture (centrer_fenetre_ecran)
     boite.setWindowFlag(Qt.WindowStaysOnTopHint, True)  # ouverte en arrière-plan : devant tout
-    b_relier = boite.addButton("Relier maintenant", QMessageBox.AcceptRole)
-    boite.addButton("Plus tard", QMessageBox.RejectRole)
+    b_relier = boite.addButton(_T('Relier maintenant'), QMessageBox.AcceptRole)
+    boite.addButton(_T('Plus tard'), QMessageBox.RejectRole)
     boite.exec()
     if boite.clickedButton() is b_relier:
         print("[TELEPHONE] rappel 7 jours : liaison demandée")
         connecter_telephone(fenetre, lambda _serie: _boite_telephone(
-            fenetre, "Le téléphone est relié : Android repart pour 7 jours.", QMessageBox.Information))
+            fenetre, _T('Le téléphone est relié : Android repart pour 7 jours.'), QMessageBox.Information))
 
 
 def afficher_puis_proposer(fenetre):
@@ -10984,7 +10985,7 @@ class FenetreModeEmploi(QDialog):
 
     def __init__(self, parent, chemin, section):
         super().__init__(parent)
-        self.setWindowTitle("Mode d'emploi — Courrier Adrien")
+        self.setWindowTitle(_T("Mode d'emploi — Courrier Adrien"))
         self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setWindowFlag(Qt.WindowMinMaxButtonsHint, True)
         self.setModal(False)
@@ -10996,7 +10997,7 @@ class FenetreModeEmploi(QDialog):
         vue.setUrl(url)
         # « ◀ Retour » : un lien du mode d'emploi (Google, Yahoo...) s'ouvre
         # dans cette même fenêtre ; ce bouton ramène au mode d'emploi
-        btn_retour = QPushButton("◀ Retour")
+        btn_retour = QPushButton(_T('◀ Retour'))
         btn_retour.setStyleSheet(STYLE_BOUTON)
         btn_retour.setEnabled(False)
         btn_retour.clicked.connect(vue.back)
@@ -11023,9 +11024,9 @@ def ouvrir_mode_emploi_section(section, parent=None):
     de Windows perdait le « #section » d'un fichier local, et une page
     relais de redirection restait blanche dans certains navigateurs."""
     from PySide6.QtWidgets import QMessageBox
-    chemin = os.path.join(DOSSIER_APP, "MODE D'EMPLOI COURRIER ADRIEN.html")
+    chemin = os.path.join(DOSSIER_APP, "USER GUIDE COURRIER ADRIEN.html" if _LANGUE == "en" else "MODE D'EMPLOI COURRIER ADRIEN.html")
     if not os.path.isfile(chemin):
-        QMessageBox.warning(parent, "AIDE", f"Mode d'emploi introuvable :\n{chemin}")
+        QMessageBox.warning(parent, _T('AIDE'), _TF("Mode d'emploi introuvable :\n{0}", (chemin)))
         return
     fenetre = FenetreModeEmploi(parent, chemin, section)
     # Garder une référence : sans fenêtre parente, Python la détruirait aussitôt
@@ -11231,8 +11232,8 @@ def _alerte_ecran_affiche(serie, processus):
         _adb_bloquant("-s", serie, "shell",
                       f"cmd notification unsnooze '{CLE_NOTIFICATION_ALERTE}'", delai=8)
         _adb_bloquant("-s", serie, "shell",
-                      "cmd notification post -S bigtext -t 'Courrier Adrien' courrier_ecran "
-                      "\"L’écran de ce téléphone est affiché sur l’ordinateur.\"", delai=10)
+                      _T('cmd notification post -S bigtext -t \'Courrier Adrien\' courrier_ecran "L’écran de ce téléphone est affiché sur l’ordinateur."'
+), delai=10)
         processus.wait()
         if _serie_ecran_affiche["serie"] == serie:
             _serie_ecran_affiche["serie"] = None
@@ -11250,7 +11251,7 @@ def afficher_ecran_telephone(serie, parent=None):
     if _ramener_fenetre_telephone(serie):
         return
     if not os.path.isfile(CHEMIN_SCRCPY):
-        _boite_telephone(parent, f"scrcpy introuvable :\n{CHEMIN_SCRCPY}")
+        _boite_telephone(parent, _TF('scrcpy introuvable :\n{0}', (CHEMIN_SCRCPY)))
         return
     print(f"[TELEPHONE] ouverture de l'écran de {serie}")
     journal = open(CHEMIN_JOURNAL_SCRCPY, "w", encoding="utf-8", errors="replace")
@@ -11276,8 +11277,8 @@ def afficher_ecran_telephone(serie, parent=None):
             except OSError:
                 fin = ""
             print(f"[TELEPHONE] scrcpy s'est arrêté : {fin}")
-            _boite_telephone(parent, "L'écran du téléphone n'a pas pu s'ouvrir.\n\n"
-                                     "Si QtScrcpy est ouvert, fermez-le puis recommencez.\n\n" + fin)
+            _boite_telephone(parent, _T("L'écran du téléphone n'a pas pu s'ouvrir.\n\nSi QtScrcpy est ouvert, fermez-le puis recommencez.\n\n"
+) + fin)
 
     QTimer.singleShot(5000, _verifier)
 
@@ -11474,7 +11475,7 @@ def _adb_shell(serie, commande, delai=20):
                            stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         return r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
     except Exception as e:
-        return f"ERREUR adb : {e}"
+        return _TF('ERREUR adb : {0}', (e))
 
 
 def _reponse_appli_sms(sortie):
@@ -11584,23 +11585,23 @@ def installer_appli_sms(serie):
     (quelques secondes) : à appeler hors du fil de l'interface."""
     import subprocess
     if not os.path.isfile(CHEMIN_APK_APPLI_SMS):
-        return f"fichier de l'appli introuvable : {CHEMIN_APK_APPLI_SMS}"
+        return _TF("fichier de l'appli introuvable : {0}", (CHEMIN_APK_APPLI_SMS))
     try:
         r = subprocess.run([chemin_adb(), "-s", serie, "install", "-r", CHEMIN_APK_APPLI_SMS],
                            capture_output=True, timeout=180,
                            stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
         sortie = (r.stdout + r.stderr).decode("utf-8", "replace").strip()
     except Exception as e:
-        return f"installation impossible : {e}"
+        return _TF('installation impossible : {0}', (e))
     if "Success" not in sortie:
         print(f"[SMS] installation de l'appli : {sortie}")
-        derniere = sortie.splitlines()[-1] if sortie else "pas de réponse du téléphone"
-        return f"le téléphone a refusé l'installation ({derniere[:160]})"
+        derniere = sortie.splitlines()[-1] if sortie else _T('pas de réponse du téléphone')
+        return _TF("le téléphone a refusé l'installation ({0})", (derniere[:160]))
     etat, _version = etat_appli_sms(serie)
     if etat != "prete":
-        return ("appli installée, mais l'autorisation « Envoyer des SMS » n'a pas pu être "
-                "donnée : ouvrez COURRIER ADRIEN SMS sur le téléphone et touchez "
-                "« Autoriser l'envoi de SMS »")
+        return (_T("appli installée, mais l'autorisation « Envoyer des SMS » n'a pas pu être donnée : ouvrez COURRIER ADRIEN SMS sur le téléphone et touchez « Autoriser l'envoi de SMS »"
+
+))
     return True
 
 
@@ -11618,7 +11619,7 @@ def duree_envoi_sms(nb_messages, nb_photos, intervalle):
     attente_moyenne = ((par_dest - 1) * DELAI_ENTRE_PHOTOS + intervalle) / par_dest
     minutes = round(nb_messages * (8 + attente_moyenne) / 60)
     if minutes < 1:
-        return "moins d'1 min"
+        return _T("moins d'1 min")
     return f"{minutes} min" if minutes < 60 else f"{minutes // 60} h {minutes % 60:02d}"
 
 
@@ -11629,7 +11630,7 @@ def preparer_image_mms(source, destination, taille_max=TAILLE_MAX_IMAGE_MMS):
     from PySide6.QtGui import QImage, QPainter
     origine = QImage(source)
     if origine.isNull():
-        raise ValueError("image illisible")
+        raise ValueError(_T('image illisible'))
     cote = 1280
     while True:
         image = origine
@@ -11643,7 +11644,7 @@ def preparer_image_mms(source, destination, taille_max=TAILLE_MAX_IMAGE_MMS):
         peintre.end()
         for qualite in (85, 75, 65, 55, 45):
             if not fond.save(destination, "JPG", qualite):
-                raise OSError(f"écriture impossible : {destination}")
+                raise OSError(_TF('écriture impossible : {0}', (destination)))
             taille = os.path.getsize(destination)
             if taille <= taille_max:
                 return taille
@@ -11705,7 +11706,7 @@ class ThreadEnvoiSMS(QThread):
                                stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
             return r.stdout.decode("utf-8", "replace") + r.stderr.decode("utf-8", "replace")
         except Exception as e:
-            return f"ERREUR adb : {e}"
+            return _TF('ERREUR adb : {0}', (e))
 
     def _ecran(self):
         """Arbre des éléments affichés sur le téléphone (ElementTree) ou None."""
@@ -11778,10 +11779,10 @@ class ThreadEnvoiSMS(QThread):
                                    capture_output=True, timeout=60,
                                    stdin=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
                 if r.returncode != 0:
-                    return (f"impossible de copier la photo {k} sur le téléphone : "
+                    return (_TF('impossible de copier la photo {0} sur le téléphone : ', (k))
                             + r.stderr.decode("utf-8", "replace").strip())
             except Exception as e:
-                return f"impossible de copier la photo {k} sur le téléphone : {e}"
+                return _TF('impossible de copier la photo {0} sur le téléphone : {1}', (k), (e))
             self._images_distantes.append(distante)
             chemin_reel = distante.replace("/sdcard/", "/storage/emulated/0/")
             self._adb(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{chemin_reel}")
@@ -11794,7 +11795,7 @@ class ThreadEnvoiSMS(QThread):
                     self._uris.append(f"content://media/external/images/media/{m.group(1)}")
                     break
                 if time.monotonic() > fin:
-                    return f"le téléphone n'a pas référencé la photo {k}"
+                    return _TF("le téléphone n'a pas référencé la photo {0}", (k))
                 time.sleep(1)
         return True
 
@@ -11828,8 +11829,8 @@ class ThreadEnvoiSMS(QThread):
         if code == 1 and reponse == "OK":
             return True
         if code is None:
-            return f"pas de réponse de COURRIER ADRIEN SMS ({reponse[:120] or 'téléphone injoignable ?'})"
-        return reponse.removeprefix("ECHEC|") or f"refusé (code {code})"
+            return _TF('pas de réponse de COURRIER ADRIEN SMS ({0})', (reponse[:120] or _T('téléphone injoignable ?')))
+        return reponse.removeprefix("ECHEC|") or _TF('refusé (code {0})', (code))
 
     def _envoyer_un(self, numero, texte, uri_image=""):
         """True si envoyé, sinon message d'erreur. uri_image : photo jointe
@@ -11870,8 +11871,8 @@ class ThreadEnvoiSMS(QThread):
 
         bouton = self._attendre(_bouton_si_pret, 15 if uri_image else 10)
         if bouton is None:
-            return ("message, image ou bouton Envoyer introuvable à l'écran" if uri_image
-                    else "message ou bouton Envoyer introuvable à l'écran")
+            return (_T("message, image ou bouton Envoyer introuvable à l'écran") if uri_image
+                    else _T("message ou bouton Envoyer introuvable à l'écran"))
         x, y = self._centre(bouton)
         self._adb(f"input tap {x} {y}")
 
@@ -11887,7 +11888,7 @@ class ThreadEnvoiSMS(QThread):
 
         if self._attendre(_parti, 15 if uri_image else 10):
             return True
-        return "le message est resté dans le champ de saisie (non parti ?)"
+        return _T('le message est resté dans le champ de saisie (non parti ?)')
 
     def _vider_champ(self):
         """Efface le texte (et l'image) restés dans le champ de saisie du
@@ -11949,20 +11950,20 @@ class ThreadEnvoiSMS(QThread):
                 if resultat is not True:
                     if i or j:
                         self._sauvegarder_progression(i, j)
-                    self.signal_log.emit(f"✗ Photos : {resultat}")
-                    self.signal_fini.emit(f"Envoi non effectué : {resultat}."
-                                          + (" Reprise possible." if i or j else ""))
+                    self.signal_log.emit(_TF('✗ Photos : {0}', (resultat)))
+                    self.signal_fini.emit(_TF('Envoi non effectué : {0}.', (resultat))
+                                          + (_T(' Reprise possible.') if i or j else ""))
                     return
             while i < total:
                 while self._pause and not self._stop:
                     time.sleep(0.5)
                 if self._stop:
                     self._sauvegarder_progression(i, j)
-                    self.signal_fini.emit(f"Arrêté à {i}/{total}. Reprise possible.")
+                    self.signal_fini.emit(_TF('Arrêté à {0}/{1}. Reprise possible.', (i), (total)))
                     return
                 # En arrière-plan, le téléphone peut rester verrouillé
                 if not self.arriere_plan and not self._telephone_pret():
-                    self._pause_forcee("Téléphone verrouillé : déverrouillez-le puis cliquez REPRENDRE.", i, j)
+                    self._pause_forcee(_T('Téléphone verrouillé : déverrouillez-le puis cliquez REPRENDRE.'), i, j)
                     continue
                 nom, numero = self.destinataires[i]
                 libelle = (f"{nom} ({formater_numero_telephone(numero)})" if nom
@@ -11981,11 +11982,11 @@ class ThreadEnvoiSMS(QThread):
                     if not self.arriere_plan:
                         self._vider_champ()
                     self.signal_log.emit(f"✗ {libelle} — {resultat}")
-                    self._pause_forcee(f"Échec pour {libelle} : {resultat}.\n"
-                                       + ("Vérifiez le réseau du téléphone, puis REPRENDRE "
+                    self._pause_forcee(_TF('Échec pour {0} : {1}.\n', (libelle), (resultat))
+                                       + (_T('Vérifiez le réseau du téléphone, puis REPRENDRE ')
                                           if self.arriere_plan else
-                                          "Regardez l'écran du téléphone, puis REPRENDRE ")
-                                       + "(le même message sera retenté).", i, j)
+                                          _T("Regardez l'écran du téléphone, puis REPRENDRE "))
+                                       + _T('(le même message sera retenté).'), i, j)
                     continue
                 nb_envoyes += 1
                 self.signal_log.emit(f"✓ {libelle}")
@@ -11998,8 +11999,8 @@ class ThreadEnvoiSMS(QThread):
                     # Entre deux photos d'une même personne : délai court ;
                     # entre deux destinataires : l'intervalle choisi
                     self._patienter(DELAI_ENTRE_PHOTOS if j else self.intervalle)
-            self.signal_fini.emit(f"Terminé ! {nb_envoyes} {genre} envoyés "
-                                  f"({total} destinataire(s)).")
+            self.signal_fini.emit(_TF('Terminé ! {0} {1} envoyés ({2} destinataire(s)).', (nb_envoyes), (genre), (total)
+))
         finally:
             self._retirer_images()
             if seuil_avant.isdigit():
@@ -12017,9 +12018,9 @@ class ThreadEnvoiSMS(QThread):
             pass
 
 
-TEXTE_AIDE_PIECES_JOINTES = ("Cliquez pour rechercher vos pièces jointes ou faites-les glisser directement. "
-                             "Vous pouvez aussi cliquer sur vos pièces jointes pour les "
-                             "prévisualiser avant de les envoyer")
+TEXTE_AIDE_PIECES_JOINTES = (_T('Cliquez pour rechercher vos pièces jointes ou faites-les glisser directement. Vous pouvez aussi cliquer sur vos pièces jointes pour les prévisualiser avant de les envoyer'
+
+))
 STYLE_GROS_BOUTON_PJ = """
     QPushButton {
         background-color: #A52A2A; color: white; border: none;
@@ -12037,7 +12038,7 @@ def construire_entete_colonne_pj(layout_colonne, au_clic):
     l'explication — beaucoup de gens ne savent pas glisser un fichier d'une
     fenêtre à l'autre. Même présentation dans Rédiger et dans SMS.
     Renvoie (bouton, étiquette)."""
-    bouton = QPushButton("+  PIÈCES JOINTES")
+    bouton = QPushButton(_T('+  PIÈCES JOINTES'))
     bouton.setStyleSheet(STYLE_GROS_BOUTON_PJ)
     bouton.setCursor(Qt.CursorShape.PointingHandCursor)
     bouton.clicked.connect(au_clic)
@@ -12113,17 +12114,17 @@ class DialogueSMS(QDialog):
         layout.addWidget(sep)
 
         h_charger = QHBoxLayout()
-        btn_dossier = QPushButton("CHARGER GROUPE ADRESSES")
+        btn_dossier = QPushButton(_T('CHARGER GROUPE ADRESSES'))
         btn_dossier.clicked.connect(self._charger_dossier_carnet)
-        btn_csv = QPushButton("CHARGER CSV")
+        btn_csv = QPushButton(_T('CHARGER CSV'))
         btn_csv.clicked.connect(self._charger_csv)
         h_charger.addWidget(btn_dossier)
         h_charger.addWidget(btn_csv)
         # CHARGER EXCEL (07/10/2026) : .xlsx/.xlsm/.xls, mêmes règles que le CSV
-        btn_excel = QPushButton("CHARGER EXCEL")
+        btn_excel = QPushButton(_T('CHARGER EXCEL'))
         btn_excel.clicked.connect(self._charger_excel)
         h_charger.addWidget(btn_excel)
-        lbl_aide_csv = QLabel("Numéro lu dans la colonne Portable ou Mobile\ndu CSV ou du classeur Excel")
+        lbl_aide_csv = QLabel(_T('Numéro lu dans la colonne Portable ou Mobile\ndu CSV ou du classeur Excel'))
         lbl_aide_csv.setStyleSheet("color: #aaaaaa; font-style: italic;")
         h_charger.addSpacing(8)
         h_charger.addWidget(lbl_aide_csv)
@@ -12131,9 +12132,9 @@ class DialogueSMS(QDialog):
         layout.addLayout(h_charger)
 
         h_dest = QHBoxLayout()
-        h_dest.addWidget(QLabel("À :"))
+        h_dest.addWidget(QLabel(_T('À :')))
         self.champ_destinataires = QLineEdit()
-        self.champ_destinataires.setPlaceholderText("Nom <06 12 34 56 78>; 07 11 22 33 44; …")
+        self.champ_destinataires.setPlaceholderText(_T('Nom <06 12 34 56 78>; 07 11 22 33 44; …'))
         # Même complétion que la ligne À des mails (07/10/2026) : seul le
         # destinataire en cours de frappe est complété, "; " ajouté ensuite
         installer_completion_destinataires(self.champ_destinataires, _charger_suggestions_portables,
@@ -12152,7 +12153,7 @@ class DialogueSMS(QDialog):
         self.lbl_destinataires.setStyleSheet("color: #888;")
         layout.addWidget(self.lbl_destinataires)
 
-        layout.addWidget(QLabel("Message :  ({nom} est remplacé par le nom du contact)"))
+        layout.addWidget(QLabel(_T('Message :  ({nom} est remplacé par le nom du contact)')))
         self.champ_message = QTextEdit()
         self.champ_message.setAcceptRichText(False)
         self.champ_message.setFixedHeight(120)
@@ -12168,14 +12169,14 @@ class DialogueSMS(QDialog):
         self.photos = []  # photos jointes : une par MMS (08/10/2026)
 
         h_interval = QHBoxLayout()
-        h_interval.addWidget(QLabel("Intervalle entre envois :"))
+        h_interval.addWidget(QLabel(_T('Intervalle entre envois :')))
         self.spin_intervalle = QSpinBox()
         self.spin_intervalle.setRange(INTERVALLE_MIN_SMS, 600)
         self.spin_intervalle.setValue(30)
-        self.spin_intervalle.setSuffix(" secondes")
+        self.spin_intervalle.setSuffix(_T(' secondes'))
         self.spin_intervalle.setFixedWidth(130)
-        self.spin_intervalle.setToolTip(f"Minimum {INTERVALLE_MIN_SMS} secondes : "
-                                        "les opérateurs bloquent la ligne en cas de rafale")
+        self.spin_intervalle.setToolTip(_TF('Minimum {0} secondes : les opérateurs bloquent la ligne en cas de rafale', (INTERVALLE_MIN_SMS)
+))
         self.spin_intervalle.valueChanged.connect(lambda _v: self._maj_compteurs())  # durée estimée
         h_interval.addWidget(self.spin_intervalle)
         h_interval.addStretch(1)
@@ -12183,18 +12184,18 @@ class DialogueSMS(QDialog):
         # 20/11/2026 : l'appli COURRIER ADRIEN SMS, livrée avec COURRIER,
         # s'installe sur le téléphone par la liaison adb (bouton à la suite
         # des boutons d'envoi, libellé court : l'ancien était tronqué)
-        self.btn_installer_appli = QPushButton("INSTALLER L'APPLI SMS ARRIÈRE-PLAN")
+        self.btn_installer_appli = QPushButton(_T("INSTALLER L'APPLI SMS ARRIÈRE-PLAN"))
         self.btn_installer_appli.setToolTip(
-            "Installe ou met à jour COURRIER ADRIEN SMS sur le téléphone relié : "
-            "elle permet d'envoyer les SMS en arrière-plan, sans occuper le téléphone")
+            _T("Installe ou met à jour COURRIER ADRIEN SMS sur le téléphone relié : elle permet d'envoyer les SMS en arrière-plan, sans occuper le téléphone"
+))
         self.btn_installer_appli.clicked.connect(self._installer_appli)
 
         self.progress = QProgressBar()
         self.progress.setFixedHeight(22)
         self.progress.setFormat("%v / %m (%p%)")
         layout.addWidget(self.progress)
-        self.lbl_statut = QLabel("Prêt. En arrière-plan, le téléphone reste libre ; en avant-plan, "
-                                 "il doit rester allumé et déverrouillé pendant l'envoi.")
+        self.lbl_statut = QLabel(_T("Prêt. En arrière-plan, le téléphone reste libre ; en avant-plan, il doit rester allumé et déverrouillé pendant l'envoi."
+))
         self.lbl_statut.setStyleSheet("color: #aaaaaa; font-style: italic;")
         self.lbl_statut.setWordWrap(True)
         layout.addWidget(self.lbl_statut)
@@ -12209,30 +12210,30 @@ class DialogueSMS(QDialog):
         # téléphone, ancienne méthode, seule possible pour les photos). Sur
         # deux lignes : en une seule, la droite était coupée (20/11/2026).
         h_envoi = QHBoxLayout()
-        lbl_envoyer = QLabel("Envoyer avec le tél :")
+        lbl_envoyer = QLabel(_T('Envoyer avec le tél :'))
         h_envoi.addWidget(lbl_envoyer)
         h_actions = QHBoxLayout()
-        self.btn_lancer = QPushButton("ARRIÈRE-PLAN")
-        self.btn_lancer.setToolTip("Par l'appli COURRIER ADRIEN SMS : rien ne s'affiche, "
-                                   "le téléphone reste libre (proposée à l'installation si besoin)")
+        self.btn_lancer = QPushButton(_T('ARRIÈRE-PLAN'))
+        self.btn_lancer.setToolTip(_T("Par l'appli COURRIER ADRIEN SMS : rien ne s'affiche, le téléphone reste libre (proposée à l'installation si besoin)"
+))
         self.btn_lancer.clicked.connect(lambda: self._lancer("fond"))
-        self.btn_lancer_ecran = QPushButton("AVANT-PLAN")
-        self.btn_lancer_ecran.setToolTip("Courrier Adrien ouvre l'écran du téléphone et envoie "
-                                         "chaque SMS à votre place ; le téléphone est occupé")
+        self.btn_lancer_ecran = QPushButton(_T('AVANT-PLAN'))
+        self.btn_lancer_ecran.setToolTip(_T("Courrier Adrien ouvre l'écran du téléphone et envoie chaque SMS à votre place ; le téléphone est occupé"
+))
         self.btn_lancer_ecran.clicked.connect(lambda: self._lancer("ecran"))
         self.btn_pause = QPushButton("PAUSE")
         self.btn_pause.setEnabled(False)
         self.btn_pause.clicked.connect(self._pause)
-        self.btn_stop = QPushButton("ARRÊTER")
+        self.btn_stop = QPushButton(_T('ARRÊTER'))
         self.btn_stop.setEnabled(False)
         self.btn_stop.clicked.connect(self._stop)
-        self.btn_reprendre = QPushButton("REPRENDRE")
+        self.btn_reprendre = QPushButton(_T('REPRENDRE'))
         self.btn_reprendre.setEnabled(False)
         self.btn_reprendre.clicked.connect(self._reprendre_progression)
         # ABANDONNER (08/10/2026) : oublier définitivement un envoi interrompu
-        self.btn_abandonner = QPushButton("ABANDONNER")
+        self.btn_abandonner = QPushButton(_T('ABANDONNER'))
         self.btn_abandonner.setEnabled(False)
-        self.btn_abandonner.setToolTip("Oublier l'envoi interrompu (il ne pourra plus être repris)")
+        self.btn_abandonner.setToolTip(_T("Oublier l'envoi interrompu (il ne pourra plus être repris)"))
         self.btn_abandonner.clicked.connect(self._abandonner_progression)
         h_envoi.addWidget(self.btn_lancer)
         h_envoi.addWidget(self.btn_lancer_ecran)
@@ -12242,7 +12243,7 @@ class DialogueSMS(QDialog):
         # mode d'emploi à côté (20/11/2026, demandé)
         h_installer = QHBoxLayout()
         h_installer.addWidget(self.btn_installer_appli)
-        lbl_aide_installer = QLabel("Connectez le téléphone à COURRIER ADRIEN WINDOWS en cliquant sur TÉL.")
+        lbl_aide_installer = QLabel(_T('Connectez le téléphone à COURRIER ADRIEN WINDOWS en cliquant sur TÉL.'))
         lbl_aide_installer.setStyleSheet("color: #aaaaaa; font-style: italic;")
         h_installer.addWidget(lbl_aide_installer)
         h_installer.addStretch(1)
@@ -12261,7 +12262,7 @@ class DialogueSMS(QDialog):
 
         sep2 = QFrame(); sep2.setFrameShape(QFrame.Shape.HLine); sep2.setStyleSheet("color: #444;")
         layout.addWidget(sep2)
-        lbl_journal = QLabel("Journal d'envoi :")
+        lbl_journal = QLabel(_T("Journal d'envoi :"))
         lbl_journal.setStyleSheet("color: #888; font-size: 10px;")
         layout.addWidget(lbl_journal)
         self.journal = QTextEdit()
@@ -12274,13 +12275,13 @@ class DialogueSMS(QDialog):
         h_bas = QHBoxLayout()
         h_bas.setContentsMargins(20, 8, 20, 3)
         lbl_aide_envoi = QLabel(
-            "En avant-plan : téléphone verrouillé = pause, déverrouillez puis cliquez REPRENDRE.\n"
-            "Interruption : si vous fermez la fenêtre ou si l'envoi s'arrête, REPRENDRE repart\n"
-            "au bon endroit avec la même liste et le même message.")
+            _T("En avant-plan : téléphone verrouillé = pause, déverrouillez puis cliquez REPRENDRE.\nInterruption : si vous fermez la fenêtre ou si l'envoi s'arrête, REPRENDRE repart\nau bon endroit avec la même liste et le même message."
+
+))
         lbl_aide_envoi.setStyleSheet("color: #aaaaaa; font-style: italic;")
         h_bas.addWidget(lbl_aide_envoi, 1)
         h_bas.addSpacing(10)
-        btn_fermer = QPushButton("FERMER")
+        btn_fermer = QPushButton(_T('FERMER'))
         btn_fermer.clicked.connect(self.close)
         h_bas.addWidget(btn_fermer, 0, Qt.AlignmentFlag.AlignBottom)
         layout_gauche.addLayout(h_bas)
@@ -12299,10 +12300,10 @@ class DialogueSMS(QDialog):
         self.layout_pj_sms = QVBoxLayout()
         self.layout_pj_sms.setSpacing(6)
         layout_colonne.addLayout(self.layout_pj_sms)
-        self.lbl_image = QLabel("Avec une photo, le message part en MMS : données mobiles du téléphone "
-                                f"activées. Une photo par MMS : avec plusieurs photos, chacune part "
-                                f"dans son propre MMS ({NB_MAX_PHOTOS_SMS} au maximum ; jpg, png, gif, bmp, webp), "
-                                "réduite automatiquement.")
+        self.lbl_image = QLabel(_TF('Avec une photo, le message part en MMS : données mobiles du téléphone activées. Une photo par MMS : avec plusieurs photos, chacune part dans son propre MMS ({0} au maximum ; jpg, png, gif, bmp, webp), réduite automatiquement.', (NB_MAX_PHOTOS_SMS)
+
+
+))
         self.lbl_image.setStyleSheet("color: #777777; font-size: 10px; font-style: italic;")
         self.lbl_image.setWordWrap(True)
         layout_colonne.addWidget(self.lbl_image)
@@ -12317,15 +12318,15 @@ class DialogueSMS(QDialog):
     # -- destinataires --
     def _maj_compteurs(self):
         valides, invalides, doublons, fixes = analyser_destinataires_sms(self.champ_destinataires.text())
-        texte = f"{len(valides)} destinataire(s)"
+        texte = _TF('{0} destinataire(s)', (len(valides)))
         if fixes:
-            texte += (f" — {len(fixes)} fixe(s) écarté(s) (pas un portable) : "
+            texte += (_TF(' — {0} fixe(s) écarté(s) (pas un portable) : ', (len(fixes)))
                       + ", ".join(fixes[:3]) + ("…" if len(fixes) > 3 else ""))
         if doublons:
-            texte += (f" — {len(doublons)} doublon(s) écarté(s) (même numéro) : "
+            texte += (_TF(' — {0} doublon(s) écarté(s) (même numéro) : ', (len(doublons)))
                       + ", ".join(doublons[:3]) + ("…" if len(doublons) > 3 else ""))
         if invalides:
-            texte += f" — {len(invalides)} ignoré(s), numéro invalide : " + ", ".join(invalides[:3])
+            texte += _TF(' — {0} ignoré(s), numéro invalide : ', (len(invalides))) + ", ".join(invalides[:3])
             texte += "…" if len(invalides) > 3 else ""
         self.lbl_destinataires.setText(texte)
         self.lbl_destinataires.setWordWrap(True)
@@ -12337,19 +12338,19 @@ class DialogueSMS(QDialog):
             # MMS : une photo par MMS, le texte avec la 1re ; total réel affiché
             nb_dest = len(valides)
             total = nb_dest * nb_photos
-            texte = (f"{n} caractère(s) — 1 MMS (texte + photo) par destinataire" if nb_photos == 1
-                     else f"{n} caractère(s) — {nb_photos} photos → {nb_photos} MMS par destinataire")
+            texte = (_TF('{0} caractère(s) — 1 MMS (texte + photo) par destinataire', (n)) if nb_photos == 1
+                     else _TF('{0} caractère(s) — {1} photos → {2} MMS par destinataire', (n), (nb_photos), (nb_photos)))
             if nb_dest:
-                texte += (f", {total} MMS au total, environ "
-                          f"{duree_envoi_sms(total, nb_photos, self.spin_intervalle.value())}")
+                texte += (_TF(', {0} MMS au total, environ {1}', (total), (duree_envoi_sms(total, nb_photos, self.spin_intervalle.value()))
+))
             self.lbl_caracteres.setText(texte)
             self.lbl_caracteres.setStyleSheet("color: #e08080;" if total > SEUIL_ALERTE_MMS else
                                               "color: #e0a050;" if nb_photos > 1 else "color: #888;")
             return
-        texte = f"{n} caractère(s) — {nb_sms} SMS par destinataire" if n else ""
+        texte = _TF('{0} caractère(s) — {1} SMS par destinataire', (n), (nb_sms)) if n else ""
         if hors_gsm:
             # Pourquoi la limite tombe à 70 caractères par SMS
-            texte += (f"  (70 caractères par SMS à cause de : {' '.join(hors_gsm[:6])}"
+            texte += (_TF('  (70 caractères par SMS à cause de : {0}', (' '.join(hors_gsm[:6])))
                       + (" …" if len(hors_gsm) > 6 else "") + ")")
         self.lbl_caracteres.setText(texte)
         self.lbl_caracteres.setStyleSheet("color: #e0a050;" if nb_sms > 1 else "color: #888;")
@@ -12398,11 +12399,11 @@ class DialogueSMS(QDialog):
                 par_dossier.setdefault(c.get("dossier", ""), []).append(c)
         dossiers = sorted((d for d in par_dossier if d), key=cle_tri_alpha)
         if not dossiers:
-            QMessageBox.warning(self, "SMS", "Aucun groupe du carnet ne contient de téléphone portable.")
+            QMessageBox.warning(self, "SMS", _T('Aucun groupe du carnet ne contient de téléphone portable.'))
             return
         libelles = [f"{d}  ({len(par_dossier[d])})" for d in dossiers]
-        choix, ok = QInputDialog.getItem(self, "Groupe d'adresses",
-                                         "Envoyer le SMS au groupe :", libelles, 0, False)
+        choix, ok = QInputDialog.getItem(self, _T("Groupe d'adresses"),
+                                         _T('Envoyer le SMS au groupe :'), libelles, 0, False)
         if not ok:
             return
         dossier = dossiers[libelles.index(choix)]
@@ -12412,7 +12413,7 @@ class DialogueSMS(QDialog):
 
     def _charger_csv(self):
         from PySide6.QtWidgets import QFileDialog, QMessageBox
-        chemin, _ = QFileDialog.getOpenFileName(self, "Charger la liste CSV", DOSSIER_APP,
+        chemin, _ = QFileDialog.getOpenFileName(self, _T('Charger la liste CSV'), DOSSIER_APP,
                                                 "CSV (*.csv *.txt)")
         if not chemin:
             return
@@ -12433,9 +12434,9 @@ class DialogueSMS(QDialog):
             idx_nom = next((i for i, c in enumerate(entete) if c in ("nom", "name")), None)
             if idx_tel is None and any(c in noms_colonne_fixe for c in entete):
                 QMessageBox.warning(self, "SMS",
-                                    "Ce fichier n'a pas de colonne Portable ou Mobile.\n\n"
-                                    "La colonne Téléphone n'est pas utilisée : elle peut "
-                                    "contenir des numéros fixes, qui ne reçoivent pas les SMS.")
+                                    _T("Ce fichier n'a pas de colonne Portable ou Mobile.\n\nLa colonne Téléphone n'est pas utilisée : elle peut contenir des numéros fixes, qui ne reçoivent pas les SMS."
+
+))
                 return
             for champs in (lignes[1:] if idx_tel is not None else lignes):
                 if idx_tel is not None:
@@ -12451,7 +12452,7 @@ class DialogueSMS(QDialog):
             QMessageBox.critical(self, "SMS", str(e))
             return
         if not liste:
-            QMessageBox.warning(self, "SMS", "Aucun numéro de téléphone trouvé dans ce fichier.")
+            QMessageBox.warning(self, "SMS", _T('Aucun numéro de téléphone trouvé dans ce fichier.'))
             return
         self._remplir_destinataires(liste)
 
@@ -12462,14 +12463,14 @@ class DialogueSMS(QDialog):
         plusieurs onglets utilisables, on choisit lequel (un export Excel du
         carnet a un onglet par dossier)."""
         from PySide6.QtWidgets import QFileDialog, QMessageBox, QInputDialog
-        chemin, _ = QFileDialog.getOpenFileName(self, "Charger un classeur Excel", DOSSIER_APP,
-                                                "Classeur Excel (*.xlsx *.xlsm *.xls)")
+        chemin, _ = QFileDialog.getOpenFileName(self, _T('Charger un classeur Excel'), DOSSIER_APP,
+                                                _T('Classeur Excel (*.xlsx *.xlsm *.xls)'))
         if not chemin:
             return
         try:
             feuilles = _lire_classeur(chemin)
         except Exception as e:
-            QMessageBox.critical(self, "SMS", f"Impossible de lire le classeur :\n{e}")
+            QMessageBox.critical(self, "SMS", _TF('Impossible de lire le classeur :\n{0}', (e)))
             return
         utilisables, fixes_seuls = [], []
         for titre, lignes in feuilles:
@@ -12491,19 +12492,19 @@ class DialogueSMS(QDialog):
             if liste:
                 utilisables.append((titre, liste))
         if not utilisables:
-            message = "Aucune colonne Portable ou Mobile avec des numéros dans ce classeur."
+            message = _T('Aucune colonne Portable ou Mobile avec des numéros dans ce classeur.')
             if fixes_seuls:
-                message += ("\n\nLa colonne Téléphone n'est pas utilisée : elle peut contenir "
-                            "des numéros fixes, qui ne reçoivent pas les SMS.")
+                message += (_T("\n\nLa colonne Téléphone n'est pas utilisée : elle peut contenir des numéros fixes, qui ne reçoivent pas les SMS."
+))
             QMessageBox.warning(self, "SMS", message)
             return
         # Onglet récapitulatif d'un export du carnet : proposé en dernier
-        utilisables.sort(key=lambda o: o[0].strip().upper() == "TOUS LES CONTACTS")
+        utilisables.sort(key=lambda o: o[0].strip().upper() == _TE('TOUS LES CONTACTS'))
         if len(utilisables) == 1:
             liste = utilisables[0][1]
         else:
             libelles = [f"{t}  ({len(l)})" for t, l in utilisables]
-            choix, ok = QInputDialog.getItem(self, "Classeur Excel", "Envoyer le SMS aux contacts de l'onglet :",
+            choix, ok = QInputDialog.getItem(self, _T('Classeur Excel'), _T("Envoyer le SMS aux contacts de l'onglet :"),
                                              libelles, 0, False)
             if not ok:
                 return
@@ -12515,8 +12516,8 @@ class DialogueSMS(QDialog):
     def _choisir_image(self):
         from PySide6.QtWidgets import QFileDialog
         chemins, _ = QFileDialog.getOpenFileNames(
-            self, "Photos à joindre", os.path.expanduser("~"),
-            "Photos (*.jpg *.jpeg *.png *.gif *.bmp *.webp);;Tous les fichiers (*.*)")
+            self, _T('Photos à joindre'), os.path.expanduser("~"),
+            _T('Photos (*.jpg *.jpeg *.png *.gif *.bmp *.webp);;Tous les fichiers (*.*)'))
         if chemins:
             self._joindre_fichiers(chemins)
 
@@ -12531,15 +12532,15 @@ class DialogueSMS(QDialog):
         photos = [c for c in photos if os.path.basename(c) not in illisibles and c not in self.photos]
         if refuses:
             QMessageBox.warning(self, "SMS",
-                                "Seules les photos peuvent être envoyées par MMS "
-                                "(jpg, png, gif, bmp, webp).\n\nNon joint : " + ", ".join(refuses)
-                                + "\n\nPour un PDF, une vidéo ou un document, envoyez plutôt un mail.")
+                                _T('Seules les photos peuvent être envoyées par MMS (jpg, png, gif, bmp, webp).\n\nNon joint : '
+) + ", ".join(refuses)
+                                + _T('\n\nPour un PDF, une vidéo ou un document, envoyez plutôt un mail.'))
         if illisibles:
-            QMessageBox.warning(self, "SMS", "Image illisible, non jointe : " + ", ".join(illisibles))
+            QMessageBox.warning(self, "SMS", _T('Image illisible, non jointe : ') + ", ".join(illisibles))
         place = NB_MAX_PHOTOS_SMS - len(self.photos)
         if len(photos) > place:
-            QMessageBox.information(self, "SMS", f"{NB_MAX_PHOTOS_SMS} photos au maximum : "
-                                                 f"{len(photos) - max(place, 0)} photo(s) non jointe(s).")
+            QMessageBox.information(self, "SMS", _TF('{0} photos au maximum : {1} photo(s) non jointe(s).', (NB_MAX_PHOTOS_SMS), (len(photos) - max(place, 0))
+))
             photos = photos[:max(place, 0)]
         if photos:
             self._definir_photos(self.photos + photos)
@@ -12555,7 +12556,7 @@ class DialogueSMS(QDialog):
         for chemin in self.photos:
             nom = os.path.basename(chemin)
             taille_o = os.path.getsize(chemin)
-            taille = f"{taille_o // 1024} Ko" if taille_o < 1024 * 1024 else f"{taille_o / (1024 * 1024):.1f} Mo"
+            taille = _TF('{0} Ko', (taille_o // 1024)) if taille_o < 1024 * 1024 else _TF('{0} Mo', f"""{taille_o / (1024 * 1024):.1f}""")
             pastille = QWidget()
             pastille.setObjectName("pastille_pj")
             pastille.setStyleSheet("#pastille_pj { background-color: #2f2f2f; border: 1px solid #5a5a5a; "
@@ -12576,7 +12577,7 @@ class DialogueSMS(QDialog):
             lbl_nom.setStyleSheet("color: #dddddd; font-size: 10px;")
             lbl_nom.setMaximumWidth(110)
             vbox.addWidget(lbl_nom)
-            lbl_taille = QLabel(f"{taille} → réduite à 300 Ko max" if taille_o > TAILLE_MAX_IMAGE_MMS else taille)
+            lbl_taille = QLabel(_TF('{0} → réduite à 300 Ko max', (taille)) if taille_o > TAILLE_MAX_IMAGE_MMS else taille)
             lbl_taille.setStyleSheet("color: #888888; font-size: 9px;")
             lbl_taille.setWordWrap(True)
             vbox.addWidget(lbl_taille)
@@ -12584,7 +12585,7 @@ class DialogueSMS(QDialog):
             retirer = QLabel("X")
             retirer.setFixedSize(18, 18)
             retirer.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            retirer.setToolTip("Retirer cette photo")
+            retirer.setToolTip(_T('Retirer cette photo'))
             retirer.setCursor(Qt.CursorShape.PointingHandCursor)
             retirer.setStyleSheet("QLabel { background-color: #e04040; color: white; border-radius: 9px; "
                                   "font-size: 10px; font-weight: bold; }")
@@ -12607,9 +12608,9 @@ class DialogueSMS(QDialog):
         self.btn_lancer_ecran.setEnabled(actif)
         self.btn_lancer.setEnabled(actif and not self.photos and installee)
         self.btn_lancer.setToolTip(
-            "Avec des photos (MMS), seul l'envoi en avant-plan est possible" if self.photos else
-            "Par l'appli COURRIER ADRIEN SMS : rien ne s'affiche, le téléphone reste libre" if installee else
-            "Installez d'abord l'appli avec INSTALLER L'APPLI SMS ARRIÈRE-PLAN")
+            _T("Avec des photos (MMS), seul l'envoi en avant-plan est possible") if self.photos else
+            _T("Par l'appli COURRIER ADRIEN SMS : rien ne s'affiche, le téléphone reste libre") if installee else
+            _T("Installez d'abord l'appli avec INSTALLER L'APPLI SMS ARRIÈRE-PLAN"))
 
     def _verifier_appli_a_l_ouverture(self):
         """Téléphone déjà relié à l'ouverture de la fenêtre : on regarde si
@@ -12667,33 +12668,33 @@ class DialogueSMS(QDialog):
             analyser_destinataires_sms(self.champ_destinataires.text())[0])
         message = self.champ_message.toPlainText().strip()
         if not destinataires:
-            QMessageBox.warning(self, "SMS", "Indiquez au moins un numéro de téléphone.")
+            QMessageBox.warning(self, "SMS", _T('Indiquez au moins un numéro de téléphone.'))
             return
         if not message and not self.photos:
-            QMessageBox.warning(self, "SMS", "Le message est vide.")
+            QMessageBox.warning(self, "SMS", _T('Le message est vide.'))
             return
         nb_photos = len(self.photos)
         total_mms = len(destinataires) * nb_photos
         if not nb_photos:
-            genre = "ce SMS"
+            genre = _T('ce SMS')
         elif nb_photos == 1:
-            genre = "ce MMS (texte + photo)"
+            genre = _T('ce MMS (texte + photo)')
         else:
-            genre = (f"ces {nb_photos} MMS par personne (texte + 1re photo, puis une photo par MMS), "
-                     f"soit {total_mms} MMS au total,")
+            genre = (_TF('ces {0} MMS par personne (texte + 1re photo, puis une photo par MMS), soit {1} MMS au total,', (nb_photos), (total_mms)
+))
         alerte = ""
         if total_mms > SEUIL_ALERTE_MMS:
-            alerte = (f"\n\n⚠ {total_mms} MMS au total : l'opérateur risque de bloquer "
-                      "temporairement la ligne. Envisagez moins de photos, ou un lien vers un "
-                      "album dans le texte.")
+            alerte = (_TF("\n\n⚠ {0} MMS au total : l'opérateur risque de bloquer temporairement la ligne. Envisagez moins de photos, ou un lien vers un album dans le texte.", (total_mms)
+
+))
         if QMessageBox.question(
                 self, "SMS",
-                f"Envoyer {genre} à {len(destinataires)} destinataire(s) depuis le téléphone ?\n\n"
-                + ("Envoi en arrière-plan par l'appli COURRIER ADRIEN SMS : "
-                   "le téléphone reste libre." if mode == "fond" else
-                   "Envoi par l'écran du téléphone : il doit rester allumé et "
-                   "déverrouillé pendant l'envoi.")
-                + ("\nLes données mobiles du téléphone doivent être activées (MMS)." if nb_photos else "")
+                _TF('Envoyer {0} à {1} destinataire(s) depuis le téléphone ?\n\n', (genre), (len(destinataires)))
+                + (_T("Envoi en arrière-plan par l'appli COURRIER ADRIEN SMS : le téléphone reste libre."
+) if mode == "fond" else
+                   _T("Envoi par l'écran du téléphone : il doit rester allumé et déverrouillé pendant l'envoi."
+))
+                + (_T('\nLes données mobiles du téléphone doivent être activées (MMS).') if nb_photos else "")
                 + alerte
         ) != QMessageBox.StandardButton.Yes:
             return
@@ -12724,7 +12725,7 @@ class DialogueSMS(QDialog):
         from PySide6.QtWidgets import QMessageBox
         livree = version_appli_sms_livree()
         if not livree:
-            QMessageBox.warning(self, "SMS", "Le fichier de l'appli COURRIER ADRIEN SMS est introuvable :\n"
+            QMessageBox.warning(self, "SMS", _T("Le fichier de l'appli COURRIER ADRIEN SMS est introuvable :\n")
                                 + CHEMIN_APK_APPLI_SMS)
             return
         self.btn_installer_appli.setEnabled(False)
@@ -12735,20 +12736,20 @@ class DialogueSMS(QDialog):
             self._activer_lancement(self.btn_lancer_ecran.isEnabled())
 
         def _connecte(serie):
-            self.lbl_statut.setText("Vérification de l'appli sur le téléphone…")
+            self.lbl_statut.setText(_T("Vérification de l'appli sur le téléphone…"))
             self.lbl_statut.setStyleSheet("color: #e0a050;")
             self._en_fond(lambda: etat_appli_sms(serie), lambda r: _etat(serie, *r))
 
         def _etat(serie, etat, version):
             if etat == "prete" and version == livree:
                 _rendre()
-                self.lbl_statut.setText("Prêt.")
+                self.lbl_statut.setText(_T('Prêt.'))
                 self.lbl_statut.setStyleSheet("color: #aaaaaa; font-style: italic;")
-                QMessageBox.information(self, "SMS", f"COURRIER ADRIEN SMS est déjà installée sur le "
-                                                     f"téléphone et à jour (version {version}).")
+                QMessageBox.information(self, "SMS", _TF('COURRIER ADRIEN SMS est déjà installée sur le téléphone et à jour (version {0}).', (version)
+))
                 return
-            quoi = (f"Mise à jour de COURRIER ADRIEN SMS ({version} → {livree})"
-                    if etat != "absente" else f"Installation de COURRIER ADRIEN SMS {livree}")
+            quoi = (_TF('Mise à jour de COURRIER ADRIEN SMS ({0} → {1})', (version), (livree))
+                    if etat != "absente" else _TF('Installation de COURRIER ADRIEN SMS {0}', (livree)))
             self._installer_puis(serie, quoi, lambda ok: _rendre())
 
         self._avec_telephone(_connecte, si_echec=_rendre)
@@ -12756,21 +12757,21 @@ class DialogueSMS(QDialog):
     def _installer_puis(self, serie, quoi, suite):
         """Installe l'appli (quelques secondes), note le résultat, puis suite(True/False)."""
         from PySide6.QtWidgets import QMessageBox
-        self.journal.append(f"{quoi} sur le téléphone…")
-        self.lbl_statut.setText(f"{quoi}… (quelques secondes, rien à toucher sur le téléphone)")
+        self.journal.append(_TF('{0} sur le téléphone…', (quoi)))
+        self.lbl_statut.setText(_TF('{0}… (quelques secondes, rien à toucher sur le téléphone)', (quoi)))
         self.lbl_statut.setStyleSheet("color: #e0a050;")
 
         def _fini(resultat):
             if resultat is True:
-                self.journal.append("✓ COURRIER ADRIEN SMS est prête : les SMS peuvent partir en arrière-plan.")
-                self.lbl_statut.setText("COURRIER ADRIEN SMS installée.")
+                self.journal.append(_T('✓ COURRIER ADRIEN SMS est prête : les SMS peuvent partir en arrière-plan.'))
+                self.lbl_statut.setText(_T('COURRIER ADRIEN SMS installée.'))
                 self.lbl_statut.setStyleSheet("color: #80c080;")
                 suite(True)
             else:
-                self.journal.append(f"✗ Installation de COURRIER ADRIEN SMS : {resultat}")
-                self.lbl_statut.setText("Installation de l'appli impossible.")
+                self.journal.append(_TF('✗ Installation de COURRIER ADRIEN SMS : {0}', (resultat)))
+                self.lbl_statut.setText(_T("Installation de l'appli impossible."))
                 self.lbl_statut.setStyleSheet("color: #e08080;")
-                QMessageBox.warning(self, "SMS", f"Installation de COURRIER ADRIEN SMS impossible :\n{resultat}")
+                QMessageBox.warning(self, "SMS", _TF('Installation de COURRIER ADRIEN SMS impossible :\n{0}', (resultat)))
                 suite(False)
 
         self._en_fond(lambda: installer_appli_sms(serie), _fini)
@@ -12788,7 +12789,7 @@ class DialogueSMS(QDialog):
             try:
                 preparer_image_mms(photo, prete)
             except Exception as e:
-                QMessageBox.warning(self, "SMS", f"Impossible de préparer la photo {os.path.basename(photo)} :\n{e}")
+                QMessageBox.warning(self, "SMS", _TF('Impossible de préparer la photo {0} :\n{1}', (os.path.basename(photo)), (e)))
                 return
             pretes.append(prete)
         par_destinataire = max(1, len(photos))
@@ -12796,10 +12797,10 @@ class DialogueSMS(QDialog):
         self.btn_installer_appli.setEnabled(False)
         self.btn_reprendre.setEnabled(False)
         self.btn_abandonner.setEnabled(False)
-        self.lbl_statut.setText("Connexion au téléphone…")
+        self.lbl_statut.setText(_T('Connexion au téléphone…'))
         self.lbl_statut.setStyleSheet("color: #e0a050;")
 
-        def _echec(texte="Téléphone introuvable."):
+        def _echec(texte=_T('Téléphone introuvable.')):
             self._activer_lancement(True)
             self.btn_installer_appli.setEnabled(True)
             self.lbl_statut.setText(texte)
@@ -12814,7 +12815,7 @@ class DialogueSMS(QDialog):
                 return
             # En arrière-plan (20/11/2026) : l'appli doit être là et à jour ;
             # sinon on propose de l'installer (APK livré avec COURRIER).
-            self.lbl_statut.setText("Vérification de l'appli sur le téléphone…")
+            self.lbl_statut.setText(_T("Vérification de l'appli sur le téléphone…"))
             self._en_fond(lambda: etat_appli_sms(serie), lambda r: _verifie(serie, *r))
 
         def _verifie(serie, etat, version):
@@ -12825,35 +12826,35 @@ class DialogueSMS(QDialog):
                 return
             if etat == "absente":
                 if not livree:
-                    QMessageBox.warning(self, "SMS", "L'appli COURRIER ADRIEN SMS n'est pas sur le téléphone "
-                                                     "et son fichier est introuvable :\n" + CHEMIN_APK_APPLI_SMS
-                                        + "\n\nUtilisez AVANT-PLAN.")
-                    _echec("Envoi annulé.")
+                    QMessageBox.warning(self, "SMS", _T("L'appli COURRIER ADRIEN SMS n'est pas sur le téléphone et son fichier est introuvable :\n"
+) + CHEMIN_APK_APPLI_SMS
+                                        + _T('\n\nUtilisez AVANT-PLAN.'))
+                    _echec(_T('Envoi annulé.'))
                     return
                 if QMessageBox.question(
                         self, "SMS",
-                        "L'appli COURRIER ADRIEN SMS n'est pas encore sur le téléphone.\n\n"
-                        "L'installer maintenant ? Cela prend quelques secondes, il n'y a rien à "
-                        "toucher sur le téléphone. Ensuite l'envoi démarre en arrière-plan."
+                        _T("L'appli COURRIER ADRIEN SMS n'est pas encore sur le téléphone.\n\nL'installer maintenant ? Cela prend quelques secondes, il n'y a rien à toucher sur le téléphone. Ensuite l'envoi démarre en arrière-plan."
+
+)
                 ) != QMessageBox.StandardButton.Yes:
-                    _echec("Envoi annulé. AVANT-PLAN marche sans l'appli.")
+                    _echec(_T("Envoi annulé. AVANT-PLAN marche sans l'appli."))
                     return
-                quoi = f"Installation de COURRIER ADRIEN SMS {livree}"
+                quoi = _TF('Installation de COURRIER ADRIEN SMS {0}', (livree))
             elif etat == "prete":
-                quoi = f"Mise à jour de COURRIER ADRIEN SMS ({version} → {livree})"
+                quoi = _TF('Mise à jour de COURRIER ADRIEN SMS ({0} → {1})', (version), (livree))
             else:
-                QMessageBox.warning(self, "SMS", "COURRIER ADRIEN SMS n'a pas l'autorisation d'envoyer des SMS.\n\n"
-                                                 "Ouvrez-la sur le téléphone et touchez « Autoriser l'envoi de SMS », "
-                                                 "ou utilisez AVANT-PLAN.")
-                _echec("Envoi annulé.")
+                QMessageBox.warning(self, "SMS", _T("COURRIER ADRIEN SMS n'a pas l'autorisation d'envoyer des SMS.\n\nOuvrez-la sur le téléphone et touchez « Autoriser l'envoi de SMS », ou utilisez AVANT-PLAN."
+
+))
+                _echec(_T('Envoi annulé.'))
                 return
             self._installer_puis(serie, quoi, lambda ok: _lancer_envoi(serie, True) if ok
-                                 else _echec("Envoi annulé : appli non installée."))
+                                 else _echec(_T('Envoi annulé : appli non installée.')))
 
         def _lancer_envoi(serie, arriere_plan):
             if arriere_plan:
-                self.journal.append("Envoi en arrière-plan par COURRIER ADRIEN SMS : "
-                                    "le téléphone reste libre.")
+                self.journal.append(_T('Envoi en arrière-plan par COURRIER ADRIEN SMS : le téléphone reste libre.'
+))
             else:
                 afficher_ecran_telephone(serie, self)
             self.progress.setMaximum(len(destinataires) * par_destinataire)
@@ -12870,7 +12871,7 @@ class DialogueSMS(QDialog):
             self.btn_pause.setText("PAUSE")
             self.btn_pause.setEnabled(True)
             self.btn_stop.setEnabled(True)
-            self.lbl_statut.setText("Envoi en cours…")
+            self.lbl_statut.setText(_T('Envoi en cours…'))
             self.lbl_statut.setStyleSheet("color: #80c080;")
 
         if mode == "ecran":
@@ -12887,12 +12888,12 @@ class DialogueSMS(QDialog):
         if t._pause:
             t.reprendre()
             self.btn_pause.setText("PAUSE")
-            self.lbl_statut.setText("Envoi en cours…")
+            self.lbl_statut.setText(_T('Envoi en cours…'))
             self.lbl_statut.setStyleSheet("color: #80c080;")
         else:
             t.pause()
-            self.btn_pause.setText("REPRENDRE")
-            self.lbl_statut.setText("En pause.")
+            self.btn_pause.setText(_T('REPRENDRE'))
+            self.lbl_statut.setText(_T('En pause.'))
             self.lbl_statut.setStyleSheet("color: #e0a050;")
 
     def _stop(self):
@@ -12902,7 +12903,7 @@ class DialogueSMS(QDialog):
         self.btn_stop.setEnabled(False)
 
     def _on_pause_forcee(self, raison):
-        self.btn_pause.setText("REPRENDRE")
+        self.btn_pause.setText(_T('REPRENDRE'))
         self.lbl_statut.setText("⚠ " + raison)
         self.lbl_statut.setStyleSheet("color: #e08080;")
         self.journal.append(f"⏸ {raison.splitlines()[0]}")
@@ -12913,11 +12914,11 @@ class DialogueSMS(QDialog):
 
     def _on_progress(self, traites, total):
         self.progress.setValue(traites)
-        self.lbl_statut.setText(f"Envoi en cours : {traites}/{total} message(s) — reste ~"
-                                f"{duree_envoi_sms(total - traites, len(self.photos), self.spin_intervalle.value())}")
+        self.lbl_statut.setText(_TF('Envoi en cours : {0}/{1} message(s) — reste ~{2}', (traites), (total), (duree_envoi_sms(total - traites, len(self.photos), self.spin_intervalle.value()))
+))
 
     def _on_countdown(self, sec):
-        self.lbl_countdown.setText(f"Prochain message dans {sec}s" if sec > 0 else "Envoi en cours…")
+        self.lbl_countdown.setText(_TF('Prochain message dans {0}s', (sec)) if sec > 0 else _T('Envoi en cours…'))
 
     def _on_fini(self, msg):
         self.lbl_statut.setText(msg)
@@ -12928,7 +12929,7 @@ class DialogueSMS(QDialog):
         self.btn_stop.setEnabled(False)
         self.journal.append(f"\n✅ {msg}")
         self.lbl_countdown.setText("")
-        if msg.startswith("Terminé"):
+        if msg.startswith(_TV('Terminé')):
             try:
                 os.remove(FICHIER_PROGRESSION_SMS)
             except OSError:
@@ -12948,18 +12949,18 @@ class DialogueSMS(QDialog):
             self.btn_reprendre.setEnabled(True)
             self.btn_abandonner.setEnabled(True)
             ou = f"{index + 1}/{total}" + (f", photo {photo + 1}" if photo else "")
-            self.btn_reprendre.setToolTip(f"Reprendre au destinataire {ou}")
-            self.lbl_statut.setText(f"⚠ Envoi de SMS interrompu (reprise au destinataire {ou}) — "
-                                    "cliquez REPRENDRE, ou ABANDONNER pour l'oublier")
+            self.btn_reprendre.setToolTip(_TF('Reprendre au destinataire {0}', (ou)))
+            self.lbl_statut.setText(_TF("⚠ Envoi de SMS interrompu (reprise au destinataire {0}) — cliquez REPRENDRE, ou ABANDONNER pour l'oublier", (ou)
+))
             self.lbl_statut.setStyleSheet("color: #e08080;")
 
     def _abandonner_progression(self):
         from PySide6.QtWidgets import QMessageBox
         if QMessageBox.question(
                 self, "SMS",
-                "Abandonner définitivement l'envoi interrompu ?\n\n"
-                "Les SMS déjà partis restent envoyés ; les autres ne seront pas "
-                "envoyés et l'envoi ne pourra plus être repris."
+                _T("Abandonner définitivement l'envoi interrompu ?\n\nLes SMS déjà partis restent envoyés ; les autres ne seront pas envoyés et l'envoi ne pourra plus être repris."
+
+)
         ) != QMessageBox.StandardButton.Yes:
             return
         try:
@@ -12969,9 +12970,9 @@ class DialogueSMS(QDialog):
         self.btn_reprendre.setEnabled(False)
         self.btn_abandonner.setEnabled(False)
         self.progress.setValue(0)
-        self.lbl_statut.setText("Envoi interrompu abandonné. Prêt.")
+        self.lbl_statut.setText(_T('Envoi interrompu abandonné. Prêt.'))
         self.lbl_statut.setStyleSheet("color: #aaaaaa; font-style: italic;")
-        self.journal.append("✖ Envoi interrompu abandonné.")
+        self.journal.append(_T('✖ Envoi interrompu abandonné.'))
 
     def _reprendre_progression(self):
         try:
@@ -12987,21 +12988,21 @@ class DialogueSMS(QDialog):
         manquantes = [p for p in photos if not os.path.exists(p)]
         if manquantes:
             from PySide6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "SMS", "Photo(s) de cet envoi introuvable(s) :\n"
+            QMessageBox.warning(self, "SMS", _T('Photo(s) de cet envoi introuvable(s) :\n')
                                 + "\n".join(manquantes)
-                                + "\n\nRemettez-les à cet endroit, ou ABANDONNER l'envoi.")
+                                + _T("\n\nRemettez-les à cet endroit, ou ABANDONNER l'envoi."))
             return
         self._remplir_destinataires(destinataires)
         self.champ_message.setPlainText(message)
         self._definir_photos(photos)
-        self.journal.append(f"\n--- Reprise au destinataire {index + 1}/{len(destinataires)}"
+        self.journal.append(_TF('\n--- Reprise au destinataire {0}/{1}', (index + 1), (len(destinataires)))
                             + (f", photo {photo + 1}/{len(photos)}" if photo else "") + " ---")
         self._demarrer(destinataires, message, index, photos, photo)
 
     def closeEvent(self, event):
         from PySide6.QtWidgets import QMessageBox
         if self.thread_envoi and self.thread_envoi.isRunning():
-            if QMessageBox.question(self, "SMS", "Un envoi est en cours. L'arrêter et fermer ?"
+            if QMessageBox.question(self, "SMS", _T("Un envoi est en cours. L'arrêter et fermer ?")
                                     ) != QMessageBox.StandardButton.Yes:
                 event.ignore()
                 return
@@ -13186,17 +13187,17 @@ COLONNES_EMAIL = ("email", "e-mail", "adresse courriel", "courriel",
 # 2e adresse mail d'un contact (16/11/2026, demandé : certaines personnes en ont deux)
 COLONNES_EMAIL2 = ("email 2", "e-mail 2", "mail 2", "email2", "courriel 2", "adresse email 2",
                    "adresse e-mail 2", "deuxième email", "deuxieme email", "autre email")
-COLONNES_DOSSIER = ("groupe", "dossier", "catégorie", "categorie", "folder")
+COLONNES_DOSSIER = ("groupe", "group", "dossier", "catégorie", "categorie", "folder")
 COLONNES_PORTABLE = ("téléphone portable", "telephone portable", "portable",
                      "mobile", "téléphone mobile", "telephone mobile", "mobile phone",
                      "tél portable", "tel portable", "tél. portable",
                      "tél mobile", "tel mobile", "tél. mobile")
-COLONNES_FIXE = ("téléphone fixe", "telephone fixe", "fixe",
+COLONNES_FIXE = ("téléphone fixe", "landline", "landline phone", "home phone", "telephone fixe", "fixe",
                  "tél fixe", "tel fixe", "tél. fixe",
                  "téléphone", "telephone", "tél", "tel", "phone")
 # Champs ajoutés le 17/10/2026 (import des contacts du téléphone) : les
 # numéros au-delà d'un fixe et d'un portable, et les notes du contact
-COLONNES_AUTRES_TEL = ("autres téléphones", "autres telephones", "autres numéros",
+COLONNES_AUTRES_TEL = ("autres téléphones", "other phones", "autres telephones", "autres numéros",
                        "autres numeros", "autre téléphone", "autre telephone")
 COLONNES_NOTES = ("notes", "note", "remarques", "remarque", "commentaire", "commentaires")
 
@@ -13281,7 +13282,7 @@ def importer_csv_carnet(chemin):
         with open(chemin, "r", encoding=encodage, newline="") as f:
             premiere_ligne = f.readline().strip()
     except Exception as e:
-        return 0, f"Impossible de lire le fichier : {e}"
+        return 0, _TF('Impossible de lire le fichier : {0}', (e))
 
     colonnes_entete = [c.strip().strip('"') for c in premiere_ligne.split(",")]
     if colonnes_entete[:2] == ["Nom", "Adresse courriel"]:
@@ -13296,7 +13297,7 @@ def importer_csv_carnet(chemin):
         dossiers_importes, contacts_importes = _parser_csv_generique(chemin, encodage, separateur)
 
     if not contacts_importes:
-        return 0, "Aucun contact exploitable trouvé dans ce fichier."
+        return 0, _T('Aucun contact exploitable trouvé dans ce fichier.')
 
     carnet = charger_carnet()
     dossiers_existants = set(carnet.get("dossiers", []))
@@ -13344,8 +13345,8 @@ def exporter_csv_carnet(chemin, contacts):
     détecte correctement l'encodage."""
     with open(chemin, "w", encoding="utf-8-sig", newline="") as f:
         ecrivain = csv.writer(f)
-        ecrivain.writerow(["Nom", "Email", "Email 2", "Groupe", "Téléphone fixe", "Téléphone portable",
-                           "Autres téléphones", "Notes"])
+        ecrivain.writerow([_T('Nom', 'Name'), "Email", "Email 2", _T('Groupe', 'Group'), _T('Téléphone fixe', 'Landline'), _T('Téléphone portable', 'Mobile phone'),
+                           _T('Autres téléphones', 'Other phones'), "Notes"])
         for c in contacts:
             ecrivain.writerow([c.get("nom", ""), c.get("email", ""), c.get("email2", ""), c.get("dossier", ""),
                                c.get("fixe", ""), c.get("portable", ""),
@@ -13365,7 +13366,7 @@ def exporter_excel_carnet(chemin, carnet):
 
     def _nom_onglet(nom):
         # Excel : 31 caractères au plus, sans : \ / ? * [ ], et unique
-        nom = re.sub(r"[:\\/?*\[\]]", "-", nom).strip("' ") or "SANS NOM"
+        nom = re.sub(r"[:\\/?*\[\]]", "-", nom).strip("' ") or _T('SANS NOM')
         base, n = nom[:31], 2
         nom = base
         while nom.lower() in noms_pris:
@@ -13375,22 +13376,22 @@ def exporter_excel_carnet(chemin, carnet):
         return nom
 
     def _onglet(nom, liste, avec_dossier):
-        colonnes = (["Nom", "Email", "Email 2", "Téléphone fixe", "Téléphone portable", "Autres téléphones", "Notes"]
-                    + (["Groupe"] if avec_dossier else []))
+        colonnes = ([_T('Nom', 'Name'), "Email", "Email 2", _T('Téléphone fixe', 'Landline'), _T('Téléphone portable', 'Mobile phone'), _T('Autres téléphones', 'Other phones'), "Notes"]
+                    + ([_T('Groupe', 'Group')] if avec_dossier else []))
         lignes = [[c.get("nom", ""), c.get("email", ""), c.get("email2", ""), c.get("fixe", ""), c.get("portable", ""),
                    c.get("autres_tel", ""), c.get("notes", "")]
                   + ([c.get("dossier", "")] if avec_dossier else []) for c in liste]
         largeurs = [min(60, max([len(t)] + [len(l[i]) for l in lignes]) + 2) for i, t in enumerate(colonnes)]
         return _nom_onglet(nom), colonnes, lignes, largeurs
 
-    onglets = [_onglet("TOUS LES CONTACTS", contacts, True)]
+    onglets = [_onglet(_T('TOUS LES CONTACTS'), contacts, True)]
     par_dossier = {}
     for c in contacts:
         par_dossier.setdefault(c.get("dossier", "") or "", []).append(c)
     dossiers = sorted(set(carnet.get("dossiers", [])) | set(par_dossier), key=cle_tri_alpha)
     for d in dossiers:
         if par_dossier.get(d):  # dossier vide : pas d'onglet
-            onglets.append(_onglet(d.upper() if d else "SANS GROUPE", par_dossier[d], False))
+            onglets.append(_onglet(d.upper() if d else _T('SANS GROUPE'), par_dossier[d], False))
 
     if chemin.lower().endswith(".xls"):
         import xlwt
@@ -13619,14 +13620,14 @@ def importer_excel_carnet(chemin):
     try:
         feuilles = _lire_classeur(chemin)  # [(titre, [ligne, ...]), ...]
     except ImportError:
-        return 0, 0, "Lecture des fichiers .xls impossible : module xlrd absent."
+        return 0, 0, _T('Lecture des fichiers .xls impossible : module xlrd absent.')
     except Exception as e:
-        return 0, 0, f"Impossible de lire le classeur : {e}"
+        return 0, 0, _TF('Impossible de lire le classeur : {0}', (e))
 
     _texte, _numero = texte_cellule_excel, numero_cellule_excel
 
     if len(feuilles) > 1:
-        feuilles = [f for f in feuilles if f[0].strip().upper() != "TOUS LES CONTACTS"]
+        feuilles = [f for f in feuilles if f[0].strip().upper() != _TE('TOUS LES CONTACTS')]
     lus = []  # (contact, dossier)
     for titre, lignes in feuilles:
         lignes = iter(lignes)
@@ -13645,7 +13646,7 @@ def importer_excel_carnet(chemin):
         if i_email is None and i_port is None and i_fixe is None and i_autres is None:
             continue  # onglet sans colonne exploitable
         titre = titre.strip()
-        dossier_onglet = "" if titre.upper() in ("SANS GROUPE", "SANS DOSSIER") else titre
+        dossier_onglet = "" if titre.upper() in (_TE('SANS GROUPE'), _TE('SANS DOSSIER')) else titre
         for ligne in lignes:
             def _v(i, conv=_texte):
                 return conv(ligne[i]) if i is not None and i < len(ligne) else ""
@@ -13664,7 +13665,7 @@ def importer_excel_carnet(chemin):
             lus.append(({"nom": _v(i_nom), "email": email, "email2": email2, "fixe": fixe, "portable": portable,
                          "autres_tel": autres, "notes": _v(i_notes)}, dossier))
     if not lus:
-        return 0, 0, "Aucun contact exploitable trouvé dans ce classeur."
+        return 0, 0, _T('Aucun contact exploitable trouvé dans ce classeur.')
 
     carnet = charger_carnet()
     dossiers = carnet.setdefault("dossiers", [])
@@ -13705,8 +13706,8 @@ def importer_excel_carnet(chemin):
 # aucune appli ni autorisation à ajouter, rien n'est jamais écrit sur le
 # téléphone. Les groupes du téléphone deviennent des dossiers du carnet
 # (« Téléphone » pour les contacts sans groupe).
-DOSSIER_CONTACTS_TELEPHONE = "Téléphone"
-_GROUPES_SYSTEME_TELEPHONE = {"Family": "Famille", "Friends": "Amis", "Coworkers": "Collègues"}
+DOSSIER_CONTACTS_TELEPHONE = _T('Téléphone')
+_GROUPES_SYSTEME_TELEPHONE = {"Family": _T('Famille'), "Friends": _T('Amis'), "Coworkers": _T('Collègues')}
 
 
 def _requete_contacts_telephone(serie, uri, projection, ou=None):
@@ -13749,7 +13750,7 @@ class _EtapesLecture:
     décompte doit se voir partout). Android livre les données par catégorie,
     d'un bloc : on affiche l'étape en cours et ce qui a déjà été lu."""
 
-    def __init__(self, progression, total, titre="Lecture des contacts du téléphone"):
+    def __init__(self, progression, total, titre=_T('Lecture des contacts du téléphone')):
         self.progression, self.total, self.titre = progression, total, titre
         self.n, self.lus = 0, []
 
@@ -13757,10 +13758,10 @@ class _EtapesLecture:
         self.n += 1
         if self.progression:
             deja = "\n".join(self.lus)
-            self.progression(f"{self.titre}…\nÉtape {self.n} / {self.total} : {libelle}…"
+            self.progression(_TF('{0}…\nÉtape {1} / {2} : {3}…', (self.titre), (self.n), (self.total), (libelle))
                              + (f"\n{deja}" if deja else ""))
         lignes = lignes_ou_fonction() if callable(lignes_ou_fonction) else lignes_ou_fonction
-        self.lus.append(f"   {libelle} : {len(lignes):,} lu(s)".replace(",", " "))
+        self.lus.append(_TF('   {0} : {1} lu(s)', (libelle), f"""{len(lignes):,}""").replace(",", " "))
         return lignes
 
 
@@ -13776,16 +13777,16 @@ def lire_contacts_telephone(serie, progression=None):
         noms[r["_id"]] = r["display_name"]
         cles[r["_id"]] = r["lookup"]
     if not noms:
-        raise RuntimeError("aucun contact lu (téléphone déconnecté ?)")
+        raise RuntimeError(_T('aucun contact lu (téléphone déconnecté ?)'))
 
     def _donnees(type_mime, projection):
         return _requete_contacts_telephone(serie, f"{base}/data", projection,
                                            f"mimetype='vnd.android.cursor.item/{type_mime}'")
 
     numeros, mails, notes, groupes_de = {}, {}, {}, {}
-    for r in etape("numéros de téléphone", lambda: _donnees("phone_v2", "contact_id:data2:data1")):
+    for r in etape(_T('numéros de téléphone'), lambda: _donnees("phone_v2", "contact_id:data2:data1")):
         numeros.setdefault(r["contact_id"], []).append((r["data2"], r["data1"]))
-    for r in etape("adresses mail", lambda: _donnees("email_v2", "contact_id:data1")):
+    for r in etape(_T('adresses mail'), lambda: _donnees("email_v2", "contact_id:data1")):
         if "@" in r["data1"]:
             mails.setdefault(r["contact_id"], []).append(r["data1"])
     for r in etape("notes", lambda: _donnees("note", "contact_id:data1")):
@@ -13801,7 +13802,7 @@ def lire_contacts_telephone(serie, progression=None):
                 titres[g["_id"]] = _GROUPES_SYSTEME_TELEPHONE[g["system_id"]]
         elif g["title"]:
             titres[g["_id"]] = g["title"]
-    for r in etape("membres des groupes", lambda: _donnees("group_membership", "contact_id:data1")):
+    for r in etape(_T('membres des groupes'), lambda: _donnees("group_membership", "contact_id:data1")):
         if r["data1"] in titres:
             groupes_de.setdefault(r["contact_id"], [])
             if titres[r["data1"]] not in groupes_de[r["contact_id"]]:
@@ -13826,7 +13827,7 @@ def lire_contacts_telephone(serie, progression=None):
         autres = portables[1:] + fixes[1:]
         texte_notes = "\n".join(dict.fromkeys(notes.get(cid, [])))
         if len(adresses) > 2:  # Email et Email 2 dans le carnet (16/11/2026) : les suivantes vont en note
-            texte_notes = "\n".join(m for m in (texte_notes, "Autres mails : " + " ; ".join(adresses[2:])) if m)
+            texte_notes = "\n".join(m for m in (texte_notes, _T('Autres mails : ') + " ; ".join(adresses[2:])) if m)
         contacts.append({
             "nom": nom, "email": adresses[0] if adresses else "",
             "email2": adresses[1] if len(adresses) > 1 else "",
@@ -13926,7 +13927,7 @@ def fusionner_contacts_telephone(contacts_tel, enregistrer=False, cles_telephone
 
     def _nom_affiche(t):
         return ((t.get("nom") or "").strip() or (t.get("email") or "").strip()
-                or (t.get("portable") or "").strip() or (t.get("fixe") or "").strip() or "(sans nom)")
+                or (t.get("portable") or "").strip() or (t.get("fixe") or "").strip() or _T('(sans nom)'))
     pierres = carnet.setdefault("suppressions_tel", {})
     for t in contacts_tel:
         numeros_t = _numeros(t)
@@ -14063,8 +14064,8 @@ def lire_details_telephone(serie, progression=None):
         par_id[r["_id"]] = {"cle": r["lookup"], "nom": r["display_name"], "bruts": [],
                             "numeros": set(), "mails": set(), "notes": []}
     if not par_id:
-        raise RuntimeError("aucun contact lu (téléphone déconnecté ?)")
-    for r in etape("fiches (Google, téléphone, WhatsApp…)", lambda: _requete_contacts_telephone(
+        raise RuntimeError(_T('aucun contact lu (téléphone déconnecté ?)'))
+    for r in etape(_T('fiches (Google, téléphone, WhatsApp…)'), lambda: _requete_contacts_telephone(
             serie, f"{base}/raw_contacts", "_id:contact_id:deleted:account_type")):
         if r["deleted"] != "1" and r["contact_id"] in par_id:
             par_id[r["contact_id"]]["bruts"].append((r["_id"], r["account_type"]))
@@ -14072,10 +14073,10 @@ def lire_details_telephone(serie, progression=None):
     def _donnees(type_mime):
         return _requete_contacts_telephone(serie, f"{base}/data", "contact_id:raw_contact_id:_id:data1",
                                            f"mimetype='{_TYPE_MIME_CONTACT}{type_mime}'")
-    for r in etape("numéros de téléphone", lambda: _donnees("phone_v2")):
+    for r in etape(_T('numéros de téléphone'), lambda: _donnees("phone_v2")):
         if r["contact_id"] in par_id and _cle_numero(r["data1"]):
             par_id[r["contact_id"]]["numeros"].add(_cle_numero(r["data1"]))
-    for r in etape("adresses mail", lambda: _donnees("email_v2")):
+    for r in etape(_T('adresses mail'), lambda: _donnees("email_v2")):
         if r["contact_id"] in par_id:
             par_id[r["contact_id"]]["mails"].add(r["data1"].strip().lower())
     for r in etape("notes", lambda: _donnees("note")):
@@ -14198,7 +14199,7 @@ def preparer_envoi_telephone(details, cles=None):
         # Note : seulement si le téléphone n'en a aucune (rien n'est remplacé).
         # La ligne « Autres mails : » vient du téléphone lui-même : pas renvoyée.
         note = next(((c.get("notes") or "").strip() for c in fiches if (c.get("notes") or "").strip()), "")
-        note = "\n".join(l for l in note.split("\n") if not l.startswith("Autres mails : ")).strip()
+        note = "\n".join(l for l in note.split("\n") if not l.startswith(_TV('Autres mails : '))).strip()
         notes_tel = [(i, r, t) for i, r, t in d["notes"] if t.strip()]
         if not notes_tel:
             if note:
@@ -14212,8 +14213,8 @@ def preparer_envoi_telephone(details, cles=None):
             # pas touché. La ligne « Autres mails : » du téléphone est gardée.
             data_id, _r, texte_tel = notes_tel[0]
             lignes_tel = texte_tel.replace("\r", "").split("\n")
-            autres_mails = [l for l in lignes_tel if l.startswith("Autres mails : ")]
-            propre_tel = "\n".join(l for l in lignes_tel if not l.startswith("Autres mails : "))
+            autres_mails = [l for l in lignes_tel if l.startswith(_TV('Autres mails : '))]
+            propre_tel = "\n".join(l for l in lignes_tel if not l.startswith(_TV('Autres mails : ')))
             norm = lambda s: "\n".join(l.strip() for l in s.replace("\r", "").strip().split("\n"))
             a, b = norm(propre_tel), norm(note)
             if a != b:
@@ -14280,11 +14281,11 @@ def sauvegarder_contacts_telephone(serie, progression=None):
     horodatage = time.strftime("%Y-%m-%d_%H-%M-%S")
     sauvegarde = os.path.join(DOSSIER_SAUVEGARDES_TELEPHONE, f"contacts_telephone_{horodatage}.txt")
     if progression:
-        progression("Sauvegarde des contacts du téléphone dans Courrier Adrien…")
+        progression(_T('Sauvegarde des contacts du téléphone dans Courrier Adrien…'))
     brut = _adb_bloquant("-s", serie, "shell", "content query --user 0 --uri content://com.android.contacts/data",
                          delai=180, erreurs=False)
     if "Row:" not in brut:
-        raise RuntimeError("sauvegarde des contacts du téléphone impossible : rien n'a été modifié")
+        raise RuntimeError(_T("sauvegarde des contacts du téléphone impossible : rien n'a été modifié"))
     with open(sauvegarde, "w", encoding="utf-8") as f:
         f.write(brut)
     groupes = _adb_bloquant("-s", serie, "shell", "content query --user 0 --uri content://com.android.contacts/groups "
@@ -14437,18 +14438,18 @@ def contacts_carnet_depuis_copie(lignes, titres):
             elif t == "note" and d1 and d1 not in notes:
                 notes.append(d1)
             elif t == "organization" and (d1 or l.get("data4")):
-                extras.append("Société : " + " — ".join(x for x in (d1, l.get("data4", "").strip()) if x))
+                extras.append(_T('Société : ') + " — ".join(x for x in (d1, l.get("data4", "").strip()) if x))
             elif t == "postal-address_v2" and d1:
-                extras.append("Adresse : " + d1.replace("\n", ", "))
+                extras.append(_T('Adresse : ') + d1.replace("\n", ", "))
             elif t == "contact_event" and d1 and l.get("data2") == "3":
-                extras.append("Anniversaire : " + d1)
+                extras.append(_T('Anniversaire : ') + d1)
             elif t == "group_membership" and titres.get(d1) and titres[d1] not in dossiers:
                 dossiers.append(titres[d1])
         if not portables and not fixes and not mails:
             continue
         texte = "\n".join(notes + list(dict.fromkeys(extras)))
         if len(mails) > 2:  # Email et Email 2 dans le carnet (16/11/2026)
-            texte = "\n".join(m for m in (texte, "Autres mails : " + " ; ".join(mails[2:])) if m)
+            texte = "\n".join(m for m in (texte, _T('Autres mails : ') + " ; ".join(mails[2:])) if m)
         for dossier in dossiers or [DOSSIER_CONTACTS_TELEPHONE]:
             contacts.append({"nom": f["nom"], "email": mails[0] if mails else "",
                              "email2": mails[1] if len(mails) > 1 else "",
@@ -14617,7 +14618,7 @@ def remettre_sur_telephone(serie, plan, progression=None):
             for rid in nouveaux:  # incohérence : on retire ce qui vient d'être créé
                 _adb_bloquant("-s", serie, "shell", "content delete --user 0 --uri "
                               f"content://com.android.contacts/raw_contacts --where \"_id={rid}\"")
-            raise RuntimeError("création des contacts incohérente : rien n'a été gardé")
+            raise RuntimeError(_T("création des contacts incohérente : rien n'a été gardé"))
         for p, rid in zip(a_creer, nouveaux):
             p["raw"] = str(rid)
             journal["ajouts"].append({"op": "raw_cree", "data_id": str(rid), "nom": p["nom"]})
@@ -14628,7 +14629,7 @@ def remettre_sur_telephone(serie, plan, progression=None):
                            (lambda n: progression((fait + n, total, noms_donnees[n - 1])))
                            if progression else None)
     if progression:
-        progression("Vérification sur le téléphone…")
+        progression(_T('Vérification sur le téléphone…'))
     a_completer = [p for p in plan if p["op"] == "completer"]
     raws = sorted({p["raw"] for p in a_completer})
     trouvees = _requete_contacts_telephone(
@@ -14731,7 +14732,7 @@ def envoyer_au_telephone(serie, actions, progression=None):
 
     # Lignes réellement ajoutées : celles des fiches visées, après id_max
     if progression:
-        progression("Vérification des ajouts sur le téléphone…")
+        progression(_T('Vérification des ajouts sur le téléphone…'))
     raws = sorted({a["raw"] for a in actions})
     trouvees = _requete_contacts_telephone(
         serie, "content://com.android.contacts/data", "_id:raw_contact_id:mimetype:data1",
@@ -14805,7 +14806,7 @@ def annuler_envoi_telephone(serie, progression=None):
         if progression:
             # Nouvelle étape : le décompte repart de zéro (17/10/2026, demandé :
             # la recréation tournait sans détail dans la fenêtre d'attente)
-            progression(("etape", "Remise des contacts supprimés", "remis"))
+            progression(("etape", _T('Remise des contacts supprimés'), "remis"))
         lignes, _titres = lire_copie_telephone(journal["sauvegarde"])
         ids_contacts = {l["contact_id"] for l in lignes if l.get("lookup") in supprimes}
         lignes = [l for l in lignes if l.get("contact_id") in ids_contacts]
@@ -15752,9 +15753,9 @@ def _lire_invitation(msg):
 
 
 _PARTSTAT_LIBELLES = {
-    "ACCEPTED":  ("Accepté",    "accepté"),
-    "TENTATIVE": ("Peut-être", "répondu « peut-être » à"),
-    "DECLINED":  ("Refusé",     "refusé"),
+    "ACCEPTED":  (_T('Accepté'),    _T('accepté')),
+    "TENTATIVE": (_T('Peut-être'), _T('répondu « peut-être » à')),
+    "DECLINED":  (_T('Refusé'),     _T('refusé')),
 }
 
 
@@ -15773,14 +15774,14 @@ def construire_reponse_invitation(raw_eml, adresse, nom_affiche, partstat):
 
     inv = _lire_invitation(_em.message_from_bytes(raw_eml))
     if not inv:
-        raise ValueError("Ce mail ne contient pas d'invitation.")
+        raise ValueError(_T("Ce mail ne contient pas d'invitation."))
     ev = inv["ev"]
     if "ORGANIZER" not in ev or "UID" not in ev:
-        raise ValueError("L'invitation n'indique pas son organisateur.")
+        raise ValueError(_T("L'invitation n'indique pas son organisateur."))
     orga_valeur, orga_params, ligne_orga = ev["ORGANIZER"]
     adresse_orga = _re.sub(r"(?i)^mailto:", "", orga_valeur).strip()
     if "@" not in adresse_orga:
-        raise ValueError("Adresse de l'organisateur illisible.")
+        raise ValueError(_T("Adresse de l'organisateur illisible."))
 
     # Se présenter avec l'adresse sous laquelle on a été invité (alias
     # éventuel), sinon celle du compte.
@@ -15841,12 +15842,12 @@ def construire_reponse_invitation(raw_eml, adresse, nom_affiche, partstat):
                  .replace("\\n", " ").replace("\\\\", "\\"))
     libelle, verbe = _PARTSTAT_LIBELLES[partstat]
     qui = nom_affiche or moi
-    texte = f"{qui} a {verbe} votre invitation" + (f" « {objet} »." if objet else ".")
+    texte = _TF('{0} a {1} votre invitation', (qui), (verbe)) + (_TF(' « {0} ».', (objet)) if objet else ".")
 
     msg = MIMEMultipart("alternative")
     msg["From"] = formataddr((nom_affiche, adresse)) if nom_affiche else adresse
     msg["To"] = formataddr((orga_params.get("CN", ""), adresse_orga))
-    msg["Subject"] = f"{libelle} : {objet}" if objet else libelle
+    msg["Subject"] = _TF('{0} : {1}', (libelle), (objet)) if objet else libelle
     msg["Date"] = formatdate(localtime=True)
     msg.attach(MIMEText(texte, "plain", "utf-8"))
     partie_cal = MIMEText(ics, "calendar", "utf-8")
@@ -15905,22 +15906,22 @@ def _bandeau_invitation(msg):
             s, j, h, mi = (int(x or 0) for x in m.groups())
             fin = debut + timedelta(weeks=s, days=j, hours=h, minutes=mi)
 
-    jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
-    mois = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
-            "août", "septembre", "octobre", "novembre", "décembre"]
+    jours = [_T('lundi', 'Monday'), _T('mardi', 'Tuesday'), _T('mercredi', 'Wednesday'), _T('jeudi', 'Thursday'), _T('vendredi', 'Friday'), _T('samedi', 'Saturday'), _T('dimanche', 'Sunday')]
+    mois = [_T('janvier', 'January'), _T('février', 'February'), _T('mars', 'March'), _T('avril', 'April'), _T('mai', 'May'), _T('juin', 'June'), _T('juillet', 'July'),
+            _T('août', 'August'), _T('septembre', 'September'), _T('octobre', 'October'), _T('novembre', 'November'), _T('décembre', 'December')]
 
     def _jour(d):
         return f"{jours[d.weekday()]} {d.day} {mois[d.month - 1]} {d.year}"
 
     ecart = (debut.date() - datetime.now().date()).days
-    relatif = {0: "aujourd'hui", 1: "demain", -1: "hier"}.get(ecart, "")
+    relatif = {0: _T("aujourd'hui"), 1: _T('demain'), -1: _T('hier')}.get(ecart, "")
 
     if journee:
         quand = _jour(debut)
         if fin and (fin - debut).days > 1:
-            quand += " au " + _jour(fin - timedelta(days=1))
+            quand += _T(' au ') + _jour(fin - timedelta(days=1))
         else:
-            quand += ", toute la journée"
+            quand += _T(', toute la journée')
     else:
         quand = f"{_jour(debut)}, {debut:%H:%M}"
         if fin:
@@ -15937,11 +15938,11 @@ def _bandeau_invitation(msg):
 
     annulee = methode == "CANCEL" or _texte("STATUS").upper() == "CANCELLED"
     if annulee:
-        titre_panneau, couleur_bord, fond = "Réunion annulée", "#B22222", "#FBE3E3"
+        titre_panneau, couleur_bord, fond = _T('Réunion annulée'), "#B22222", "#FBE3E3"
     elif methode == "REPLY":
-        titre_panneau, couleur_bord, fond = "Réponse à une invitation", "#CD853F", "#F5DEB3"
+        titre_panneau, couleur_bord, fond = _T('Réponse à une invitation'), "#CD853F", "#F5DEB3"
     else:
-        titre_panneau, couleur_bord, fond = "Invitation à une réunion", "#DAA520", "#F5DEB3"
+        titre_panneau, couleur_bord, fond = _T('Invitation à une réunion'), "#DAA520", "#F5DEB3"
 
     lignes_html = [f"<div style='font-size:13px;margin-top:3px;'>&#128197; {quand}</div>"]
     objet = _texte("SUMMARY")
@@ -15954,8 +15955,8 @@ def _bandeau_invitation(msg):
         v, params = ev["ORGANIZER"][:2]
         orga = params.get("CN") or _re.sub(r"(?i)^mailto:", "", v)
         if orga:
-            lignes_html.append(f"<div style='font-size:12px;margin-top:2px;color:#555;'>"
-                               f"Organisateur : {_h.escape(orga)}</div>")
+            lignes_html.append(_TF("<div style='font-size:12px;margin-top:2px;color:#555;'>Organisateur : {0}</div>", (_h.escape(orga))
+))
 
     return (f"<div style='font-family:Verdana,Arial,sans-serif;background:{fond};"
             f"border-left:6px solid {couleur_bord};border-radius:6px;"
@@ -16144,18 +16145,18 @@ FICHIER_MACROS = os.path.join(DOSSIER_APP, "macros.json")
 # modifiée par l'utilisateur est la sienne, on n'y touche pas).
 ANCIENNE_MACRO_EN_LIGNE = {
     "id": "en_ligne",
-    "nom": "EN LIGNE",
+    "nom": _T('EN LIGNE'),
     "declencheur": "repondre",
     "etapes": [
-        {"type": "texte", "valeur": "Bonjour,"},
+        {"type": "texte", "valeur": _T('Bonjour,')},
         {"type": "saut_ligne"},
         {"type": "saut_ligne"},
-        {"type": "texte", "valeur": "C'est en ligne"},
+        {"type": "texte", "valeur": _T("C'est en ligne")},
         {"type": "saut_ligne"},
         {"type": "presse_papiers"},
         {"type": "saut_ligne"},
         {"type": "saut_ligne"},
-        {"type": "texte", "valeur": "Cordialement"},
+        {"type": "texte", "valeur": _T('Cordialement')},
     ],
 }
 
@@ -16257,15 +16258,15 @@ def appliquer_variables_modele(html_modele, de="", date="", pour="", cc="", suje
     citation = ""
     if any([de, date, pour, cc, sujet, corps]):
         citation = (
-            '<div style="border-top:1px solid #999;padding-top:8px;margin-top:8px;'
-            'font-family:Verdana;font-size:11px;color:#333;">'
-            f'<b>De:</b> {de}<br>'
-            f'<b>Date:</b> {date}<br>'
-            f'<b>Pour:</b> {pour}<br>'
-            f'<b>Cc:</b> {cc}<br>'
-            f'<b>Sujet:</b> {sujet}'
-            '</div>'
-            f'<div style="margin-top:8px;">{corps}</div>'
+            _TF('<div style="border-top:1px solid #999;padding-top:8px;margin-top:8px;font-family:Verdana;font-size:11px;color:#333;"><b>De:</b> {0}<br><b>Date:</b> {1}<br><b>Pour:</b> {2}<br><b>Cc:</b> {3}<br><b>Sujet:</b> {4}</div><div style="margin-top:8px;">{5}</div>', (de), (date), (pour), (cc), (sujet), (corps)
+
+
+
+
+
+
+
+)
         )
 
     remplacements = {
@@ -16314,20 +16315,20 @@ def sauvegarder_etat_arbre(etat):
 # les renommer côté serveur casserait cette reconnaissance partout ailleurs.
 # Seul l'AFFICHAGE dans COURRIER est personnalisé, sans toucher au serveur.
 NOMS_AFFICHAGE_DOSSIERS_SYSTEME = {
-    "trash":   "Corbeille",
-    "sent":    "Envoyés",
-    "drafts":  "Brouillons",
-    "draft":   "Brouillons",
-    "outbox":  "Boîte d'envoi",
-    "archive": "Archives",
+    "trash":   _T('Corbeille'),
+    "sent":    _T('Envoyés'),
+    "drafts":  _T('Brouillons'),
+    "draft":   _T('Brouillons'),
+    "outbox":  _T("Boîte d'envoi"),
+    "archive": _T('Archives'),
     "spam":    "Spam",
     # Bouygues Télécom (05/12/2026, remontée d'utilisateur) : dossiers créés
     # à l'installation « delbox », « draftbox », « junk », « unsobox »
     # (« unsolicited » = indésirables, présumé) ; « sentbox » par précaution
-    "delbox":   "Corbeille",
-    "draftbox": "Brouillons",
-    "sentbox":  "Envoyés",
-    "sendbox":  "Envoyés",
+    "delbox":   _T('Corbeille'),
+    "draftbox": _T('Brouillons'),
+    "sentbox":  _T('Envoyés'),
+    "sendbox":  _T('Envoyés'),
     "unsobox":  "Spam",
     "unsolbox": "Spam",   # autre graphie vue chez Bouygues (forum Microsoft, 2017)
 }
@@ -16886,7 +16887,7 @@ class ChargeurListeNonLus(QThread):
                 continue
             if info.get("de") and "date" in info:
                 de, a = info.get("de", ""), info.get("a", "")
-                sujet = info.get("sujet", "(sans sujet)")
+                sujet = info.get("sujet", _T('(sans sujet)'))
                 date = info.get("date", "")
                 a_pj = info.get("a_pj", False)
             else:
@@ -16899,7 +16900,7 @@ class ChargeurListeNonLus(QThread):
                 msg = email.message_from_bytes(raw[:fin] if fin != -1 else raw[:8192])
                 de = decoder_entete(msg.get("From", ""))
                 a = decoder_entete(msg.get("To", ""))
-                sujet = decoder_entete(msg.get("Subject", "(sans sujet)"))
+                sujet = decoder_entete(msg.get("Subject", _T('(sans sujet)')))
                 date = msg.get("Date", "")
                 a_pj = (b"Content-Disposition: attachment" in raw or
                         b"Content-Disposition:attachment" in raw)
@@ -17227,7 +17228,7 @@ def non_lus_dossier_disque(compte, dossier_safe):
 def libelle_dossier_court(nom):
     """Nom de dossier lisible : « ACHATS › AMAZON » pour INBOX.DOSSIERS.ACHATS.AMAZON."""
     if nom == "INBOX":
-        return "Boîte de réception"
+        return _T('Boîte de réception')
     try:
         nom = _decoder_nom_dossier(nom)
     except Exception:
@@ -17400,7 +17401,7 @@ class CreateurDossierImap(QThread):
             conn = _authentifier_connexion_imap(conn, self.compte)
             statut, data = conn.create(f'"{chemin_brut}"')
             if statut != "OK":
-                msg = data[0].decode(errors="replace") if data and data[0] else "Le serveur a refusé la création."
+                msg = data[0].decode(errors="replace") if data and data[0] else _T('Le serveur a refusé la création.')
                 self.termine.emit(False, msg)
                 return
             try:
@@ -17435,7 +17436,7 @@ class SuppresseurDossierImap(QThread):
                 pass  # pas grave si le dossier n'était pas abonné
             statut, data = conn.delete(f'"{self.chemin_brut}"')
             if statut != "OK":
-                msg = data[0].decode(errors="replace") if data and data[0] else "Le serveur a refusé la suppression."
+                msg = data[0].decode(errors="replace") if data and data[0] else _T('Le serveur a refusé la suppression.')
                 self.termine.emit(False, msg)
                 return
             self.termine.emit(True, self.chemin_brut)
@@ -17471,7 +17472,7 @@ class RenommeurDossierImap(QThread):
             conn = _authentifier_connexion_imap(conn, self.compte)
             statut, data = conn.rename(f'"{self.chemin_brut_actuel}"', f'"{nouveau_chemin}"')
             if statut != "OK":
-                msg = data[0].decode(errors="replace") if data and data[0] else "Le serveur a refusé le renommage."
+                msg = data[0].decode(errors="replace") if data and data[0] else _T('Le serveur a refusé le renommage.')
                 self.termine.emit(False, msg)
                 return
             # Ré-abonnement après renommage (10/09/2026, bug remonté par
@@ -17648,8 +17649,8 @@ def migrer_noms_fichiers_graph():
               f"resynchroniser : {len(dossiers_a_resynchroniser)} ({_t.time() - t0:.1f} s)")
         if nb_supprimes:
             moteur_evenement(compte["adresse"],
-                             f"Réparation du cache : {nb_supprimes // 2 or nb_supprimes} mail(s) "
-                             f"mélangé(s) retéléchargé(s) depuis Microsoft")
+                             _TF('Réparation du cache : {0} mail(s) mélangé(s) retéléchargé(s) depuis Microsoft', (nb_supprimes // 2 or nb_supprimes)
+))
 
 def chemin_cache_eml(compte, dossier, uid):
     """Retourne le chemin du fichier .eml en cache."""
@@ -18561,9 +18562,9 @@ def generer_html_cache_eml(compte, dossier, uid_str, raw, forcer=False, provisoi
                 texte = charge.decode(part.get_content_charset() or "utf-8", errors="replace")
                 break
         corps_secours = ("<pre style='white-space:pre-wrap'>"
-                         + _html_gh.escape(texte or "(contenu du message illisible)") + "</pre>")
+                         + _html_gh.escape(texte or _T('(contenu du message illisible)')) + "</pre>")
     except Exception:
-        corps_secours = "<p>(contenu du message illisible)</p>"
+        corps_secours = _T('<p>(contenu du message illisible)</p>')
     return ecrire_cache_html_disque(chemin_eml, corps_secours)
 
 # ── Échecs de téléchargement à retenter automatiquement ──────────────────
@@ -18857,7 +18858,7 @@ def _compte_sans_aucun_mail(compte):
 def _nom_dossier_lisible(dossier):
     """« [Gmail]/Messages envoy&AOk-s » -> « Messages envoyés » (dernier
     segment, Modified UTF-7 décodé) ; un identifiant Graph reste tel quel."""
-    nom = re.split(r"[./]", dossier)[-1] if len(dossier) < 60 else "dossier Outlook"
+    nom = re.split(r"[./]", dossier)[-1] if len(dossier) < 60 else _T('dossier Outlook')
     try:
         import base64 as _b64
         return re.sub(r"&([^-]*)-", lambda m: "&" if not m.group(1) else _b64.b64decode(
@@ -18876,12 +18877,12 @@ def mode_entetes_pour_compte(compte):
         if fin is None:
             raison = None
             if _compte_sans_aucun_mail(compte):
-                raison = "nouveau compte"
+                raison = _T('nouveau compte')
             else:
                 try:
                     derniere = os.path.getmtime(_chemin_derniere_synchro(compte))
                     if maintenant - derniere > JOURS_INACTIVITE_ENTETES * 86400:
-                        raison = f"pas de synchronisation depuis {int((maintenant - derniere) // 86400)} jours"
+                        raison = _TF('pas de synchronisation depuis {0} jours', (int((maintenant - derniere) // 86400)))
                 except OSError:
                     pass   # première version avec ce repère : pas d'inactivité connue
             fin = maintenant + DUREE_FENETRE_ENTETES_SEC if raison else 0.0
@@ -18922,7 +18923,7 @@ def recuperer_entetes_imap(conn, uids):
             resultat[m_uid.group(1).decode()] = {
                 "de": decoder_entete(msg.get("From", "")),
                 "a": decoder_entete(msg.get("To", "")),
-                "sujet": decoder_entete(msg.get("Subject", "(sans sujet)")),
+                "sujet": decoder_entete(msg.get("Subject", _T('(sans sujet)'))),
                 "date": msg.get("Date", ""),
                 "a_pj": "multipart/mixed" in (msg.get("Content-Type", "") or "").lower(),
                 "lu": b"\\Seen" in flags,
@@ -18949,8 +18950,8 @@ def basculer_en_entetes(compte, dossier, conn, manquants):
         return manquants
     nb = enregistrer_entetes_seuls(compte, dossier, entetes)
     if nb:
-        moteur_evenement(compte["adresse"], f"{nb} en-tête(s) récupéré(s) d'un coup — "
-                         f"{_nom_dossier_lisible(dossier)}, contenus en arrière-plan")
+        moteur_evenement(compte["adresse"], _TF("{0} en-tête(s) récupéré(s) d'un coup — {1}, contenus en arrière-plan", (nb), (_nom_dossier_lisible(dossier))
+))
     print(f"[ENTETES-D-ABORD] {compte.get('adresse', '?')} {dossier} : {nb} mail(s) "
           f"visible(s) tout de suite sur {len(manquants)} manquant(s), contenus en arrière-plan"
           + ("" if fenetre else f" (plus de {SEUIL_MANQUANTS_ENTETES} manquants)"))
@@ -18979,7 +18980,7 @@ def _entetes_depuis_json_graph(m):
     return {
         "de": _adr(m.get("from")),
         "a": ", ".join(x for x in (_adr(d) for d in (m.get("toRecipients") or [])) if x),
-        "sujet": m.get("subject", "") or "(sans objet)",
+        "sujet": m.get("subject", "") or _T('(sans objet)'),
         "date": date,
         "a_pj": bool(m.get("hasAttachments")),
         "lu": bool(m.get("isRead")),
@@ -19016,8 +19017,8 @@ def basculer_en_entetes_graph(compte, id_dossier, manquants):
             return manquants
     nb = enregistrer_entetes_seuls(compte, id_dossier, entetes)
     if nb:
-        moteur_evenement(compte["adresse"], f"{nb} en-tête(s) récupéré(s) d'un coup, "
-                         f"contenus en arrière-plan")
+        moteur_evenement(compte["adresse"], _TF("{0} en-tête(s) récupéré(s) d'un coup, contenus en arrière-plan", (nb)
+))
     print(f"[ENTETES-D-ABORD] {compte.get('adresse', '?')} {id_dossier[-12:]} : {nb} mail(s) "
           f"visible(s) tout de suite sur {len(manquants)} manquant(s), contenus en arrière-plan"
           + ("" if fenetre else f" (plus de {SEUIL_MANQUANTS_ENTETES} manquants)"))
@@ -19108,8 +19109,8 @@ class SynchroniseurCache(QThread):
                     # manuelle et volontaire déclenchée par le bouton dédié.
                     if self.mode_strict:
                         self.progression.emit(
-                            f"{adresse} — {dossier.split('.')[-1]} "
-                            f"(dossier {i_dossier + 1}/{nb_dossiers_total})",
+                            _TF('{0} — {1} (dossier {2}/{3})', (adresse), (dossier.split('.')[-1]), (i_dossier + 1), (nb_dossiers_total)
+),
                             i_dossier + 1, nb_dossiers_total
                         )
                     try:
@@ -19150,7 +19151,7 @@ class SynchroniseurCache(QThread):
                                   f"suppression ignorée par prudence (réponse serveur suspecte).")
                             orphelins = []
                         elif orphelins:
-                            verbe = "renvoi sur le serveur" if self.mode_strict else "suppression du cache"
+                            verbe = _T('renvoi sur le serveur') if self.mode_strict else _T('suppression du cache')
                             print(f"[SYNCHRO-CACHE] {adresse} — {dossier} : {len(orphelins)} "
                                   f"mail(s) local/locaux absent(s) du serveur, {verbe} : "
                                   f"{orphelins}")
@@ -19296,7 +19297,7 @@ class SynchroniseurCache(QThread):
                                 i + 1, total
                             )
                             moteur_activite(adresse, "synchro",
-                                            f"Téléchargement des nouveaux mails — {_nom_dossier_lisible(dossier)}",
+                                            _TF('Téléchargement des nouveaux mails — {0}', (_nom_dossier_lisible(dossier))),
                                             i + 1, total)
                             try:
                                 # FLAGS demandé aussi, statut lu écrit AVANT le
@@ -19399,7 +19400,7 @@ class VerificateurDossiers(SynchroniseurCache):
             conn = _authentifier_connexion_imap(conn, self.compte)
             st, lignes = conn.list()
             if st != "OK":
-                raise RuntimeError(f"LIST refusé ({st})")
+                raise RuntimeError(_TF('LIST refusé ({0})', (st)))
             for ligne in lignes or []:
                 if not self._actif:
                     return None
@@ -19510,9 +19511,9 @@ def _rendre_adresses_cliquables(champ_brut):
         affiche = _html.escape(f"{nom} <{adresse}>") if nom else _html.escape(adresse)
         morceaux.append(
             '<span class="adr-carnet" data-nom="' + _html.escape(nom) + '" '
-            'data-adresse="' + _html.escape(adresse) + '" '
-            'style="cursor:pointer;text-decoration:underline;text-decoration-style:dotted;" '
-            'title="Ajouter au carnet d\'adresses">' + affiche + '</span>'
+            'data-adresse="' + _html.escape(adresse) + _T('" style="cursor:pointer;text-decoration:underline;text-decoration-style:dotted;" title="Ajouter au carnet d\'adresses">'
+
+) + affiche + '</span>'
         )
     return ", ".join(morceaux) if morceaux else _html.escape(champ_brut)
 
@@ -19717,7 +19718,7 @@ def entetes_depuis_eml(raw):
             (b"Content-ID:" in raw and b"filename" in raw and b"image/" in raw))
     return {"de": decoder_entete(msg.get("From", "")),
             "a": decoder_entete(msg.get("To", "")),
-            "sujet": decoder_entete(msg.get("Subject", "(sans sujet)")),
+            "sujet": decoder_entete(msg.get("Subject", _T('(sans sujet)'))),
             "date": msg.get("Date", ""),
             "a_pj": a_pj}
 
@@ -20461,7 +20462,7 @@ class SupprimeurMessages(QThread):
                         break
                 if total > 1:
                     self.progression.emit(
-                        f"{self.compte.get('adresse','?')} — suppression {i + 1}/{total}",
+                        _TF('{0} — suppression {1}/{2}', (self.compte.get('adresse','?')), (i + 1), (total)),
                         i + 1, total)
             try:
                 if not connexion_morte:
@@ -20822,7 +20823,7 @@ class SupprimeurMessagesGraph(QThread):
                 ok_global = False
             if total > 1:
                 self.progression.emit(
-                    f"{self.compte.get('adresse','?')} — suppression {i + 1}/{total}",
+                    _TF('{0} — suppression {1}/{2}', (self.compte.get('adresse','?')), (i + 1), (total)),
                     i + 1, total)
         self.termine.emit(ok_global)
 
@@ -21146,7 +21147,7 @@ class RattrapageDatesReponse(QThread):
                         if f.endswith(".eml")]
                 if not uids:
                     continue
-                self.progres.emit(f"Vérification de {compte['adresse']} — {dossier_safe} ({len(uids)} mails)...")
+                self.progres.emit(_TF('Vérification de {0} — {1} ({2} mails)...', (compte['adresse']), (dossier_safe), (len(uids))))
 
                 # 1) Récupérer en une seule requête groupée les flags IMAP réels
                 #    (le nom de dossier "sûr" stocké en cache n'est pas forcément
@@ -21253,7 +21254,7 @@ class RattrapageDatesReponse(QThread):
         """Identique à ChargeurCorps._trouver_dossier_envoyes — dupliqué ici
         pour que ce thread de maintenance reste autonome."""
         noms_envoyes = ["Sent", "INBOX.Sent", "INBOX.Sent Items", "Sent Items",
-                        "INBOX.Envoyés", "Envoyés", "INBOX.Envoyes", "Envoyes"]
+                        "INBOX.Envoyés", _T('Envoyés'), "INBOX.Envoyes", "Envoyes"]
         try:
             status, dossiers = conn.list()
             for d in dossiers:
@@ -21570,7 +21571,7 @@ class ExtracteurVideoWeb(QThread):
                         cookie = ydl.cookiejar.get_cookie_header(url)
                         if cookie:
                             entetes["Cookie"] = cookie
-                        videos.append({"titre": e.get("title") or "Vidéo",
+                        videos.append({"titre": e.get("title") or _T('Vidéo'),
                                        "duree": e.get("duration") or 0,
                                        "url": url, "entetes": entetes})
                     else:
@@ -21815,7 +21816,7 @@ class ChargeurMessages(QThread):
         conn = None
         _adr_ctl = self.compte.get("adresse", "?")
         moteur_activite(_adr_ctl, "dossier",
-                        f"Mise à jour du dossier « {_nom_dossier_lisible(self.dossier)} » avec le serveur")
+                        _TF('Mise à jour du dossier « {0} » avec le serveur', (_nom_dossier_lisible(self.dossier))))
         try:
             conn = connexion_imap(self.compte)
             conn = _authentifier_connexion_imap(conn, self.compte)
@@ -22122,7 +22123,7 @@ class ChargeurMessages(QThread):
                     a_pj = meta_existante.get("a_pj", False)
                     de = meta_existante.get("de", "")
                     a  = meta_existante.get("a", "")
-                    sujet = meta_existante.get("sujet", "(sans sujet)")
+                    sujet = meta_existante.get("sujet", _T('(sans sujet)'))
                     date = meta_existante.get("date", "")
                 else:
                     raw_cache = lire_cache_eml(self.compte, self.dossier, uid_str)
@@ -22139,10 +22140,10 @@ class ChargeurMessages(QThread):
                                  b"image/" in raw_cache))
                         de = decoder_entete(msg.get("From", ""))
                         a  = decoder_entete(msg.get("To", ""))
-                        sujet = decoder_entete(msg.get("Subject", "(sans sujet)"))
+                        sujet = decoder_entete(msg.get("Subject", _T('(sans sujet)')))
                         date = msg.get("Date", "")
                     else:
-                        a_pj, de, a, sujet, date = False, "", "", "(sans sujet)", ""
+                        a_pj, de, a, sujet, date = False, "", "", _T('(sans sujet)'), ""
                     meta_cache[uid_str] = {**meta_cache.get(uid_str, {}), "a_pj": a_pj, "de": de, "a": a, "sujet": sujet, "date": date}
                     meta_modifie = True
 
@@ -22354,7 +22355,7 @@ class ChargeurMessages(QThread):
                              b"image/" in raw_complet))
                     de = decoder_entete(msg.get("From", ""))
                     a  = decoder_entete(msg.get("To", ""))
-                    sujet = decoder_entete(msg.get("Subject", "(sans sujet)"))
+                    sujet = decoder_entete(msg.get("Subject", _T('(sans sujet)')))
                     date = msg.get("Date", "")
                 else:
                     # Téléchargement échoué (18/09/2026, principe de COURRIER :
@@ -22463,7 +22464,7 @@ class ChargeurMessages(QThread):
             self.messages_charges.emit(messages)
         except Exception as e:
             self.erreur.emit(str(e))
-            moteur_erreur(_adr_ctl, f"Mise à jour du dossier impossible ({type(e).__name__})")
+            moteur_erreur(_adr_ctl, _TF('Mise à jour du dossier impossible ({0})', (type(e).__name__)))
         finally:
             fermer_connexion_imap(conn)
             moteur_fin(_adr_ctl, "dossier")
@@ -22514,7 +22515,7 @@ class ChargeurMessagesCache(QThread):
                 if meta.get("de") and "date" in meta and "a" in meta:
                     de = meta.get("de", "")
                     a = meta.get("a", "")
-                    sujet = meta.get("sujet", "(sans sujet)")
+                    sujet = meta.get("sujet", _T('(sans sujet)'))
                     date = meta.get("date", "")
                     a_pj = meta.get("a_pj", False)
                 else:
@@ -22533,7 +22534,7 @@ class ChargeurMessagesCache(QThread):
                              b"image/" in raw_cache))
                     de = decoder_entete(msg.get("From", ""))
                     a = decoder_entete(msg.get("To", ""))
-                    sujet = decoder_entete(msg.get("Subject", "(sans sujet)"))
+                    sujet = decoder_entete(msg.get("Subject", _T('(sans sujet)')))
                     date = msg.get("Date", "")
                     if de:
                         a_memoriser[uid_str] = {"de": de, "a": a, "sujet": sujet,
@@ -22965,7 +22966,7 @@ class PreChargeurMassif(QThread):
                     self.payload_pret.emit(cle, payload)
                 if nb_fait % 50 == 0 or nb_fait == nb_total:
                     self.progres.emit(nb_fait, nb_total,
-                                      f"Pré-chargement : {nb_fait}/{nb_total} mails")
+                                      _TF('Pré-chargement : {0}/{1} mails', (nb_fait), (nb_total)))
 
         duree = _time.time() - t0
         self.termine.emit(nb_fait, duree)
@@ -23069,7 +23070,7 @@ def _flux_ole(donnees):
     sans module ni Word installé (25/11/2026)."""
     import struct
     if donnees[:8] != b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
-        raise ValueError("pas un fichier Office ancien")
+        raise ValueError(_T('pas un fichier Office ancien'))
     taille_secteur = 1 << struct.unpack_from("<H", donnees, 0x1E)[0]
     taille_mini = 1 << struct.unpack_from("<H", donnees, 0x20)[0]
     (nb_fat, premier_rep, _tr, seuil_mini, premier_minifat, nb_minifat,
@@ -23108,7 +23109,7 @@ def _flux_ole(donnees):
         entrees.append((nom, e[66], struct.unpack_from("<I", e, 116)[0],
                         struct.unpack_from("<I", e, 120)[0]))
     if not entrees:
-        raise ValueError("répertoire vide")
+        raise ValueError(_T('répertoire vide'))
     _n, _t, debut_racine, taille_racine = entrees[0]
     flux_mini = chaine(debut_racine, fat, secteur, taille_secteur)[:taille_racine]
     minifat = []
@@ -23151,10 +23152,10 @@ def texte_doc_ancien(donnees):
     flux = _flux_ole(donnees)
     wd = flux.get("WordDocument")
     if not wd or struct.unpack_from("<H", wd, 0)[0] != 0xA5EC:
-        raise ValueError("flux WordDocument absent")
+        raise ValueError(_T('flux WordDocument absent'))
     drapeaux = struct.unpack_from("<H", wd, 0x0A)[0]
     if drapeaux & 0x0100:
-        raise ValueError("document protégé par mot de passe")
+        raise ValueError(_T('document protégé par mot de passe'))
     table = flux.get("1Table" if drapeaux & 0x0200 else "0Table")
     pos = 32
     csw = struct.unpack_from("<H", wd, pos)[0]
@@ -23164,13 +23165,13 @@ def texte_doc_ancien(donnees):
     pos += 2   # cbRgFcLcb
     fc_clx, lcb_clx = struct.unpack_from("<II", wd, pos + 33 * 8)
     if not table or not lcb_clx:
-        raise ValueError("table des morceaux absente")
+        raise ValueError(_T('table des morceaux absente'))
     clx = table[fc_clx:fc_clx + lcb_clx]
     i = 0
     while i < len(clx) and clx[i] == 0x01:            # Prc (mises en forme) à sauter
         i += 3 + struct.unpack_from("<H", clx, i + 1)[0]
     if i >= len(clx) or clx[i] != 0x02:
-        raise ValueError("table des morceaux illisible")
+        raise ValueError(_T('table des morceaux illisible'))
     lcb = struct.unpack_from("<I", clx, i + 1)[0]
     plc = clx[i + 5:i + 5 + lcb]
     nb = (lcb - 4) // 12
@@ -23197,7 +23198,7 @@ def texte_ppt_ancien(donnees):
     flux = _flux_ole(donnees)
     pp = flux.get("PowerPoint Document")
     if not pp:
-        raise ValueError("flux PowerPoint Document absent")
+        raise ValueError(_T('flux PowerPoint Document absent'))
     morceaux = []
 
     def parcourir(debut, fin, profondeur):
@@ -23597,15 +23598,15 @@ def _requete_fts(termes, colonnes, operateur="AND"):
 
 COLONNES_RECHERCHE = {"de": ("de",), "a": ("a",), "sujet": ("sujet",),
                       "corps": ("corps",), "pj": ("pj_noms", "pj")}
-LIBELLES_COLONNES_RECHERCHE = {"de": "expéditeur", "a": "destinataire", "sujet": "sujet",
-                               "corps": "texte", "pj": "PJ"}
+LIBELLES_COLONNES_RECHERCHE = {"de": _T('expéditeur', 'sender'), "a": _T('destinataire', 'recipient'), "sujet": _T('sujet', 'subject'),
+                               "corps": _T('texte', 'text'), "pj": _T('PJ', 'attachment')}
 # Recherche à plusieurs mots (25/11/2026, comme COURRIER ADRIEN ANDROID 0.79) :
 # résultats rangés en trois groupes, chacun du plus récent au plus ancien.
 DISTANCE_MOTS_PROCHES = 12          # mots d'écart au plus
 NB_MAX_VERIF_EXPRESSION = 400       # résultats relus pour l'expression exacte
-GROUPES_RECHERCHE = (("exacte", "Expression exacte « {saisie} »"),
-                     ("proches", "Tous les mots, proches les uns des autres"),
-                     ("eloignes", "Tous les mots, mais éloignés"))
+GROUPES_RECHERCHE = (("exacte", _T('Expression exacte « {saisie} »')),
+                     ("proches", _T('Tous les mots, proches les uns des autres')),
+                     ("eloignes", _T('Tous les mots, mais éloignés')))
 
 
 def _mots_recherche(termes):
@@ -23638,21 +23639,21 @@ def _textes_index(conn, ident, champs):
     sujet, de, a, corps, pj_noms, pj = ligne
     morceaux = []
     if "sujet" in champs:
-        morceaux.append(("Sujet", sujet or ""))
+        morceaux.append((_T('Sujet'), sujet or ""))
     if "de" in champs:
-        morceaux.append(("Expéditeur", de or ""))
+        morceaux.append((_T('Expéditeur'), de or ""))
     if "a" in champs:
-        morceaux.append(("Destinataire", a or ""))
+        morceaux.append((_T('Destinataire'), a or ""))
     if "corps" in champs:
-        morceaux.append(("Texte du mail", corps or ""))
+        morceaux.append((_T('Texte du mail'), corps or ""))
     if "pj" in champs:
         for nom in (pj_noms or "").split("\n"):
             if nom:
-                morceaux.append((f"PJ {nom}", nom))
+                morceaux.append((_TF('PJ {0}', (nom)), nom))
         for m in re.finditer(re.escape(SEPARATEUR_PJ_INDEX) + r"([^" + FIN_SEPARATEUR_PJ_INDEX + r"]*)"
                              + re.escape(FIN_SEPARATEUR_PJ_INDEX) + r"\n(.*?)(?=" +
                              re.escape(SEPARATEUR_PJ_INDEX) + r"|\Z)", pj or "", re.S):
-            morceaux.append((f"PJ {m.group(1)}", m.group(2)))
+            morceaux.append((_TF('PJ {0}', (m.group(1))), m.group(2)))
     return morceaux
 
 
@@ -23811,7 +23812,7 @@ def extrait_resultat_recherche(ident, saisie, champs):
                 score, pos = s, trouves[debut][0]
                 if s[0] == len(mots) and not s[0] - s[1]:
                     break
-        score = score + (0 if libelle in ("Sujet", "Expéditeur", "Destinataire") else 1,)
+        score = score + (0 if libelle in (_TE('Sujet'), _TE('Expéditeur'), _TE('Destinataire')) else 1,)
         if meilleur is None or score > meilleur[0]:
             # Cible : le plus long des mots trouvés ici, tel qu'écrit, près du passage
             presents = {k for _p, k, _f in trouves}
@@ -23990,17 +23991,17 @@ class ServiceCompletudeHtml(QThread):
             n = nouveaux.get(adr, 0)
             if n:
                 fait = self._faits_console.get(adr, 0)
-                moteur_activite(adr, "images", "Mise en page des nouveaux mails", fait, fait + n)
+                moteur_activite(adr, "images", _T('Mise en page des nouveaux mails'), fait, fait + n)
             else:
                 moteur_fin(adr, "images")
                 self._faits_console.pop(adr, None)
             r = reessais.get(adr, 0)
             if r:
-                texte = (f"Photos introuvables sur {r} mail(s) déjà affiché(s) — nouvel essai "
-                         f"toutes les {DELAI_REESSAI_INCOMPLET_SEC // 60} min, arrêt des essais à "
-                         f"{_t.strftime('%H:%M', _t.localtime(abandon[adr]))}")
+                texte = (_TF('Photos introuvables sur {0} mail(s) déjà affiché(s) — nouvel essai toutes les {1} min, arrêt des essais à {2}', (r), (DELAI_REESSAI_INCOMPLET_SEC // 60), (_t.strftime('%H:%M', _t.localtime(abandon[adr])))
+
+))
                 if en_cours.get(adr) and a_traiter:
-                    moteur_activite(adr, "photos", texte + " · essai en cours", min(nb_fait.get(adr, 0), en_cours[adr]),
+                    moteur_activite(adr, "photos", texte + _T(' · essai en cours'), min(nb_fait.get(adr, 0), en_cours[adr]),
                                     en_cours[adr])
                 else:
                     moteur_activite(adr, "photos", texte)
@@ -24012,10 +24013,10 @@ class ServiceCompletudeHtml(QThread):
             e = getattr(self, "_echecs_photos", {}).get(adr, 0)
             if e:
                 arret = self._arret_photos.get(adr, 0)
-                jour = _t.strftime(" le %d/%m", _t.localtime(arret))
+                jour = _t.strftime(_T(' le %d/%m'), _t.localtime(arret))
                 moteur_activite(adr, "photos_echec",
-                                f"{e} mail(s) sans certaines photos (introuvables sur Internet) — "
-                                f"essais arrêtés à {_t.strftime('%H:%M', _t.localtime(arret))}{jour}")
+                                _TF('{0} mail(s) sans certaines photos (introuvables sur Internet) — essais arrêtés à {1}{2}', (e), (_t.strftime('%H:%M', _t.localtime(arret))), (jour)
+))
             else:
                 moteur_fin(adr, "photos_echec")
 
@@ -24174,7 +24175,7 @@ class ServiceCompletudeHtml(QThread):
                             changements.setdefault((tache[0]["adresse"], tache[1]), []).append(tache[2])
                         if nb_total >= 5 and (nb_fait % 10 == 0 or nb_fait == nb_total):
                             self.progres.emit(nb_fait, nb_total,
-                                              f"Génération des mails : {nb_fait}/{nb_total}")
+                                              _TF('Génération des mails : {0}/{1}', (nb_fait), (nb_total)))
                         if not self._actif:
                             break
             self._declarer_console(self._inventaire() if a_traiter else taches, [], {})
@@ -24467,11 +24468,11 @@ class RemplisseurCorps(QThread):
             r = restants.get(adresse, 0)
             if r:
                 fait = self._faits.get(adresse, 0)
-                moteur_activite(adresse, "remplissage", "Contenus des mails en arrière-plan",
+                moteur_activite(adresse, "remplissage", _T('Contenus des mails en arrière-plan'),
                                 fait, fait + r)
             else:
                 if self._faits.get(adresse):
-                    moteur_evenement(adresse, f"Contenus terminés ({self._faits[adresse]} mail(s))")
+                    moteur_evenement(adresse, _TF('Contenus terminés ({0} mail(s))', (self._faits[adresse])))
                 moteur_fin(adresse, "remplissage")
                 self._faits.pop(adresse, None)
 
@@ -24560,7 +24561,7 @@ class RemplisseurCorps(QThread):
             except Exception as e:
                 print(f"[REMPLISSAGE] {adresse} {dossier} : connexion impossible "
                       f"({type(e).__name__}: {e}) — nouvelle tentative plus tard")
-                moteur_erreur(adresse, f"Connexion impossible ({type(e).__name__})")
+                moteur_erreur(adresse, _TF('Connexion impossible ({0})', (type(e).__name__)))
                 fermer_connexion_imap(conn)
                 return len(uids)
         moteur_erreur(adresse, None)   # connexion établie
@@ -24607,8 +24608,8 @@ class RemplisseurCorps(QThread):
                 # Le mail cliqué, puis ses voisins plus récents-d'abord du même
                 # dossier, sur la même connexion.
                 voisins = [x[3] for x in taches if x[1:3] == prio[:2] and x[3] != prio[2]]
-                moteur_activite(prio[0], "prioritaire", "Mail cliqué : téléchargement prioritaire, "
-                                "le reste est en pause")
+                moteur_activite(prio[0], "prioritaire", _T('Mail cliqué : téléchargement prioritaire, le reste est en pause'
+))
                 self._traiter(prio[0], prio[1], [prio[2]] + voisins[:TAILLE_LOT_REMPLISSAGE - 1])
                 moteur_fin(prio[0], "prioritaire")
                 prochain_inventaire = 0.0
@@ -24913,7 +24914,7 @@ class ChargeurCorps(QThread):
         INBOX.Envoyés, etc.) — plutôt que de figer un nom qui ne marche pas
         pour tous les comptes."""
         noms_envoyes = ["Sent", "INBOX.Sent", "INBOX.Sent Items", "Sent Items",
-                        "INBOX.Envoyés", "Envoyés", "INBOX.Envoyes", "Envoyes"]
+                        "INBOX.Envoyés", _T('Envoyés'), "INBOX.Envoyes", "Envoyes"]
         try:
             status, dossiers = conn.list()
             for d in dossiers:
@@ -25130,7 +25131,7 @@ class WidgetOrganiser(QWidget):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
 
-        lbl = QLabel("Sélectionnez un dossier et utilisez les boutons :")
+        lbl = QLabel(_T('Sélectionnez un dossier et utilisez les boutons :'))
         lbl.setStyleSheet("color: #aaaaaa;")
         layout.addWidget(lbl)
 
@@ -25157,10 +25158,10 @@ class WidgetOrganiser(QWidget):
         layout.addWidget(self.arbre)
 
         layout_btns = QHBoxLayout()
-        btn_up    = QPushButton("▲ Monter")
-        btn_down  = QPushButton("▼ Descendre")
+        btn_up    = QPushButton(_T('▲ Monter'))
+        btn_down  = QPushButton(_T('▼ Descendre'))
         btn_alpha = QPushButton("A→Z")
-        btn_ok    = QPushButton("  Valider  ")
+        btn_ok    = QPushButton(_T('  Valider  '))
         for btn in [btn_up, btn_down, btn_alpha, btn_ok]:
             btn.setStyleSheet(STYLE_BOUTON)
             layout_btns.addWidget(btn)
@@ -25181,7 +25182,7 @@ class WidgetOrganiser(QWidget):
         for d in self.dossiers:
             parties = d.split(".")
             parent_key = ".".join(parties[:-1])
-            nom = parties[-1] if d != "INBOX" else "Boîte de réception"
+            nom = parties[-1] if d != "INBOX" else _T('Boîte de réception')
             if d == "INBOX":
                 noeud = QTreeWidgetItem(self.arbre)
                 noeud.setForeground(0, QColor("#aaaaaa"))
@@ -25288,7 +25289,7 @@ class WidgetOrganiser(QWidget):
 class DialogueOrganiser(QDialog):
     def __init__(self, dossiers, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Organiser les dossiers")
+        self.setWindowTitle(_T('Organiser les dossiers'))
         self.setMinimumSize(420, 550)
         self.setStyleSheet("""
             QDialog { background-color: #2a2a2a; }
@@ -25308,7 +25309,7 @@ class DialogueOrganiser(QDialog):
         layout.setContentsMargins(15, 15, 15, 15)
         layout.setSpacing(10)
 
-        lbl = QLabel("Sélectionnez un dossier et utilisez les boutons :")
+        lbl = QLabel(_T('Sélectionnez un dossier et utilisez les boutons :'))
         lbl.setStyleSheet("color: #aaaaaa;")
         layout.addWidget(lbl)
 
@@ -25343,8 +25344,8 @@ class DialogueOrganiser(QDialog):
         # Boutons de déplacement (sans Premier/Dernier)
         layout_btns = QHBoxLayout()
         layout_btns.setSpacing(6)
-        btn_up    = QPushButton("▲ Monter")
-        btn_down  = QPushButton("▼ Descendre")
+        btn_up    = QPushButton(_T('▲ Monter'))
+        btn_down  = QPushButton(_T('▼ Descendre'))
         btn_alpha = QPushButton("A→Z")
         for btn in [btn_up, btn_down, btn_alpha]:
             btn.setStyleSheet(STYLE_BOUTON)
@@ -25359,7 +25360,7 @@ class DialogueOrganiser(QDialog):
         layout_ok = QHBoxLayout()
         layout_ok.addStretch(1)
         btn_ok = QPushButton("  OK  ")
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_ok.setStyleSheet(STYLE_BOUTON)
         btn_annuler.setStyleSheet(STYLE_BOUTON)
         layout_ok.addWidget(btn_ok)
@@ -25382,7 +25383,7 @@ class DialogueOrganiser(QDialog):
         for d in self.dossiers:
             parties = d.split(".")
             parent_key = ".".join(parties[:-1])
-            nom = parties[-1] if d != "INBOX" else "Boîte de réception"
+            nom = parties[-1] if d != "INBOX" else _T('Boîte de réception')
 
             if d == "INBOX":
                 noeud = QTreeWidgetItem(self.arbre)
@@ -25597,7 +25598,7 @@ class DialogueNouveauDossierImap(QDialog):
         self.compte = compte
         self.dossier_initial = dossier_initial  # nom IMAP brut du dossier actif
         self.map_affiche_vers_brut = {}
-        self.setWindowTitle(f"Nouveau dossier IMAP — {compte.get('adresse', '')}")
+        self.setWindowTitle(_TF('Nouveau dossier IMAP — {0}', (compte.get('adresse', ''))))
         self.setMinimumSize(380, 480)
         fleche_droite = os.path.join(DOSSIER_ICONES, "arrow_right.png").replace("\\", "/")
         fleche_bas = os.path.join(DOSSIER_ICONES, "arrow_down.png").replace("\\", "/")
@@ -25620,7 +25621,7 @@ class DialogueNouveauDossierImap(QDialog):
         layout.setContentsMargins(15, 15, 15, 15)
         layout.setSpacing(10)
 
-        lbl = QLabel("Sélectionnez le dossier parent sur le serveur (ou la racine) :")
+        lbl = QLabel(_T('Sélectionnez le dossier parent sur le serveur (ou la racine) :'))
         lbl.setStyleSheet("color: #aaaaaa;")
         layout.addWidget(lbl)
 
@@ -25630,7 +25631,7 @@ class DialogueNouveauDossierImap(QDialog):
         self.arbre.setIndentation(16)
         layout.addWidget(self.arbre)
 
-        self.lbl_statut = QLabel("Chargement de l'arborescence du serveur…")
+        self.lbl_statut = QLabel(_T("Chargement de l'arborescence du serveur…"))
         self.lbl_statut.setStyleSheet("color: #e0a050;")
         # 05/12/2026 : sans retour à la ligne, un long message (dossier
         # système) sortait de la fenêtre au lieu de passer à la ligne
@@ -25638,7 +25639,7 @@ class DialogueNouveauDossierImap(QDialog):
         layout.addWidget(self.lbl_statut)
 
         ligne_nom = QHBoxLayout()
-        ligne_nom.addWidget(QLabel("Nom du nouveau dossier :"))
+        ligne_nom.addWidget(QLabel(_T('Nom du nouveau dossier :')))
         self.champ_nom = QLineEdit()
         # returnPressed retiré le 18/08/2026 (bug remonté par l'utilisateur :
         # un dossier créé via Entrée était bien créé sur le serveur mais
@@ -25653,8 +25654,8 @@ class DialogueNouveauDossierImap(QDialog):
         layout.addLayout(ligne_nom)
 
         ligne_btns = QHBoxLayout()
-        self.btn_creer = QPushButton("  Créer  ")
-        btn_annuler = QPushButton("  Annuler  ")
+        self.btn_creer = QPushButton(_T('  Créer  '))
+        btn_annuler = QPushButton(_T('  Annuler  '))
         for btn in (self.btn_creer, btn_annuler):
             btn.setStyleSheet(STYLE_BOUTON)
         ligne_btns.addStretch(1)
@@ -25683,12 +25684,12 @@ class DialogueNouveauDossierImap(QDialog):
         self.map_affiche_vers_brut = {affiche: brut for affiche, brut in tuples}
 
     def _on_erreur_chargement(self, message):
-        self.lbl_statut.setText(f"Impossible de charger l'arborescence : {message}")
+        self.lbl_statut.setText(_TF("Impossible de charger l'arborescence : {0}", (message)))
 
     def _on_dossiers_charges(self, dossiers):
         self.arbre.clear()
         racine = QTreeWidgetItem(self.arbre)
-        racine.setText(0, "  (Racine — niveau supérieur, à côté de la boîte de réception)")
+        racine.setText(0, _T('  (Racine — niveau supérieur, à côté de la boîte de réception)'))
         racine.setData(0, Qt.ItemDataRole.UserRole, "")  # chaîne vide = racine (distinct de None = rien sélectionné)
         racine.setForeground(0, QColor("#aaaaaa"))
 
@@ -25698,7 +25699,7 @@ class DialogueNouveauDossierImap(QDialog):
         for d in sorted(dossiers):
             parties = d.split(".")
             parent_key = ".".join(parties[:-1])
-            nom = "Boîte de réception" if d == "INBOX" else parties[-1]
+            nom = _T('Boîte de réception') if d == "INBOX" else parties[-1]
             parent_noeud = noeuds.get(parent_key, racine)
             noeud = QTreeWidgetItem(parent_noeud)
             noeud.setText(0, f"  {nom}")
@@ -25739,7 +25740,7 @@ class DialogueNouveauDossierImap(QDialog):
     def _creer(self):
         nom = self.champ_nom.text().strip()
         if not nom:
-            self.lbl_statut.setText("Entrez un nom de dossier.")
+            self.lbl_statut.setText(_T('Entrez un nom de dossier.'))
             self.lbl_statut.setStyleSheet("color: #e08080;")
             return
         item = self.arbre.currentItem()
@@ -25749,7 +25750,7 @@ class DialogueNouveauDossierImap(QDialog):
         self.btn_creer.setEnabled(False)
         self.champ_nom.setEnabled(False)
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Création en cours…")
+        self.lbl_statut.setText(_T('Création en cours…'))
 
         self._createur = (CreateurDossierGraph(self.compte, parent_brut, nom)
                           if self.compte.get("protocole") == "graph"
@@ -25764,7 +25765,7 @@ class DialogueNouveauDossierImap(QDialog):
             self.btn_creer.setEnabled(True)
             self.champ_nom.setEnabled(True)
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Échec de la création : {info}")
+            self.lbl_statut.setText(_TF('Échec de la création : {0}', (info)))
 
     def done(self, r):
         # Protection anti-crash (voir _proteger_thread_dialogue) : appelé
@@ -25790,7 +25791,7 @@ class DialogueSupprimerDossierImap(QDialog):
         self.dossier_initial = dossier_initial
         self.map_affiche_vers_brut = {}
         self.a_des_enfants = set()
-        self.setWindowTitle(f"Supprimer un dossier IMAP — {compte.get('adresse', '')}")
+        self.setWindowTitle(_TF('Supprimer un dossier IMAP — {0}', (compte.get('adresse', ''))))
         self.setMinimumSize(380, 480)
         fleche_droite = os.path.join(DOSSIER_ICONES, "arrow_right.png").replace("\\", "/")
         fleche_bas = os.path.join(DOSSIER_ICONES, "arrow_down.png").replace("\\", "/")
@@ -25812,7 +25813,7 @@ class DialogueSupprimerDossierImap(QDialog):
         layout.setContentsMargins(15, 15, 15, 15)
         layout.setSpacing(10)
 
-        lbl = QLabel("Sélectionnez le dossier à supprimer sur le serveur :")
+        lbl = QLabel(_T('Sélectionnez le dossier à supprimer sur le serveur :'))
         lbl.setStyleSheet("color: #aaaaaa;")
         layout.addWidget(lbl)
 
@@ -25824,13 +25825,13 @@ class DialogueSupprimerDossierImap(QDialog):
         layout.addWidget(self.arbre)
 
         avertissement = QLabel(
-            "⚠ Le dossier choisi et tous les mails qu'il contient seront\n"
-            "supprimés définitivement. Cette action est irréversible."
+            _T("⚠ Le dossier choisi et tous les mails qu'il contient seront\nsupprimés définitivement. Cette action est irréversible."
+)
         )
         avertissement.setStyleSheet("color: #e08080; font-weight: bold;")
         layout.addWidget(avertissement)
 
-        self.lbl_statut = QLabel("Chargement de l'arborescence du serveur…")
+        self.lbl_statut = QLabel(_T("Chargement de l'arborescence du serveur…"))
         self.lbl_statut.setStyleSheet("color: #e0a050;")
         # 05/12/2026 : sans retour à la ligne, un long message (dossier
         # système) sortait de la fenêtre au lieu de passer à la ligne
@@ -25838,13 +25839,13 @@ class DialogueSupprimerDossierImap(QDialog):
         layout.addWidget(self.lbl_statut)
 
         ligne_btns = QHBoxLayout()
-        self.btn_supprimer = QPushButton("  Supprimer  ")
+        self.btn_supprimer = QPushButton(_T('  Supprimer  '))
         self.btn_supprimer.setStyleSheet("""
             QPushButton { background-color: #8a1a1a; color: white; border: none; border-bottom: 3px solid #5a1010; padding: 6px 14px; font-family: Verdana; font-weight: bold; }
             QPushButton:hover { background-color: #DAA520; color: black; }
             QPushButton:disabled { background-color: #5a3a3a; color: #999999; }
         """)
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_annuler.setStyleSheet(STYLE_BOUTON)
         ligne_btns.addStretch(1)
         ligne_btns.addWidget(self.btn_supprimer)
@@ -25867,7 +25868,7 @@ class DialogueSupprimerDossierImap(QDialog):
         self.map_affiche_vers_brut = {affiche: brut for affiche, brut in tuples}
 
     def _on_erreur_chargement(self, message):
-        self.lbl_statut.setText(f"Impossible de charger l'arborescence : {message}")
+        self.lbl_statut.setText(_TF("Impossible de charger l'arborescence : {0}", (message)))
 
     def _on_dossiers_charges(self, dossiers):
         self.arbre.clear()
@@ -25884,7 +25885,7 @@ class DialogueSupprimerDossierImap(QDialog):
         for d in sorted(dossiers):
             parties = d.split(".")
             parent_key = ".".join(parties[:-1])
-            nom = "Boîte de réception" if d == "INBOX" else parties[-1]
+            nom = _T('Boîte de réception') if d == "INBOX" else parties[-1]
             parent_noeud = noeuds.get(parent_key, self.arbre.invisibleRootItem())
             noeud = QTreeWidgetItem(parent_noeud)
             noeud.setText(0, f"  {nom}")
@@ -25919,11 +25920,11 @@ class DialogueSupprimerDossierImap(QDialog):
         # sans aucun garde-fou.
         if chemin_affiche == _dossier_inbox_pour(self.compte):
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Impossible de supprimer la boîte de réception.")
+            self.lbl_statut.setText(_T('Impossible de supprimer la boîte de réception.'))
             self.btn_supprimer.setEnabled(False)
         elif chemin_affiche in self.a_des_enfants:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Ce dossier contient des sous-dossiers : supprimez-les d'abord.")
+            self.lbl_statut.setText(_T("Ce dossier contient des sous-dossiers : supprimez-les d'abord."))
             self.btn_supprimer.setEnabled(False)
         else:
             self.lbl_statut.setText("")
@@ -25939,9 +25940,9 @@ class DialogueSupprimerDossierImap(QDialog):
         from PySide6.QtWidgets import QMessageBox
         rep = QMessageBox.question(
             self,
-            "Confirmer la suppression",
-            f"Supprimer définitivement le dossier « {nom_affiche} » et tous les mails qu'il contient ?\n\n"
-            "Cette action est irréversible.",
+            _T('Confirmer la suppression'),
+            _TF("Supprimer définitivement le dossier « {0} » et tous les mails qu'il contient ?\n\nCette action est irréversible.", (nom_affiche)
+),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
         )
@@ -25951,7 +25952,7 @@ class DialogueSupprimerDossierImap(QDialog):
         chemin_brut = self.map_affiche_vers_brut.get(chemin_affiche, chemin_affiche)
         self.btn_supprimer.setEnabled(False)
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Suppression en cours…")
+        self.lbl_statut.setText(_T('Suppression en cours…'))
 
         self._suppresseur = (SuppresseurDossierGraph(self.compte, chemin_brut)
                              if self.compte.get("protocole") == "graph"
@@ -25965,7 +25966,7 @@ class DialogueSupprimerDossierImap(QDialog):
         else:
             self.btn_supprimer.setEnabled(True)
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Échec de la suppression : {info}")
+            self.lbl_statut.setText(_TF('Échec de la suppression : {0}', (info)))
 
     def done(self, r):
         # Protection anti-crash (voir _proteger_thread_dialogue), même
@@ -25997,7 +25998,7 @@ class DialogueRenommerDossierImap(QDialog):
         # racine repliée, obligeant à re-naviguer jusqu'au dossier qu'on
         # voulait déjà renommer).
         self.dossier_cible = dossier_cible
-        self.setWindowTitle(f"Renommer un dossier IMAP — {compte.get('adresse', '')}")
+        self.setWindowTitle(_TF('Renommer un dossier IMAP — {0}', (compte.get('adresse', ''))))
         self.setMinimumSize(380, 500)
         fleche_droite = os.path.join(DOSSIER_ICONES, "arrow_right.png").replace("\\", "/")
         fleche_bas = os.path.join(DOSSIER_ICONES, "arrow_down.png").replace("\\", "/")
@@ -26020,7 +26021,7 @@ class DialogueRenommerDossierImap(QDialog):
         layout.setContentsMargins(15, 15, 15, 15)
         layout.setSpacing(10)
 
-        lbl = QLabel("Sélectionnez le dossier à renommer sur le serveur :")
+        lbl = QLabel(_T('Sélectionnez le dossier à renommer sur le serveur :'))
         lbl.setStyleSheet("color: #aaaaaa;")
         layout.addWidget(lbl)
 
@@ -26031,7 +26032,7 @@ class DialogueRenommerDossierImap(QDialog):
         self.arbre.currentItemChanged.connect(self._verifier_selection)
         layout.addWidget(self.arbre)
 
-        self.lbl_statut = QLabel("Chargement de l'arborescence du serveur…")
+        self.lbl_statut = QLabel(_T("Chargement de l'arborescence du serveur…"))
         self.lbl_statut.setStyleSheet("color: #e0a050;")
         # 05/12/2026 : sans retour à la ligne, un long message (dossier
         # système) sortait de la fenêtre au lieu de passer à la ligne
@@ -26039,7 +26040,7 @@ class DialogueRenommerDossierImap(QDialog):
         layout.addWidget(self.lbl_statut)
 
         ligne_nom = QHBoxLayout()
-        ligne_nom.addWidget(QLabel("Nouveau nom :"))
+        ligne_nom.addWidget(QLabel(_T('Nouveau nom :')))
         self.champ_nom = QLineEdit()
         self.champ_nom.setEnabled(False)
         # returnPressed retiré le 18/08/2026 (même correctif que pour
@@ -26048,8 +26049,8 @@ class DialogueRenommerDossierImap(QDialog):
         layout.addLayout(ligne_nom)
 
         ligne_btns = QHBoxLayout()
-        self.btn_renommer = QPushButton("  Renommer  ")
-        btn_annuler = QPushButton("  Annuler  ")
+        self.btn_renommer = QPushButton(_T('  Renommer  '))
+        btn_annuler = QPushButton(_T('  Annuler  '))
         for btn in (self.btn_renommer, btn_annuler):
             btn.setStyleSheet(STYLE_BOUTON)
         ligne_btns.addStretch(1)
@@ -26082,7 +26083,7 @@ class DialogueRenommerDossierImap(QDialog):
 
     def _charger_arbre(self):
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Chargement de l'arborescence du serveur…")
+        self.lbl_statut.setText(_T("Chargement de l'arborescence du serveur…"))
         classe_chargeur = ChargeurDossiersGraph if self.compte.get("protocole") == "graph" else ChargeurDossiers
         self._chargeur = classe_chargeur(self.compte)
         self._chargeur.dossiers_charges.connect(self._on_dossiers_charges)
@@ -26094,7 +26095,7 @@ class DialogueRenommerDossierImap(QDialog):
         self.map_affiche_vers_brut = {affiche: brut for affiche, brut in tuples}
 
     def _on_erreur_chargement(self, message):
-        self.lbl_statut.setText(f"Impossible de charger l'arborescence : {message}")
+        self.lbl_statut.setText(_TF("Impossible de charger l'arborescence : {0}", (message)))
 
     def _on_dossiers_charges(self, dossiers):
         self.arbre.clear()
@@ -26104,7 +26105,7 @@ class DialogueRenommerDossierImap(QDialog):
         for d in sorted(dossiers):
             parties = d.split(".")
             parent_key = ".".join(parties[:-1])
-            nom = "Boîte de réception" if d == "INBOX" else nom_affichage_dossier(parties[-1])
+            nom = _T('Boîte de réception') if d == "INBOX" else nom_affichage_dossier(parties[-1])
             parent_noeud = noeuds.get(parent_key, self.arbre.invisibleRootItem())
             noeud = QTreeWidgetItem(parent_noeud)
             noeud.setText(0, f"  {nom}")
@@ -26152,15 +26153,15 @@ class DialogueRenommerDossierImap(QDialog):
         chemin_affiche = item.data(0, Qt.ItemDataRole.UserRole)
         if chemin_affiche == _dossier_inbox_pour(self.compte):
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Impossible de renommer la boîte de réception.")
+            self.lbl_statut.setText(_T('Impossible de renommer la boîte de réception.'))
             self.btn_renommer.setEnabled(False)
             self.champ_nom.setEnabled(False)
         elif self._est_dossier_systeme(chemin_affiche):
             self.lbl_statut.setStyleSheet("color: #e08080;")
             self.lbl_statut.setText(
-                "Dossier système : un renommage réel casserait sa reconnaissance "
-                "par le serveur et les autres clients. Seul son affichage dans "
-                "COURRIER est personnalisable (déjà fait automatiquement)."
+                _T('Dossier système : un renommage réel casserait sa reconnaissance par le serveur et les autres clients. Seul son affichage dans COURRIER est personnalisable (déjà fait automatiquement).'
+
+)
             )
             self.btn_renommer.setEnabled(False)
             self.champ_nom.setEnabled(False)
@@ -26177,7 +26178,7 @@ class DialogueRenommerDossierImap(QDialog):
         nouveau_nom = self.champ_nom.text().strip()
         if not nouveau_nom:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Entrez un nom de dossier.")
+            self.lbl_statut.setText(_T('Entrez un nom de dossier.'))
             return
 
         chemin_affiche = item.data(0, Qt.ItemDataRole.UserRole)
@@ -26187,7 +26188,7 @@ class DialogueRenommerDossierImap(QDialog):
         self.btn_renommer.setEnabled(False)
         self.champ_nom.setEnabled(False)
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Renommage en cours…")
+        self.lbl_statut.setText(_T('Renommage en cours…'))
 
         self._renommeur = (RenommeurDossierGraph(self.compte, chemin_brut, nouveau_nom)
                            if self.compte.get("protocole") == "graph"
@@ -26206,7 +26207,7 @@ class DialogueRenommerDossierImap(QDialog):
                 )
                 sauvegarder_ordre_compte(adresse, ordre_maj)
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText("Dossier renommé. Vous pouvez en renommer un autre.")
+            self.lbl_statut.setText(_T('Dossier renommé. Vous pouvez en renommer un autre.'))
             self.champ_nom.clear()
             self.btn_renommer.setEnabled(False)
             self.champ_nom.setEnabled(False)
@@ -26221,7 +26222,7 @@ class DialogueRenommerDossierImap(QDialog):
             self.btn_renommer.setEnabled(True)
             self.champ_nom.setEnabled(True)
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Échec du renommage : {info}")
+            self.lbl_statut.setText(_TF('Échec du renommage : {0}', (info)))
 
     def done(self, r):
         # Protection anti-crash (voir _proteger_thread_dialogue), même
@@ -26406,7 +26407,7 @@ class DialogueAgenda(QDialog):
         self._parent_courrier = parent
         from PySide6.QtWidgets import QLineEdit, QDateEdit, QCheckBox, QFileDialog
         from PySide6.QtCore import QDate
-        self.setWindowTitle("TÂCHES")   # 11/12/2026 : TODO rebaptisé TÂCHES
+        self.setWindowTitle(_T('TÂCHES'))   # 11/12/2026 : TODO rebaptisé TÂCHES
         # [ICONES-FENETRES] 17/12/2026 (demandé) : icône du raccourci Android
         _ico = os.path.join(DOSSIER_ICONES, "taches.ico")
         if os.path.exists(_ico):
@@ -26476,7 +26477,7 @@ class DialogueAgenda(QDialog):
         self.liste.itemClicked.connect(self._clic_liste)     # [ENREGISTREMENT-AUTO]
         layout.addWidget(self.liste)
 
-        btn_supprimer = QPushButton("  Supprimer la tâche sélectionnée  ")
+        btn_supprimer = QPushButton(_T('  Supprimer la tâche sélectionnée  '))
         btn_supprimer.setStyleSheet(STYLE_BOUTON)
         btn_supprimer.clicked.connect(self._supprimer_selection)
         layout.addWidget(btn_supprimer)
@@ -26488,12 +26489,12 @@ class DialogueAgenda(QDialog):
 
         # [TACHES-SANS-RAPPEL] 15/12/2026 (demandé) : tâche notée, jamais signalée ;
         # case au-dessus de « Rappel : » (ancien « Nouveau rappel : »)
-        self._case_sans_rappel = QCheckBox("Aucun rappel")
-        self._case_sans_rappel.setToolTip("La tâche reste dans la liste et dans l'agenda,\n"
-                                          "sans fenêtre ni son à l'heure prévue")
+        self._case_sans_rappel = QCheckBox(_T('Aucun rappel'))
+        self._case_sans_rappel.setToolTip(_T("La tâche reste dans la liste et dans l'agenda,\nsans fenêtre ni son à l'heure prévue"
+))
         layout.addWidget(self._case_sans_rappel)
 
-        self.lbl_mode = QLabel("Rappel :")
+        self.lbl_mode = QLabel(_T('Rappel :'))
         layout.addWidget(self.lbl_mode)
 
         ligne_date_heure = QHBoxLayout()
@@ -26511,14 +26512,14 @@ class DialogueAgenda(QDialog):
         self.combo_heure = QLineEdit(heure_defaut)
         self.combo_heure.setFixedWidth(70)
         saisie_heure_auto(self.combo_heure)
-        self.combo_heure.setToolTip("Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)")
+        self.combo_heure.setToolTip(_T('Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)'))
         ligne_date_heure.addWidget(self.combo_heure)
 
         ligne_date_heure.addStretch(1)
         layout.addLayout(ligne_date_heure)
 
         self.champ_texte = QLineEdit()
-        self.champ_texte.setPlaceholderText("Texte du rappel…")
+        self.champ_texte.setPlaceholderText(_T('Texte du rappel…'))
         # returnPressed retiré le 18/08/2026 (même correctif — doublon avec
         # btn_valider.setDefault(True)).
         layout.addWidget(self.champ_texte)
@@ -26528,14 +26529,14 @@ class DialogueAgenda(QDialog):
         # déclenche, au lieu de rester figé "signalé" indéfiniment (voir
         # _verifier_rappels_agenda et prochaine_occurrence).
         ligne_periodicite = QHBoxLayout()
-        ligne_periodicite.addWidget(QLabel("Périodicité :"))
+        ligne_periodicite.addWidget(QLabel(_T('Périodicité :')))
         self.combo_periodicite = QComboBox()
         for libelle, cle in [
-            ("Aucune (une seule fois)", "aucune"),
-            ("Tous les jours", "jour"),
-            ("Toutes les semaines", "semaine"),
-            ("Tous les mois", "mois"),
-            ("Tous les ans", "an"),
+            (_T('Aucune (une seule fois)'), "aucune"),
+            (_T('Tous les jours'), "jour"),
+            (_T('Toutes les semaines'), "semaine"),
+            (_T('Tous les mois'), "mois"),
+            (_T('Tous les ans'), "an"),
         ]:
             self.combo_periodicite.addItem(libelle, cle)
         ligne_periodicite.addWidget(self.combo_periodicite)
@@ -26568,19 +26569,19 @@ class DialogueAgenda(QDialog):
             sauvegarder_rappels(anciennes)
         if config_son.get("actif"):
             sauvegarder_son_agenda({"actif": False, "chemin": config_son.get("chemin", "")})
-        self._case_son = QCheckBox("Son de rappel :")
-        self._case_son.setToolTip("Son du rappel de cette tâche")
+        self._case_son = QCheckBox(_T('Son de rappel :'))
+        self._case_son.setToolTip(_T('Son du rappel de cette tâche'))
         ligne_son.addWidget(self._case_son)
         self._champ_son = QLineEdit()
         self._champ_son.setText(config_son.get("chemin", ""))
-        self._champ_son.setPlaceholderText("Aucun fichier sélectionné")
+        self._champ_son.setPlaceholderText(_T('Aucun fichier sélectionné'))
         ligne_son.addWidget(self._champ_son)
-        btn_son_fichier = QPushButton(" Fichier ")
+        btn_son_fichier = QPushButton(_T(' Fichier '))
         btn_son_fichier.setStyleSheet(STYLE_BOUTON)
         def _choisir_son(checked=False):
             chemin, _ = QFileDialog.getOpenFileName(
-                self, "Choisir un son", os.path.dirname(self._champ_son.text()) or DOSSIER_APP,
-                "Fichiers son (*.wav)"
+                self, _T('Choisir un son'), os.path.dirname(self._champ_son.text()) or DOSSIER_APP,
+                _T('Fichiers son (*.wav)')
             )
             if chemin:
                 self._champ_son.setText(chemin)
@@ -26603,18 +26604,18 @@ class DialogueAgenda(QDialog):
         self._champ_son.editingFinished.connect(self._son_change)
 
         ligne_btns = QHBoxLayout()
-        self.btn_valider = QPushButton("  Ajouter  ")
+        self.btn_valider = QPushButton(_T('  Ajouter  '))
         self.btn_valider.setStyleSheet(STYLE_BOUTON)
         self.btn_valider.setDefault(True)
         self.btn_valider.clicked.connect(self._valider_rappel)
-        btn_annuler_edit = QPushButton("  Annuler modification  ")
+        btn_annuler_edit = QPushButton(_T('  Annuler modification  '))
         btn_annuler_edit.setStyleSheet(STYLE_BOUTON)
         btn_annuler_edit.clicked.connect(self._annuler_edition)
-        btn_fermer = QPushButton("  Fermer  ")
+        btn_fermer = QPushButton(_T('  Fermer  '))
         btn_fermer.setStyleSheet(STYLE_BOUTON)
         btn_fermer.clicked.connect(lambda _=False: self.close())     # → done()
         # 18/11/2026 (demandé) : comme MACROS, MODÈLES, SONS, SPAM et RSS to EMAIL
-        btn_synchro_tel = QPushButton("  Synchro COURRIER ANDROID  ")
+        btn_synchro_tel = QPushButton(_T('  Synchro COURRIER ANDROID  '))
         btn_synchro_tel.setStyleSheet(STYLE_BOUTON)
         btn_synchro_tel.clicked.connect(self._synchro_android_todo)
         ligne_btns.addWidget(btn_synchro_tel)   # 18/11/2026 (demandé) : Synchro tout à gauche
@@ -26690,7 +26691,7 @@ class DialogueAgenda(QDialog):
                 voile.setStyleSheet("background-color: rgba(0, 0, 0, 120);")
                 voile.setGeometry(self.rect())
                 disposition = QVBoxLayout(voile)
-                message = QLabel("✓   Tâches sauvegardées")
+                message = QLabel(_T('✓   Tâches sauvegardées'))
                 message.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 message.setStyleSheet("background-color: #2a2a2a; color: white; border: 3px solid #A52A2A; "
                                       "padding: 40px 70px; font-family: Verdana; font-size: 24px; font-weight: bold;")
@@ -26727,19 +26728,19 @@ class DialogueAgenda(QDialog):
             dt = None
             try:
                 dt = __import__('datetime').datetime.fromisoformat(r["date_heure"])
-                texte_date = dt.strftime("%d/%m/%Y à %H.%M")
+                texte_date = dt.strftime(_T('%d/%m/%Y à %H.%M'))
             except Exception:
                 texte_date = r.get("date_heure", "?")
             # Puce de récurrence (13/08/2026) : indique en un coup d'œil
             # dans la liste qu'un rappel se réarme automatiquement.
             suffixe_periodicite = {
-                "jour": " 🔁 tous les jours",
-                "semaine": " 🔁 toutes les semaines",
-                "mois": " 🔁 tous les mois",
-                "an": " 🔁 tous les ans",
+                "jour": _T(' 🔁 tous les jours'),
+                "semaine": _T(' 🔁 toutes les semaines'),
+                "mois": _T(' 🔁 tous les mois'),
+                "an": _T(' 🔁 tous les ans'),
             }.get(r.get("periodicite", "aucune"), "")
             if r.get("sans_rappel"):      # [TACHES-SANS-RAPPEL]
-                suffixe_periodicite += " (aucun rappel)"
+                suffixe_periodicite += _T(' (aucun rappel)')
             item = QListWidgetItem(f"{texte_date} — {r.get('texte', '')}{suffixe_periodicite}")
             # [AGENDA-CLOCHE] 16/12/2026 (demandé) : texte sans cloche si un rappel est à venir
             # (les cloches sont posées par _maj_cloches, selon le son)
@@ -26798,7 +26799,7 @@ class DialogueAgenda(QDialog):
                     break
         if son and not os.path.isfile(son):
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Fichier son introuvable : choisissez-en un avec « Fichier ».")
+            self.lbl_statut.setText(_T('Fichier son introuvable : choisissez-en un avec « Fichier ».'))
 
     def _ajuster_largeur(self):
         """Élargit la fenêtre pour que le rappel le plus long tienne sur une
@@ -26852,8 +26853,8 @@ class DialogueAgenda(QDialog):
             self._section_categories.choisir(r.get("categorie"))
         self._case_sans_rappel.setChecked(bool(r.get("sans_rappel")))   # [TACHES-SANS-RAPPEL]
         self._poser_son(son_de_tache(r))                                # [AGENDA-SON-PAR-RAPPEL]
-        self.lbl_mode.setText("Modifier le rappel sélectionné :")
-        self.btn_valider.setText("  Modifier  ")
+        self.lbl_mode.setText(_T('Modifier le rappel sélectionné :'))
+        self.btn_valider.setText(_T('  Modifier  '))
         self.lbl_statut.setText("")
         self._origine = self._formulaire()         # [ENREGISTREMENT-AUTO]
 
@@ -26865,8 +26866,8 @@ class DialogueAgenda(QDialog):
             self._section_categories.choisir(None)
         self._case_sans_rappel.setChecked(False)   # [TACHES-SANS-RAPPEL]
         self._poser_son("")                        # [AGENDA-SON-PAR-RAPPEL]
-        self.lbl_mode.setText("Rappel :")
-        self.btn_valider.setText("  Ajouter  ")
+        self.lbl_mode.setText(_T('Rappel :'))
+        self.btn_valider.setText(_T('  Ajouter  '))
         self.lbl_statut.setText("")
         self.liste.clearSelection()
 
@@ -26874,7 +26875,7 @@ class DialogueAgenda(QDialog):
         texte = self.champ_texte.text().strip()
         if not texte:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Entrez un texte pour le rappel.")
+            self.lbl_statut.setText(_T('Entrez un texte pour le rappel.'))
             return False
         date_ = self.champ_date.date()
         # rstrip : « 23: » laissé tel quel (deux-points automatiques) = 23:00
@@ -26888,7 +26889,7 @@ class DialogueAgenda(QDialog):
             dt = __import__('datetime').datetime(date_.year(), date_.month(), date_.day(), h, m)
         except ValueError:                         # 25:00, 12:75…
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Heure du rappel non valide.")
+            self.lbl_statut.setText(_T('Heure du rappel non valide.'))
             return False
         periodicite = self.combo_periodicite.currentData()
 
@@ -26918,7 +26919,7 @@ class DialogueAgenda(QDialog):
                     r["modifie"] = maintenant_ms()  # synchro avec le téléphone (16/11/2026)
                     break
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText("Rappel modifié.")
+            self.lbl_statut.setText(_T('Rappel modifié.'))
         else:
             # Ajout d'un nouveau rappel
             rappels.append({
@@ -26935,7 +26936,7 @@ class DialogueAgenda(QDialog):
             if self._case_sans_rappel.isChecked():             # [TACHES-SANS-RAPPEL]
                 rappels[-1].update(sans_rappel=True, declenche=True, vu=True)
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText("Rappel ajouté.")
+            self.lbl_statut.setText(_T('Rappel ajouté.'))
 
         sauvegarder_rappels(rappels)
         self._ecrit = True
@@ -27132,7 +27133,7 @@ class DialogueAbonnementsRSS(QDialog):
         colonne_comptes = QVBoxLayout()
         ligne_titre_comptes = QHBoxLayout()
         ligne_titre_comptes.setContentsMargins(0, 0, 0, 0)
-        lbl_comptes = QLabel("Comptes :")
+        lbl_comptes = QLabel(_T('Comptes :'))
         lbl_comptes.setAlignment(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
         self.lbl_comptes = lbl_comptes   # « Comptes : X flux », voir _charger_comptes
         ligne_titre_comptes.addWidget(lbl_comptes)
@@ -27171,7 +27172,7 @@ class DialogueAbonnementsRSS(QDialog):
         colonne_comptes.addWidget(self.liste_comptes)
         # Tout cocher / Tout décocher (23/11/2026, demandé) : tous les comptes d'un coup
         ligne_cases_comptes = QHBoxLayout()
-        for texte, actif in (("  Tout cocher  ", True), ("  Tout décocher  ", False)):
+        for texte, actif in ((_T('  Tout cocher  '), True), (_T('  Tout décocher  '), False)):
             b = QPushButton(texte)
             b.setStyleSheet(STYLE_BOUTON)
             b.clicked.connect(lambda _=False, a=actif: self._cocher_tous_comptes(a))
@@ -27184,7 +27185,7 @@ class DialogueAbonnementsRSS(QDialog):
         colonne_flux = QVBoxLayout()
         ligne_titre_flux = QHBoxLayout()
         ligne_titre_flux.setContentsMargins(0, 0, 0, 0)
-        self.lbl_titre_flux = QLabel("Flux :")
+        self.lbl_titre_flux = QLabel(_T('Flux :'))
         self.lbl_titre_flux.setAlignment(Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignLeft)
         ligne_titre_flux.addWidget(self.lbl_titre_flux)
         ligne_titre_flux.addStretch(1)
@@ -27202,9 +27203,9 @@ class DialogueAbonnementsRSS(QDialog):
         # liste elle-même plutôt qu'en dessous des 2 colonnes) : plus
         # proche visuellement de ce sur quoi ils agissent.
         ligne_deplacement = QHBoxLayout()
-        self.btn_monter = QPushButton("▲ Monter")
-        self.btn_descendre = QPushButton("▼ Descendre")
-        self.btn_renommer = QPushButton("  Renommer  ")
+        self.btn_monter = QPushButton(_T('▲ Monter'))
+        self.btn_descendre = QPushButton(_T('▼ Descendre'))
+        self.btn_renommer = QPushButton(_T('  Renommer  '))
         for b in (self.btn_monter, self.btn_descendre, self.btn_renommer):
             b.setStyleSheet(STYLE_BOUTON)
             ligne_deplacement.addWidget(b)
@@ -27213,7 +27214,7 @@ class DialogueAbonnementsRSS(QDialog):
         self.btn_renommer.clicked.connect(self._renommer_flux)
         ligne_deplacement.addStretch(1)
         # Tout cocher / Tout décocher (23/11/2026, demandé) : flux du compte affiché
-        for texte, actif in (("  Tout cocher  ", True), ("  Tout décocher  ", False)):
+        for texte, actif in ((_T('  Tout cocher  '), True), (_T('  Tout décocher  '), False)):
             b = QPushButton(texte)
             b.setStyleSheet(STYLE_BOUTON)
             b.clicked.connect(lambda _=False, a=actif: self._cocher_tous_flux(a))
@@ -27250,14 +27251,14 @@ class DialogueAbonnementsRSS(QDialog):
         # vérifier/copier — ce dernier n'a plus de rapport avec l'ajout
         # d'un nouveau flux, mais reste ici, juste en dessous, pour garder
         # tous les champs liés à une URL regroupés au même endroit).
-        layout.addWidget(QLabel("Ajouter un flux au compte sélectionné à gauche :"))
+        layout.addWidget(QLabel(_T('Ajouter un flux au compte sélectionné à gauche :')))
 
         # Recherche de flux à partir d'une URL (10/10/2026, demandé) : on colle
         # l'adresse d'un site, COURRIER trouve ses flux et remplit Nom + URL.
         ligne_recherche = QHBoxLayout()
-        ligne_recherche.addWidget(QLabel("Recherche de flux à partir d'une URL :"))
+        ligne_recherche.addWidget(QLabel(_T("Recherche de flux à partir d'une URL :")))
         self.champ_recherche_flux = QLineEdit()
-        self.champ_recherche_flux.setPlaceholderText("adresse d'un site — ex. www.motomag.com ou une chaîne YouTube")
+        self.champ_recherche_flux.setPlaceholderText(_T("adresse d'un site — ex. www.motomag.com ou une chaîne YouTube"))
         # Entrée dans ce champ = Rechercher, et seulement ça : sans ce filtre,
         # le bouton par défaut de la fenêtre (Ajouter) partait aussi.
         class _EntreeRecherche(QObject):
@@ -27273,12 +27274,12 @@ class DialogueAbonnementsRSS(QDialog):
         self._filtre_entree_recherche = _EntreeRecherche(self._rechercher_flux, self.champ_recherche_flux)
         self.champ_recherche_flux.installEventFilter(self._filtre_entree_recherche)
         ligne_recherche.addWidget(self.champ_recherche_flux, 1)
-        self.btn_rechercher_flux = QPushButton("  Rechercher  ")
+        self.btn_rechercher_flux = QPushButton(_T('  Rechercher  '))
         self.btn_rechercher_flux.setStyleSheet(STYLE_BOUTON)
         self.btn_rechercher_flux.clicked.connect(self._rechercher_flux)
         ligne_recherche.addWidget(self.btn_rechercher_flux)
         # Proposé seulement quand la recherche ne trouve aucun flux
-        self.btn_creer_flux_page = QPushButton("  Créer un flux pour cette page  ")
+        self.btn_creer_flux_page = QPushButton(_T('  Créer un flux pour cette page  '))
         self.btn_creer_flux_page.setStyleSheet(STYLE_BOUTON)
         self.btn_creer_flux_page.clicked.connect(self._analyser_page_pour_flux)
         self.btn_creer_flux_page.hide()
@@ -27286,18 +27287,18 @@ class DialogueAbonnementsRSS(QDialog):
         layout.addLayout(ligne_recherche)
 
         ligne_nom = QHBoxLayout()
-        ligne_nom.addWidget(QLabel("Nom du flux :"))
+        ligne_nom.addWidget(QLabel(_T('Nom du flux :')))
         self.champ_nom = QLineEdit()
-        self.champ_nom.setPlaceholderText("optionnel — déduit de l'URL sinon")
+        self.champ_nom.setPlaceholderText(_T("optionnel — déduit de l'URL sinon"))
         ligne_nom.addWidget(self.champ_nom, 1)
         layout.addLayout(ligne_nom)
 
         ligne_url_ajout = QHBoxLayout()
-        ligne_url_ajout.addWidget(QLabel("URL du flux :"))
+        ligne_url_ajout.addWidget(QLabel(_T('URL du flux :')))
         self.champ_url = QLineEdit()
-        self.champ_url.setPlaceholderText("URL du flux RSS ou Atom")
+        self.champ_url.setPlaceholderText(_T('URL du flux RSS ou Atom'))
         ligne_url_ajout.addWidget(self.champ_url, 1)
-        self.btn_ajouter = QPushButton("  Ajouter  ")
+        self.btn_ajouter = QPushButton(_T('  Ajouter  '))
         self.btn_ajouter.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         self.btn_ajouter.setDefault(True)
         self.btn_ajouter.clicked.connect(self._ajouter_flux)
@@ -27313,10 +27314,10 @@ class DialogueAbonnementsRSS(QDialog):
         # simple confort pour vérifier/copier sans avoir à deviner si une
         # modification tapée ici serait vraiment prise en compte).
         ligne_url_selection = QHBoxLayout()
-        ligne_url_selection.addWidget(QLabel("URL du flux sélectionné :"))
+        ligne_url_selection.addWidget(QLabel(_T('URL du flux sélectionné :')))
         self.champ_url_selection = QLineEdit()
         self.champ_url_selection.setReadOnly(True)
-        btn_copier_url = QPushButton("  Copier l'adresse  ")
+        btn_copier_url = QPushButton(_T("  Copier l'adresse  "))
         btn_copier_url.setStyleSheet(STYLE_BOUTON)
         btn_copier_url.clicked.connect(self._copier_url_flux)
         ligne_url_selection.addWidget(self.champ_url_selection, 1)
@@ -27325,12 +27326,12 @@ class DialogueAbonnementsRSS(QDialog):
         # flux. Par une petite fenêtre comme « Renommer », pas en tapant dans
         # le champ : c'était l'ambiguïté qui avait fait retirer l'ancien
         # « Enregistrer l'URL » le 18/08.
-        self.btn_modifier_url = QPushButton("  Modifier l'adresse  ")
+        self.btn_modifier_url = QPushButton(_T("  Modifier l'adresse  "))
         self.btn_modifier_url.setStyleSheet(STYLE_BOUTON)
         self.btn_modifier_url.clicked.connect(self._modifier_url_flux)
         ligne_url_selection.addWidget(self.btn_modifier_url)
         # 04/11/2026 : comme MACROS, SONS, MODÈLES et SPAM (synchro depuis le 18/11/2026)
-        btn_copier_tel = QPushButton("  Synchro COURRIER ANDROID  ")
+        btn_copier_tel = QPushButton(_T('  Synchro COURRIER ANDROID  '))
         btn_copier_tel.setStyleSheet(STYLE_BOUTON)
         btn_copier_tel.clicked.connect(self._copier_flux_telephone)
         layout.addLayout(ligne_url_selection)   # 18/11/2026 : la synchro est passée en bas à gauche
@@ -27355,16 +27356,16 @@ class DialogueAbonnementsRSS(QDialog):
         layout.addWidget(self.barre_progression)
 
         ligne_btns = QHBoxLayout()
-        btn_supprimer = QPushButton("  Supprimer  ")
+        btn_supprimer = QPushButton(_T('  Supprimer  '))
         btn_supprimer.setStyleSheet(STYLE_BOUTON)
         btn_supprimer.clicked.connect(self._supprimer_flux)
-        btn_verifier = QPushButton("  Vérifier maintenant  ")
+        btn_verifier = QPushButton(_T('  Vérifier maintenant  '))
         btn_verifier.setStyleSheet(STYLE_BOUTON)
         btn_verifier.clicked.connect(self._verifier_maintenant)
-        btn_recuperer = QPushButton("  Récupérer d'anciens articles  ")
+        btn_recuperer = QPushButton(_T("  Récupérer d'anciens articles  "))
         btn_recuperer.setStyleSheet(STYLE_BOUTON)
         btn_recuperer.clicked.connect(self._recuperer_anciens_articles)
-        btn_fermer = QPushButton("  Fermer  ")
+        btn_fermer = QPushButton(_T('  Fermer  '))
         btn_fermer.setStyleSheet(STYLE_BOUTON)
         btn_fermer.clicked.connect(self.accept)
         # 18/11/2026 (demandé) : Synchro en tête de la ligne du bas, Supprimer après Récupérer
@@ -27380,7 +27381,7 @@ class DialogueAbonnementsRSS(QDialog):
 
     def _maj_bouton_tri(self):
         mode = charger_abonnements_rss().get("tri", "manuel")
-        self.btn_tri.setText("  Tri : manuel  " if mode == "manuel" else "  Tri : alphabétique  ")
+        self.btn_tri.setText(_T('  Tri : manuel  ') if mode == "manuel" else _T('  Tri : alphabétique  '))
 
     def _maj_etat_boutons(self):
         item = self.liste_flux.currentItem()
@@ -27413,7 +27414,7 @@ class DialogueAbonnementsRSS(QDialog):
             return
         QApplication.clipboard().setText(texte)
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
-        self.lbl_statut.setText("Adresse copiée dans le presse-papier.")
+        self.lbl_statut.setText(_T('Adresse copiée dans le presse-papier.'))
 
     def _modifier_url_flux(self):
         """Change l'adresse du flux sélectionné (03/12/2026). Le flux garde
@@ -27431,8 +27432,8 @@ class DialogueAbonnementsRSS(QDialog):
             return
         from PySide6.QtWidgets import QInputDialog
         nouvelle_url, ok = QInputDialog.getText(
-            self, "Modifier l'adresse du flux",
-            f"Nouvelle adresse du flux « {flux.get('nom', '')} » :",
+            self, _T("Modifier l'adresse du flux"),
+            _TF('Nouvelle adresse du flux « {0} » :', (flux.get('nom', ''))),
             text=flux.get("url", ""))
         nouvelle_url = nouvelle_url.strip() if ok else ""
         if not nouvelle_url or nouvelle_url == flux.get("url", ""):
@@ -27440,7 +27441,7 @@ class DialogueAbonnementsRSS(QDialog):
         if any(f.get("url") == nouvelle_url and f.get("id") != id_flux
                for f in donnees.get("flux", [])):
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Cette adresse est déjà celle d'un autre flux.")
+            self.lbl_statut.setText(_T("Cette adresse est déjà celle d'un autre flux."))
             return
         flux["url"] = nouvelle_url
         for cle in ("items_vus", "etag", "last_modified", "site_lien",
@@ -27451,7 +27452,7 @@ class DialogueAbonnementsRSS(QDialog):
         self._sur_selection_flux()
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
         self.lbl_statut.setText(
-            "Adresse modifiée — seuls les articles publiés à partir de maintenant seront livrés."
+            _T('Adresse modifiée — seuls les articles publiés à partir de maintenant seront livrés.')
         )
 
     def _basculer_tri(self):
@@ -27493,8 +27494,8 @@ class DialogueAbonnementsRSS(QDialog):
         nom = self._nom_compte_affiche(adresse)
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
         self.lbl_statut.setText(
-            f"{nom} : flux réactivés — ce qui est paru pendant la pause ne sera pas livré." if actif
-            else f"{nom} : flux désactivés sur ce PC (rien n'est supprimé).")
+            _TF('{0} : flux réactivés — ce qui est paru pendant la pause ne sera pas livré.', (nom)) if actif
+            else _TF("{0} : flux désactivés sur ce PC (rien n'est supprimé).", (nom)))
         # Relu après coup : on ne reconstruit pas la liste pendant son propre signal
         QTimer.singleShot(0, lambda: self._charger_comptes(selectionner_compte=self._compte_selectionne()))
 
@@ -27512,8 +27513,8 @@ class DialogueAbonnementsRSS(QDialog):
         sauvegarder_abonnements_rss(donnees)
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
         self.lbl_statut.setText(
-            "Tous les comptes réactivés — ce qui est paru pendant la pause ne sera pas livré." if actif
-            else "Tous les comptes désactivés sur ce PC (rien n'est supprimé).")
+            _T('Tous les comptes réactivés — ce qui est paru pendant la pause ne sera pas livré.') if actif
+            else _T("Tous les comptes désactivés sur ce PC (rien n'est supprimé)."))
         self._charger_comptes(selectionner_compte=self._compte_selectionne())
 
     def _cocher_tous_flux(self, actif):
@@ -27533,11 +27534,11 @@ class DialogueAbonnementsRSS(QDialog):
         nom = self._nom_compte_affiche(compte)
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
         self.lbl_statut.setText(
-            f"Tous les flux de {nom} cochés." if actif
-            else f"Tous les flux de {nom} désactivés sur ce PC (rien n'est supprimé).")
+            _TF('Tous les flux de {0} cochés.', (nom)) if actif
+            else _TF("Tous les flux de {0} désactivés sur ce PC (rien n'est supprimé).", (nom)))
         if actif and compte in donnees.get("comptes_inactifs", []):
-            self.lbl_statut.setText(f"Tous les flux de {nom} cochés — mais le compte reste "
-                                    f"décoché à gauche, ils ne seront relevés qu'une fois le compte coché.")
+            self.lbl_statut.setText(_TF("Tous les flux de {0} cochés — mais le compte reste décoché à gauche, ils ne seront relevés qu'une fois le compte coché.", (nom)
+))
         self._charger_comptes(selectionner_compte=compte)
 
     def _sur_case_flux(self, item):
@@ -27558,8 +27559,8 @@ class DialogueAbonnementsRSS(QDialog):
         nom = flux.get("nom") or flux.get("url")
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
         self.lbl_statut.setText(
-            f"« {nom} » réactivé — ce qui est paru pendant la pause ne sera pas livré." if actif
-            else f"« {nom} » désactivé sur ce PC (rien n'est supprimé).")
+            _TF('« {0} » réactivé — ce qui est paru pendant la pause ne sera pas livré.', (nom)) if actif
+            else _TF("« {0} » désactivé sur ce PC (rien n'est supprimé).", (nom)))
         compte = self._compte_selectionne()
         QTimer.singleShot(0, lambda: (self._charger_comptes(selectionner_compte=compte),
                                       self._rafraichir_flux_compte(selectionner_id=id_flux)))
@@ -27617,17 +27618,17 @@ class DialogueAbonnementsRSS(QDialog):
             total_actifs += nb_actifs
             # « MOTO (114 flux) » plutôt que « MOTO (114) » (10/10/2026, demandé)
             if adresse in comptes_inactifs:
-                texte = f" {nom_affiche}  ({nb} flux, désactivé)"
+                texte = _TF(' {0}  ({1} flux, désactivé)', (nom_affiche), (nb))
             elif nb_actifs < nb:
-                texte = f" {nom_affiche}  ({nb} flux, {nb - nb_actifs} désactivé{'s' if nb - nb_actifs > 1 else ''})"
+                texte = _TF(' {0}  ({1} flux, {2} désactivé{3})', (nom_affiche), (nb), (nb - nb_actifs), ('s' if nb - nb_actifs > 1 else ''))
             else:
-                texte = f" {nom_affiche}  ({nb} flux)"
+                texte = _TF(' {0}  ({1} flux)', (nom_affiche), (nb))
             item = QListWidgetItem(texte)
             item.setData(Qt.ItemDataRole.UserRole, adresse)
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked if adresse in comptes_inactifs else Qt.CheckState.Checked)
-            item.setToolTip("Case décochée : aucun flux de ce compte n'est relevé sur ce PC "
-                            "(rien n'est supprimé).")
+            item.setToolTip(_T("Case décochée : aucun flux de ce compte n'est relevé sur ce PC (rien n'est supprimé)."
+))
             if adresse in comptes_inactifs:
                 item.setForeground(QColor("#808080"))
             self.liste_comptes.addItem(item)
@@ -27636,8 +27637,8 @@ class DialogueAbonnementsRSS(QDialog):
         self.liste_comptes.blockSignals(False)
         self._chargement_listes_rss = False
         if getattr(self, "lbl_comptes", None) is not None:
-            self.lbl_comptes.setText(f"Comptes : {total_flux} flux"
-                                     + (f", {total_actifs} actifs" if total_actifs < total_flux else ""))
+            self.lbl_comptes.setText(_TF('Comptes : {0} flux', (total_flux))
+                                     + (_TF(', {0} actifs', (total_actifs)) if total_actifs < total_flux else ""))
         # Hauteur adaptée au nombre réel de comptes (18/08/2026, demandé —
         # laissait un grand vide sous le dernier compte quand il y en avait
         # peu par rapport à la hauteur généreuse de la fenêtre). Repris
@@ -27669,7 +27670,7 @@ class DialogueAbonnementsRSS(QDialog):
         self._maj_bouton_tri()
         self.liste_flux.clear()
         compte = self._compte_selectionne()
-        self.lbl_titre_flux.setText(f"Flux de {self._nom_compte_affiche(compte)} :" if compte else "Flux :")
+        self.lbl_titre_flux.setText(_TF('Flux de {0} :', (self._nom_compte_affiche(compte))) if compte else _T('Flux :'))
         if not compte:
             self._maj_etat_boutons()
             return
@@ -27687,7 +27688,7 @@ class DialogueAbonnementsRSS(QDialog):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked if flux.get("inactif") else Qt.CheckState.Checked)
             if compte_inactif:
-                item.setToolTip("Tout le compte est désactivé à gauche : ce flux n'est pas relevé.")
+                item.setToolTip(_T("Tout le compte est désactivé à gauche : ce flux n'est pas relevé."))
             if flux.get("inactif") or compte_inactif:
                 item.setForeground(QColor("#808080"))
             self.liste_flux.addItem(item)
@@ -27715,14 +27716,14 @@ class DialogueAbonnementsRSS(QDialog):
         adresse = self.champ_recherche_flux.text().strip()
         if not adresse:
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Entrez l'adresse d'un site à explorer.")
+            self.lbl_statut.setText(_T("Entrez l'adresse d'un site à explorer."))
             return
         if getattr(self, "_chercheur_flux", None) is not None and self._chercheur_flux.isRunning():
             return
         self.btn_rechercher_flux.setEnabled(False)
         self.btn_creer_flux_page.hide()
         self.lbl_statut.setStyleSheet("color: #dddddd; font-size: 11px;")
-        self.lbl_statut.setText(f"Recherche des flux de {adresse}…")
+        self.lbl_statut.setText(_TF('Recherche des flux de {0}…', (adresse)))
         self._chercheur_flux = ChercheurFluxRSS(adresse)
         self._chercheur_flux.resultat.connect(self._sur_flux_trouves)
         self._chercheur_flux.start()
@@ -27731,21 +27732,21 @@ class DialogueAbonnementsRSS(QDialog):
         self.btn_rechercher_flux.setEnabled(True)
         if erreur:
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText(f"Impossible de lire ce site : {message_erreur_site(erreur)}.")
+            self.lbl_statut.setText(_TF('Impossible de lire ce site : {0}.', (message_erreur_site(erreur))))
             return
         if not trouves:
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Aucun flux RSS ou Atom trouvé sur ce site — COURRIER peut en "
-                                    "créer un pour cette page (bouton à droite).")
+            self.lbl_statut.setText(_T('Aucun flux RSS ou Atom trouvé sur ce site — COURRIER peut en créer un pour cette page (bouton à droite).'
+))
             self.btn_creer_flux_page.show()
             return
         deja = {f.get("url") for f in charger_abonnements_rss().get("flux", [])}
         if all(nb == 0 for _t, _u, nb in trouves):
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
             self.lbl_statut.setText(
-                ("Le flux de ce site existe mais ne contient aucun article" if len(trouves) == 1
-                 else "Les flux de ce site existent mais ne contiennent aucun article")
-                + " — COURRIER peut créer un flux à partir de la page (bouton à droite).")
+                (_T('Le flux de ce site existe mais ne contient aucun article') if len(trouves) == 1
+                 else _T('Les flux de ce site existent mais ne contiennent aucun article'))
+                + _T(' — COURRIER peut créer un flux à partir de la page (bouton à droite).'))
             self.btn_creer_flux_page.show()
             return
         trouves = [x for x in trouves if x[2] > 0]
@@ -27755,32 +27756,32 @@ class DialogueAbonnementsRSS(QDialog):
             self.champ_url.setText(url)
             self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
             if url in deja:
-                self.lbl_statut.setText(f"« {titre} » : ce flux est déjà dans votre liste.")
+                self.lbl_statut.setText(_TF('« {0} » : ce flux est déjà dans votre liste.', (titre)))
             else:
-                self.lbl_statut.setText(f"Flux trouvé : « {titre} » — vérifiez le nom, puis cliquez sur Ajouter.")
+                self.lbl_statut.setText(_TF('Flux trouvé : « {0} » — vérifiez le nom, puis cliquez sur Ajouter.', (titre)))
         if len(trouves) == 1:
             _choisir(*trouves[0][:2])
             return
         from PySide6.QtWidgets import QMenu
         menu = QMenu(self)
         for titre, url, _nb in trouves:
-            libelle = f"{titre}   —   {url}" + ("   (déjà abonné)" if url in deja else "")
+            libelle = f"{titre}   —   {url}" + (_T('   (déjà abonné)') if url in deja else "")
             menu.addAction(libelle).triggered.connect(lambda _=False, t=titre, u=url: _choisir(t, u))
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
-        self.lbl_statut.setText(f"{len(trouves)} flux trouvés — choisissez-en un dans la liste.")
+        self.lbl_statut.setText(_TF('{0} flux trouvés — choisissez-en un dans la liste.', (len(trouves))))
         menu.exec(self.btn_rechercher_flux.mapToGlobal(self.btn_rechercher_flux.rect().bottomLeft()))
 
     def _analyser_page_pour_flux(self):
         if not self._compte_selectionne():
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Sélectionnez d'abord un compte à gauche.")
+            self.lbl_statut.setText(_T("Sélectionnez d'abord un compte à gauche."))
             return
         adresse = self.champ_recherche_flux.text().strip()
         if not adresse or (getattr(self, "_analyseur_page", None) is not None and self._analyseur_page.isRunning()):
             return
         self.btn_creer_flux_page.setEnabled(False)
         self.lbl_statut.setStyleSheet("color: #dddddd; font-size: 11px;")
-        self.lbl_statut.setText("Analyse de la page : recherche d'une liste d'articles…")
+        self.lbl_statut.setText(_T("Analyse de la page : recherche d'une liste d'articles…"))
         self._analyseur_page = AnalyseurPageRSS(adresse)
         self._analyseur_page.resultat.connect(self._sur_page_analysee)
         self._analyseur_page.start()
@@ -27791,28 +27792,28 @@ class DialogueAbonnementsRSS(QDialog):
         rouge = "color: #e08080; font-size: 11px;"
         if r["statut"] == "robots":
             self.lbl_statut.setStyleSheet(rouge)
-            self.lbl_statut.setText("Ce site demande aux robots de ne pas lire cette page (robots.txt) : "
-                                    "COURRIER respecte ce choix et ne crée pas de flux.")
+            self.lbl_statut.setText(_T('Ce site demande aux robots de ne pas lire cette page (robots.txt) : COURRIER respecte ce choix et ne crée pas de flux.'
+))
             return
         if r["statut"] == "erreur":
             self.lbl_statut.setStyleSheet(rouge)
-            self.lbl_statut.setText(f"Impossible de lire cette page : {message_erreur_site(r['erreur'])}.")
+            self.lbl_statut.setText(_TF('Impossible de lire cette page : {0}.', (message_erreur_site(r['erreur']))))
             return
         if r["statut"] == "aucun":
             self.lbl_statut.setStyleSheet(rouge)
             self.lbl_statut.setText(
-                "Aucune liste d'articles repérée sur cette page"
-                + (" — elle semble construite par JavaScript, ce que COURRIER ne sait pas encore lire."
+                _T("Aucune liste d'articles repérée sur cette page")
+                + (_T(' — elle semble construite par JavaScript, ce que COURRIER ne sait pas encore lire.')
                    if r.get("peu_de_texte") else
-                   " — essayez l'adresse de la page « Actualités » ou « Blog » du site."))
+                   _T(" — essayez l'adresse de la page « Actualités » ou « Blog » du site.")))
             return
         candidates = r.get("candidates") or []
         if len(candidates) > 1:
             from PySide6.QtWidgets import QInputDialog
             libelles = [c["libelle"] for c in candidates]
             choix, ok = QInputDialog.getItem(
-                self, "Créer un flux",
-                "Plusieurs listes d'articles repérées sur cette page — laquelle suivre ?",
+                self, _T('Créer un flux'),
+                _T("Plusieurs listes d'articles repérées sur cette page — laquelle suivre ?"),
                 libelles, 0, False)
             if not ok:
                 return
@@ -27821,25 +27822,25 @@ class DialogueAbonnementsRSS(QDialog):
         titres = r["titres"]
         apercu = "\n".join(f"  • {t[:90]}" for t in titres[:8])
         if len(titres) > 8:
-            apercu += f"\n  … et {len(titres) - 8} autre(s)"
+            apercu += _TF('\n  … et {0} autre(s)', (len(titres) - 8))
         nom = self.champ_nom.text().strip() or r.get("nom") or r["url"]
         boite = QMessageBox(self)
-        boite.setWindowTitle("Créer un flux")
+        boite.setWindowTitle(_T('Créer un flux'))
         boite.setIcon(QMessageBox.Icon.Question)
-        boite.setText(f"{len(titres)} article(s) repéré(s) sur cette page :")
+        boite.setText(_TF('{0} article(s) repéré(s) sur cette page :', (len(titres))))
         boite.setInformativeText(
-            apercu + f"\n\nCréer le flux « {nom} » ? COURRIER relira cette page au plus une fois par "
-            f"heure et vous enverra chaque nouvel article (titre, résumé, image et lien vers le site).")
+            apercu + _TF('\n\nCréer le flux « {0} » ? COURRIER relira cette page au plus une fois par heure et vous enverra chaque nouvel article (titre, résumé, image et lien vers le site).', (nom)
+))
         boite.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        boite.button(QMessageBox.StandardButton.Yes).setText("Créer le flux")
-        boite.button(QMessageBox.StandardButton.No).setText("Annuler")
+        boite.button(QMessageBox.StandardButton.Yes).setText(_T('Créer le flux'))
+        boite.button(QMessageBox.StandardButton.No).setText(_T('Annuler'))
         if boite.exec() != QMessageBox.StandardButton.Yes:
             return
         compte = self._compte_selectionne()
         donnees = charger_abonnements_rss()
         if any(f.get("url") == r["url"] for f in donnees.get("flux", [])):
             self.lbl_statut.setStyleSheet(rouge)
-            self.lbl_statut.setText("Un flux existe déjà pour cette page.")
+            self.lbl_statut.setText(_T('Un flux existe déjà pour cette page.'))
             return
         donnees.setdefault("flux", []).append({
             "id": uuid.uuid4().hex, "url": r["url"], "nom": nom, "compte": compte,
@@ -27852,24 +27853,24 @@ class DialogueAbonnementsRSS(QDialog):
         self._charger_comptes(selectionner_compte=compte)
         self._rafraichir_flux_compte()
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
-        self.lbl_statut.setText(f"Flux « {nom} » créé — seuls les articles publiés à partir de "
-                                f"maintenant seront livrés.")
+        self.lbl_statut.setText(_TF('Flux « {0} » créé — seuls les articles publiés à partir de maintenant seront livrés.', (nom)
+))
 
     def _ajouter_flux(self):
         compte = self._compte_selectionne()
         if not compte:
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Sélectionnez d'abord un compte à gauche.")
+            self.lbl_statut.setText(_T("Sélectionnez d'abord un compte à gauche."))
             return
         url = self.champ_url.text().strip()
         if not url:
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Entrez une URL de flux.")
+            self.lbl_statut.setText(_T('Entrez une URL de flux.'))
             return
         donnees = charger_abonnements_rss()
         if any(f.get("url") == url for f in donnees.get("flux", [])):
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Ce flux est déjà dans la liste.")
+            self.lbl_statut.setText(_T('Ce flux est déjà dans la liste.'))
             return
         nom_saisi = self.champ_nom.text().strip()
         if not nom_saisi:
@@ -27889,7 +27890,7 @@ class DialogueAbonnementsRSS(QDialog):
         self._rafraichir_flux_compte()
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
         self.lbl_statut.setText(
-            "Flux ajouté — seuls les articles publiés à partir de maintenant seront livrés."
+            _T('Flux ajouté — seuls les articles publiés à partir de maintenant seront livrés.')
         )
 
     def _supprimer_flux(self):
@@ -27915,7 +27916,7 @@ class DialogueAbonnementsRSS(QDialog):
             return
         from PySide6.QtWidgets import QInputDialog
         nouveau_nom, ok = QInputDialog.getText(
-            self, "Renommer le flux", "Nom à afficher :", text=flux.get("nom", "")
+            self, _T('Renommer le flux'), _T('Nom à afficher :'), text=flux.get("nom", "")
         )
         if ok and nouveau_nom.strip():
             flux["nom"] = nouveau_nom.strip()
@@ -27950,20 +27951,20 @@ class DialogueAbonnementsRSS(QDialog):
     def _verifier_maintenant(self):
         if _verrou_rss_global["en_cours"]:
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Une vérification RSS est déjà en cours, patientez...")
+            self.lbl_statut.setText(_T('Une vérification RSS est déjà en cours, patientez...'))
             return
         _verrou_rss_global["en_cours"] = True
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
-        self.lbl_statut.setText("Vérification en cours...")
+        self.lbl_statut.setText(_T('Vérification en cours...'))
         self._verificateur = VerificateurRSS(forcer_programmes=True)
         def _sur_resultat(comptes):
             _verrou_rss_global["en_cours"] = False
             if comptes:
                 self.lbl_statut.setText(
-                    f"Terminé — nouveau contenu déposé pour {len(comptes)} compte(s)."
+                    _TF('Terminé — nouveau contenu déposé pour {0} compte(s).', (len(comptes)))
                 )
             else:
-                self.lbl_statut.setText("Terminé — rien de nouveau.")
+                self.lbl_statut.setText(_T('Terminé — rien de nouveau.'))
             self._charger_comptes(selectionner_compte=self._compte_selectionne())
             self._rafraichir_flux_compte()
         self._verificateur.resultat.connect(_sur_resultat)
@@ -27975,28 +27976,28 @@ class DialogueAbonnementsRSS(QDialog):
         pour tester sans attendre l'arrivée d'un nouvel article)."""
         if _verrou_rss_global["en_cours"]:
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Une vérification RSS est déjà en cours, patientez...")
+            self.lbl_statut.setText(_T('Une vérification RSS est déjà en cours, patientez...'))
             return
         item = self.liste_flux.currentItem()
         id_flux = item.data(Qt.ItemDataRole.UserRole) if item else None
         if not id_flux:
             self.lbl_statut.setStyleSheet("color: #e08080; font-size: 11px;")
-            self.lbl_statut.setText("Sélectionnez d'abord un flux à droite.")
+            self.lbl_statut.setText(_T("Sélectionnez d'abord un flux à droite."))
             return
         from PySide6.QtWidgets import QInputDialog
         # Valeurs passées par position (28/09/2026, plantage constaté dans le
         # journal : cette version de PySide6 refuse les mots-clés min/max).
         nombre, ok = QInputDialog.getInt(
-            self, "Récupérer d'anciens articles",
-            "Combien d'articles récupérer (les plus récents) ?\n"
-            "Mettez un grand nombre (ex. 999) pour tout récupérer.",
+            self, _T("Récupérer d'anciens articles"),
+            _T("Combien d'articles récupérer (les plus récents) ?\nMettez un grand nombre (ex. 999) pour tout récupérer."
+),
             5, 1, 999
         )
         if not ok:
             return
         _verrou_rss_global["en_cours"] = True
         self.lbl_statut.setStyleSheet("color: #80c080; font-size: 11px;")
-        self.lbl_statut.setText("Récupération en cours...")
+        self.lbl_statut.setText(_T('Récupération en cours...'))
         self._recuperateur = RecuperateurAnciensArticles(id_flux, nombre)
         # Total inconnu au départ (0, 0) : barre animée "en attente".
         self.barre_progression.setRange(0, 0)
@@ -28074,7 +28075,7 @@ class DialogueCarnetAdresses(QDialog):
     créés librement (moto, boulot, famille...). Import/export CSV, avec
     détection automatique du format d'export Foxmail 7.2 à l'import."""
 
-    DOSSIER_TOUS = "(Tous les contacts)"
+    DOSSIER_TOUS = _T('(Tous les contacts)')
 
     def __init__(self, parent=None, champs_cibles=None, libelle_cible=""):
         super().__init__(None)  # pas de parent Qt → fenêtre indépendante + bouton taskbar auto
@@ -28090,7 +28091,7 @@ class DialogueCarnetAdresses(QDialog):
         self._champs_cibles = champs_cibles or {}
         self._libelle_cible = libelle_cible
         from PySide6.QtWidgets import QLineEdit
-        self.setWindowTitle(f"ADRESSES → {libelle_cible}" if self._champs_cibles else "ADRESSES")
+        self.setWindowTitle(_TF('ADRESSES → {0}', (libelle_cible)) if self._champs_cibles else _T('ADRESSES'))
         self.setWindowFlags(
             Qt.WindowType.Window |
             Qt.WindowType.WindowTitleHint |
@@ -28118,55 +28119,55 @@ class DialogueCarnetAdresses(QDialog):
         layout_principal.setSpacing(10)
 
         ligne_haut = QHBoxLayout()
-        btn_importer = QPushButton("Importer CSV")
+        btn_importer = QPushButton(_T('Importer CSV'))
         btn_importer.setStyleSheet(STYLE_BOUTON)
         btn_importer.clicked.connect(self._importer_csv)
-        btn_exporter = QPushButton("Exporter CSV")
+        btn_exporter = QPushButton(_T('Exporter CSV'))
         btn_exporter.setStyleSheet(STYLE_BOUTON)
         btn_exporter.clicked.connect(self._exporter_csv)
         # Exporter Excel… (07/10/2026) : un onglet par dossier
-        btn_exporter_excel = QPushButton("Exporter Excel")
+        btn_exporter_excel = QPushButton(_T('Exporter Excel'))
         btn_exporter_excel.setStyleSheet(STYLE_BOUTON)
-        btn_exporter_excel.setToolTip("Classeur Excel : un onglet par groupe,\n"
-                                      "plus un onglet avec tous les contacts")
+        btn_exporter_excel.setToolTip(_T('Classeur Excel : un onglet par groupe,\nplus un onglet avec tous les contacts'
+))
         btn_exporter_excel.clicked.connect(self._exporter_excel)
         # Restaurer… (07/10/2026) : revenir à une sauvegarde automatique
         # du carnet (voir _sauvegarde_auto_carnet)
-        btn_restaurer = QPushButton("Restaurer le carnet d'adresses COURRIER ADRIEN Windows")
+        btn_restaurer = QPushButton(_T("Restaurer le carnet d'adresses COURRIER ADRIEN Windows"))
         btn_restaurer.setStyleSheet(STYLE_BOUTON)
-        btn_restaurer.setToolTip("Revenir à un état précédent du carnet\n"
-                                 "(sauvegardé automatiquement avant chaque modification)")
+        btn_restaurer.setToolTip(_T('Revenir à un état précédent du carnet\n(sauvegardé automatiquement avant chaque modification)'
+))
         btn_restaurer.clicked.connect(self._restaurer_sauvegarde)
         # Importer Excel… (07/10/2026) : un onglet = un dossier, créé au besoin
-        btn_importer_excel = QPushButton("Importer Excel")
+        btn_importer_excel = QPushButton(_T('Importer Excel'))
         btn_importer_excel.setStyleSheet(STYLE_BOUTON)
-        btn_importer_excel.setToolTip("Classeur Excel : chaque onglet devient un groupe\n"
-                                      "(créé automatiquement s'il n'existe pas)")
+        btn_importer_excel.setToolTip(_T("Classeur Excel : chaque onglet devient un groupe\n(créé automatiquement s'il n'existe pas)"
+))
         btn_importer_excel.clicked.connect(self._importer_excel)
         # Importer du téléphone… (17/10/2026) : contacts du téléphone relié
-        btn_importer_tel = QPushButton("Importer contacts tél.")   # 16/11/2026 : contacts d'Android, pas le carnet de l'appli
+        btn_importer_tel = QPushButton(_T('Importer contacts tél.'))   # 16/11/2026 : contacts d'Android, pas le carnet de l'appli
         btn_importer_tel.setStyleSheet(STYLE_BOUTON)
-        btn_importer_tel.setToolTip("Contacts du téléphone relié (appli Contacts d'Android, Wi-Fi ou USB) :\n"
-                                    "ses groupes deviennent des groupes du carnet, les autres contacts\n"
-                                    "vont dans « Téléphone ». Rien n'est modifié sur le téléphone.\n"
-                                    "Le carnet de COURRIER ADRIEN ANDROID n'est pas concerné (bouton Synchronisation, en haut).")
+        btn_importer_tel.setToolTip(_T("Contacts du téléphone relié (appli Contacts d'Android, Wi-Fi ou USB) :\nses groupes deviennent des groupes du carnet, les autres contacts\nvont dans « Téléphone ». Rien n'est modifié sur le téléphone.\nLe carnet de COURRIER ADRIEN ANDROID n'est pas concerné (bouton Synchronisation, en haut)."
+
+
+))
         btn_importer_tel.clicked.connect(self._importer_telephone)
         # Envoyer au téléphone… (17/10/2026) : complète les fiches liées
-        btn_envoyer_tel = QPushButton("Envoyer aux contacts tél.")
+        btn_envoyer_tel = QPushButton(_T('Envoyer aux contacts tél.'))
         btn_envoyer_tel.setStyleSheet(STYLE_BOUTON)
-        btn_envoyer_tel.setToolTip("Complète dans les contacts d'Android les fiches importées du téléphone :\n"
-                                   "numéros, mail et note qui leur manquent, notes complétées\n"
-                                   "dans le carnet. Rien n'est perdu ni supprimé, et chaque\n"
-                                   "envoi peut être annulé.")
+        btn_envoyer_tel.setToolTip(_T("Complète dans les contacts d'Android les fiches importées du téléphone :\nnuméros, mail et note qui leur manquent, notes complétées\ndans le carnet. Rien n'est perdu ni supprimé, et chaque\nenvoi peut être annulé."
+
+
+))
         btn_envoyer_tel.clicked.connect(self._envoyer_telephone)
         # Synchro ANDROID (16/11/2026, demandé) : le carnet de COURRIER ADRIEN ANDROID et celui-ci rendus
         # identiques, comme le bouton « Synchroniser » de l'écran Adresses du téléphone
-        btn_synchro_android = QPushButton("Synchronisation des carnets d'adresses COURRIER ADRIEN Windows et Android")
+        btn_synchro_android = QPushButton(_T("Synchronisation des carnets d'adresses COURRIER ADRIEN Windows et Android"))
         btn_synchro_android.setStyleSheet(STYLE_BOUTON)
-        btn_synchro_android.setToolTip("Synchronise ce carnet avec celui de COURRIER ADRIEN ANDROID\n"
-                                       "(téléphone relié, Wi-Fi ou USB) : ajouts, modifications et\n"
-                                       "suppressions passent d'un côté à l'autre. Les contacts\n"
-                                       "d'Android ne sont pas touchés.")
+        btn_synchro_android.setToolTip(_T("Synchronise ce carnet avec celui de COURRIER ADRIEN ANDROID\n(téléphone relié, Wi-Fi ou USB) : ajouts, modifications et\nsuppressions passent d'un côté à l'autre. Les contacts\nd'Android ne sont pas touchés."
+
+
+))
         btn_synchro_android.clicked.connect(self._synchro_android)
         self.btn_synchro_android = btn_synchro_android
         # 16/11/2026 (demandé) : en haut, l'essentiel = les deux carnets (Windows et Android) ;
@@ -28191,7 +28192,7 @@ class DialogueCarnetAdresses(QDialog):
         corps = QHBoxLayout()
 
         colonne_dossiers = QVBoxLayout()
-        colonne_dossiers.addWidget(QLabel("Groupes :"))
+        colonne_dossiers.addWidget(QLabel(_T('Groupes :')))
         self.liste_dossiers = QListWidget()
         self.liste_dossiers.setMaximumWidth(220)
         self.liste_dossiers.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -28200,13 +28201,13 @@ class DialogueCarnetAdresses(QDialog):
         self.liste_dossiers.viewport().installEventFilter(self)
         colonne_dossiers.addWidget(self.liste_dossiers)
         ligne_btns_dossiers = QHBoxLayout()
-        btn_nouveau_dossier = QPushButton(" Nouveau ")
+        btn_nouveau_dossier = QPushButton(_T(' Nouveau '))
         btn_nouveau_dossier.setStyleSheet(STYLE_BOUTON)
         btn_nouveau_dossier.clicked.connect(self._nouveau_dossier)
-        btn_renommer_dossier = QPushButton(" Renommer ")
+        btn_renommer_dossier = QPushButton(_T(' Renommer '))
         btn_renommer_dossier.setStyleSheet(STYLE_BOUTON)
         btn_renommer_dossier.clicked.connect(self._renommer_dossier)
-        btn_supprimer_dossier = QPushButton(" Supprimer ")
+        btn_supprimer_dossier = QPushButton(_T(' Supprimer '))
         btn_supprimer_dossier.setStyleSheet(STYLE_BOUTON)
         btn_supprimer_dossier.clicked.connect(self._supprimer_dossier)
         ligne_btns_dossiers.addWidget(btn_nouveau_dossier)
@@ -28220,10 +28221,10 @@ class DialogueCarnetAdresses(QDialog):
         corps.addLayout(colonne_dossiers)
 
         colonne_contacts = QVBoxLayout()
-        self.lbl_dossier_actuel = QLabel("Contacts :")
+        self.lbl_dossier_actuel = QLabel(_T('Contacts :'))
         colonne_contacts.addWidget(self.lbl_dossier_actuel)
         self.champ_recherche = QLineEdit()
-        self.champ_recherche.setPlaceholderText("Rechercher…")
+        self.champ_recherche.setPlaceholderText(_T('Rechercher…'))
         self.champ_recherche.textChanged.connect(self._rafraichir_contacts)
         colonne_contacts.addWidget(self.champ_recherche)
         self.liste_contacts = ListeContactsCarnet()
@@ -28250,58 +28251,58 @@ class DialogueCarnetAdresses(QDialog):
         ligne_btns_contact = QHBoxLayout()
         # Écrire (28/09/2026, demandé par l'utilisateur) : nouveau mail aux
         # contacts sélectionnés
-        btn_ecrire_contact = QPushButton("  Écrire  ")
+        btn_ecrire_contact = QPushButton(_T('  Écrire  '))
         btn_ecrire_contact.setStyleSheet(STYLE_BOUTON)
-        btn_ecrire_contact.setToolTip("Nouveau mail au(x) contact(s) sélectionné(s)")
+        btn_ecrire_contact.setToolTip(_T('Nouveau mail au(x) contact(s) sélectionné(s)'))
         btn_ecrire_contact.clicked.connect(self._ecrire_aux_contacts)
         # Écrire à tous (09/11/2026, demandé par l'auteur) : tous les contacts
         # affichés (le dossier entier, ou ce que filtre la recherche). Ouvert
         # depuis À / Copie / Copie cachée, le libellé suit le champ cliqué et
         # les adresses vont dans ce champ ; sinon nouveau mail, tous en À.
-        libelles_a_tous = {"À": "Écrire à tous", "Copie": "Copie à tous",
-                           "Copie cachée": "Copie cachée à tous"}
+        libelles_a_tous = {_T('À'): _T('Écrire à tous'), _T('Copie'): _T('Copie à tous'),
+                           _T('Copie cachée'): _T('Copie cachée à tous')}
         if self._libelle_cible in self._champs_cibles:
             libelle_a_tous = libelles_a_tous.get(self._libelle_cible,
-                                                 f"{self._libelle_cible} à tous")
+                                                 _TF('{0} à tous', (self._libelle_cible)))
         else:
-            libelle_a_tous = "Écrire à tous"
+            libelle_a_tous = _T('Écrire à tous')
         btn_ecrire_tous = QPushButton(f"  {libelle_a_tous}  ")
         btn_ecrire_tous.setStyleSheet(STYLE_BOUTON)
-        btn_ecrire_tous.setToolTip("Tous les contacts du groupe affiché\n"
-                                   "(seulement ceux trouvés si une recherche est en cours)")
+        btn_ecrire_tous.setToolTip(_T('Tous les contacts du groupe affiché\n(seulement ceux trouvés si une recherche est en cours)'
+))
         btn_ecrire_tous.clicked.connect(self._ecrire_a_tous)
         # SMS (07/10/2026) : fenêtre SMS avec les contacts sélectionnés
         # qui ont un numéro (voir DialogueSMS)
         btn_sms_contact = QPushButton("  SMS  ")
         btn_sms_contact.setStyleSheet(STYLE_BOUTON)
-        btn_sms_contact.setToolTip("SMS au(x) contact(s) sélectionné(s), par le téléphone relié")
+        btn_sms_contact.setToolTip(_T('SMS au(x) contact(s) sélectionné(s), par le téléphone relié'))
         btn_sms_contact.clicked.connect(self._sms_aux_contacts)
         # Appeler (10/11/2026, demandé par l'auteur) : le téléphone relié
         # compose le numéro du contact sélectionné (voir _appeler_contact)
-        btn_appeler_contact = QPushButton("  Appeler  ")
+        btn_appeler_contact = QPushButton(_T('  Appeler  '))
         btn_appeler_contact.setStyleSheet(STYLE_BOUTON)
-        btn_appeler_contact.setToolTip("Appelle le contact sélectionné avec le téléphone relié\n"
-                                       "(choix du numéro s'il en a plusieurs)")
+        btn_appeler_contact.setToolTip(_T("Appelle le contact sélectionné avec le téléphone relié\n(choix du numéro s'il en a plusieurs)"
+))
         btn_appeler_contact.clicked.connect(self._appeler_contact)
         # Copier vers… (07/10/2026) : un contact peut être dans plusieurs
         # dossiers. Même effet : glisser vers un dossier avec Ctrl enfoncé.
-        btn_copier_contact = QPushButton("  Copier vers…  ")
+        btn_copier_contact = QPushButton(_T('  Copier vers…  '))
         btn_copier_contact.setStyleSheet(STYLE_BOUTON)
-        btn_copier_contact.setToolTip("Copie le(s) contact(s) sélectionné(s) dans un autre groupe\n"
-                                      "(ou glisser vers un groupe en tenant Ctrl)")
+        btn_copier_contact.setToolTip(_T('Copie le(s) contact(s) sélectionné(s) dans un autre groupe\n(ou glisser vers un groupe en tenant Ctrl)'
+))
         btn_copier_contact.clicked.connect(self._copier_vers)
-        btn_modifier_contact = QPushButton("  Modifier  ")
+        btn_modifier_contact = QPushButton(_T('  Modifier  '))
         btn_modifier_contact.setStyleSheet(STYLE_BOUTON)
         btn_modifier_contact.clicked.connect(self._modifier_contact)
-        btn_supprimer_contact = QPushButton("  Supprimer  ")
+        btn_supprimer_contact = QPushButton(_T('  Supprimer  '))
         btn_supprimer_contact.setStyleSheet(STYLE_BOUTON)
         btn_supprimer_contact.clicked.connect(self._supprimer_contact)
         # Afficher (17/10/2026, demandé par l'auteur) : fiche complète du
         # contact sélectionné sous la liste, notes comprises, en entier
-        btn_afficher_contact = QPushButton("  Afficher  ")
+        btn_afficher_contact = QPushButton(_T('  Afficher  '))
         btn_afficher_contact.setStyleSheet(STYLE_BOUTON)
-        btn_afficher_contact.setToolTip("Affiche la fiche complète du contact sélectionné\n"
-                                        "(notes comprises) sous la liste ; un 2e clic la referme")
+        btn_afficher_contact.setToolTip(_T('Affiche la fiche complète du contact sélectionné\n(notes comprises) sous la liste ; un 2e clic la referme'
+))
         btn_afficher_contact.clicked.connect(self._basculer_fiche_contact)
         # Deux lignes de boutons (07/10/2026) : envoyer / ranger
         ligne_btns_contact.addWidget(btn_afficher_contact, 1)
@@ -28349,9 +28350,9 @@ class DialogueCarnetAdresses(QDialog):
         ligne_separation.setStyleSheet("background-color: #5a5a5a;")
         layout_principal.addWidget(ligne_separation)
 
-        layout_principal.addWidget(QLabel("Nouveau contact :"))
+        layout_principal.addWidget(QLabel(_T('Nouveau contact :')))
         self.champ_nom = QLineEdit()
-        self.champ_nom.setPlaceholderText("Nom")
+        self.champ_nom.setPlaceholderText(_T('Nom', 'Name'))
         # returnPressed retiré le 18/08/2026 (même correctif — doublon avec
         # btn_ajouter.setDefault(True), sur les 2 champs).
         self.champ_email = QLineEdit()
@@ -28363,12 +28364,12 @@ class DialogueCarnetAdresses(QDialog):
         # deux champs distincts pour éviter toute confusion, seul le
         # portable sert aux SMS.
         self.champ_fixe = QLineEdit()
-        self.champ_fixe.setPlaceholderText("Téléphone fixe")
+        self.champ_fixe.setPlaceholderText(_T('Téléphone fixe'))
         self.champ_portable = QLineEdit()
-        self.champ_portable.setPlaceholderText("Téléphone portable")
+        self.champ_portable.setPlaceholderText(_T('Téléphone portable'))
         # Autres téléphones et notes (17/10/2026)
         self.champ_autres_tel = QLineEdit()
-        self.champ_autres_tel.setPlaceholderText("Autres téléphones (séparés par ;)")
+        self.champ_autres_tel.setPlaceholderText(_T('Autres téléphones (séparés par ;)'))
         from PySide6.QtWidgets import QPlainTextEdit
         self.champ_notes = QPlainTextEdit()
         self.champ_notes.setPlaceholderText("Notes")
@@ -28392,7 +28393,7 @@ class DialogueCarnetAdresses(QDialog):
         # courante — le clic simple sur l'ascenseur (avance d'une page)
         # continue de fonctionner normalement dans tous les cas.
         self.combo_dossier_ajout.setMaxVisibleItems(20)
-        self.btn_ajouter = QPushButton("  Ajouter  ")
+        self.btn_ajouter = QPushButton(_T('  Ajouter  '))
         self.btn_ajouter.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         self.btn_ajouter.setDefault(True)
         self.btn_ajouter.clicked.connect(self._ajouter_contact)
@@ -28425,18 +28426,18 @@ class DialogueCarnetAdresses(QDialog):
         self.lbl_statut.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         ligne_bas.addWidget(_ZoneStatutDefilante(self.lbl_statut), 1)
         for libelle in self._champs_cibles:
-            btn_ajouter_cible = QPushButton(f"  Ajouter en {libelle}  ")
+            btn_ajouter_cible = QPushButton(_TF('  Ajouter en {0}  ', (libelle)))
             btn_ajouter_cible.setStyleSheet(STYLE_BOUTON)
             if libelle == self._libelle_cible:
-                btn_ajouter_cible.setToolTip("Ajoute le(s) contact(s) sélectionné(s) — double-clic sur un contact : même effet")
+                btn_ajouter_cible.setToolTip(_T('Ajoute le(s) contact(s) sélectionné(s) — double-clic sur un contact : même effet'))
             else:
-                btn_ajouter_cible.setToolTip(f"Ajoute le(s) contact(s) sélectionné(s) en {libelle}")
+                btn_ajouter_cible.setToolTip(_TF('Ajoute le(s) contact(s) sélectionné(s) en {0}', (libelle)))
             btn_ajouter_cible.clicked.connect(lambda _c=False, l=libelle: self._ajouter_au_champ_cible(l))
             ligne_bas.addWidget(btn_ajouter_cible)
         if self._libelle_cible in self._champs_cibles:
             self.liste_contacts.itemDoubleClicked.connect(
                 lambda _it: self._ajouter_au_champ_cible(self._libelle_cible))
-        btn_fermer = QPushButton("  Fermer  ")
+        btn_fermer = QPushButton(_T('  Fermer  '))
         btn_fermer.setStyleSheet(STYLE_BOUTON)
         btn_fermer.clicked.connect(self.accept)
         ligne_bas.addWidget(btn_fermer)
@@ -28468,7 +28469,7 @@ class DialogueCarnetAdresses(QDialog):
         voile.setStyleSheet("background-color: rgba(0, 0, 0, 120);")
         voile.setGeometry(self.rect())
         disposition = QVBoxLayout(voile)
-        message = QLabel("✓   Carnet d'adresses sauvegardé")
+        message = QLabel(_T("✓   Carnet d'adresses sauvegardé"))
         message.setAlignment(Qt.AlignmentFlag.AlignCenter)
         message.setStyleSheet("background-color: #2a2a2a; color: white; border: 3px solid #A52A2A; "
                               "padding: 40px 70px; font-family: Verdana; font-size: 24px; font-weight: bold;")
@@ -28580,12 +28581,12 @@ class DialogueCarnetAdresses(QDialog):
                 destinataires.append(f"{nom} <{email}>" if nom else email)
         if not destinataires:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un ou plusieurs contacts.")
+            self.lbl_statut.setText(_T('Sélectionnez un ou plusieurs contacts.'))
             return
         principal = self._parent_courrier
         if principal is None or not hasattr(principal, "_ouvrir_redaction"):
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Fenêtre principale introuvable.")
+            self.lbl_statut.setText(_T('Fenêtre principale introuvable.'))
             return
         principal._ouvrir_redaction(destinataire="; ".join(destinataires) + "; ")
 
@@ -28599,14 +28600,14 @@ class DialogueCarnetAdresses(QDialog):
                for i in range(self.liste_contacts.count())]
         if not ids:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Aucun contact dans ce groupe.")
+            self.lbl_statut.setText(_T('Aucun contact dans ce groupe.'))
             return
         # Vue « Tous les contacts » sans recherche : tout le carnet, on demande
         if self._dossier_selectionne() is None and not self.champ_recherche.text().strip():
             if QMessageBox.question(
-                    self, "Écrire à tous",
-                    f"Vous êtes sur « Tous les contacts » : les {len(ids)} contacts "
-                    "du carnet seront ajoutés. Continuer ?") != QMessageBox.StandardButton.Yes:
+                    self, _T('Écrire à tous'),
+                    _TF('Vous êtes sur « Tous les contacts » : les {0} contacts du carnet seront ajoutés. Continuer ?', (len(ids))
+)) != QMessageBox.StandardButton.Yes:
                 return
         if self._libelle_cible in self._champs_cibles:
             self._ajouter_au_champ_cible(self._libelle_cible, ids)
@@ -28623,12 +28624,12 @@ class DialogueCarnetAdresses(QDialog):
             destinataires.append(f"{nom} <{email}>" if nom else email)
         if not destinataires:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Aucun contact de ce groupe n'a d'adresse mail.")
+            self.lbl_statut.setText(_T("Aucun contact de ce groupe n'a d'adresse mail."))
             return
         principal = self._parent_courrier
         if principal is None or not hasattr(principal, "_ouvrir_redaction"):
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Fenêtre principale introuvable.")
+            self.lbl_statut.setText(_T('Fenêtre principale introuvable.'))
             return
         principal._ouvrir_redaction(destinataire="; ".join(destinataires) + "; ")
 
@@ -28644,7 +28645,7 @@ class DialogueCarnetAdresses(QDialog):
                 destinataires.append((c.get("nom", "").strip(), numero))
         if not destinataires:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un ou plusieurs contacts ayant un téléphone portable.")
+            self.lbl_statut.setText(_T('Sélectionnez un ou plusieurs contacts ayant un téléphone portable.'))
             return
         ouvrir_fenetre_sms(self._parent_courrier, destinataires)
 
@@ -28657,26 +28658,26 @@ class DialogueCarnetAdresses(QDialog):
         selection = self.liste_contacts.selectedItems()
         if len(selection) != 1:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un seul contact à appeler.")
+            self.lbl_statut.setText(_T('Sélectionnez un seul contact à appeler.'))
             return
         contacts = {c.get("id"): c for c in charger_carnet().get("contacts", [])}
         c = contacts.get(selection[0].data(Qt.ItemDataRole.UserRole)) or {}
         nom = c.get("nom", "").strip()
         numeros = []
-        for libelle, brut in ([("Portable", c.get("portable", "")), ("Fixe", c.get("fixe", ""))]
-                              + [("Autre", n) for n in (c.get("autres_tel", "") or "").split(";")]):
+        for libelle, brut in ([(_T('Portable'), c.get("portable", "")), (_T('Fixe'), c.get("fixe", ""))]
+                              + [(_T('Autre'), n) for n in (c.get("autres_tel", "") or "").split(";")]):
             numero = normaliser_numero_sms(brut)
             if numero and numero not in [n for _l, n, _b in numeros]:
                 numeros.append((libelle, numero, brut.strip()))
         if not numeros:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Ce contact n'a pas de numéro de téléphone.")
+            self.lbl_statut.setText(_T("Ce contact n'a pas de numéro de téléphone."))
             return
         if len(numeros) == 1:
             _libelle, numero, affiche = numeros[0]
         else:
-            choix = [f"{l} : {b}" for l, _n, b in numeros]
-            texte, ok = QInputDialog.getItem(self, "Appeler", f"Quel numéro appeler pour {nom} ?",
+            choix = [_TF('{0} : {1}', (l), (b)) for l, _n, b in numeros]
+            texte, ok = QInputDialog.getItem(self, _T('Appeler'), _TF('Quel numéro appeler pour {0} ?', (nom)),
                                              choix, 0, False)
             if not ok:
                 return
@@ -28684,11 +28685,11 @@ class DialogueCarnetAdresses(QDialog):
         if not verifier_code_telephone(self):
             return
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText(f"Appel de {nom or affiche} : recherche du téléphone…")
+        self.lbl_statut.setText(_TF('Appel de {0} : recherche du téléphone…', (nom or affiche)))
 
         def _echec():
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Téléphone introuvable : appel annulé.")
+            self.lbl_statut.setText(_T('Téléphone introuvable : appel annulé.'))
 
         def _lancer_appel(serie):
             """Bloquant. Réveille l'écran, puis intention CALL ; si le
@@ -28702,7 +28703,7 @@ class DialogueCarnetAdresses(QDialog):
                 sortie = _adb_bloquant("-s", serie, "shell", "am", "start", "-a",
                                        "android.intent.action.DIAL", "-d", f"tel:{numero}")
                 if "Error" in sortie or "Exception" in sortie or not sortie.strip():
-                    return serie, sortie.strip() or "pas de réponse du téléphone"
+                    return serie, sortie.strip() or _T('pas de réponse du téléphone')
                 time.sleep(1.5)
                 _adb_bloquant("-s", serie, "shell", "input", "keyevent", "KEYCODE_CALL", delai=5)
             return serie, None
@@ -28711,14 +28712,14 @@ class DialogueCarnetAdresses(QDialog):
             if isinstance(resultat, Exception) or resultat[1]:
                 detail = resultat if isinstance(resultat, Exception) else resultat[1]
                 self.lbl_statut.setStyleSheet("color: #e08080;")
-                self.lbl_statut.setText(f"L'appel n'a pas pu être lancé : {detail}")
+                self.lbl_statut.setText(_TF("L'appel n'a pas pu être lancé : {0}", (detail)))
                 return
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText(f"Appel en cours : {nom or affiche} ({affiche}).")
+            self.lbl_statut.setText(_TF('Appel en cours : {0} ({1}).', (nom or affiche), (affiche)))
             self._boite_appel(resultat[0], nom or affiche, affiche)
 
         def _connecte(serie):
-            self.lbl_statut.setText(f"Appel de {nom or affiche} ({affiche})…")
+            self.lbl_statut.setText(_TF('Appel de {0} ({1})…', (nom or affiche), (affiche)))
             self._lancer_fil_telephone(lambda: _lancer_appel(serie), _appel_lance)
 
         connecter_telephone(self, _connecte, si_echec=_echec)
@@ -28731,16 +28732,16 @@ class DialogueCarnetAdresses(QDialog):
         l'écran d'appel, dont le nom change selon la marque (introuvable
         sur un Samsung S20+). Pas fiable sur tous les téléphones."""
         boite = QDialog(self)
-        boite.setWindowTitle("Appel")
+        boite.setWindowTitle(_T('Appel'))
         boite.setStyleSheet("QDialog { background-color: #2a2a2a; } "
                             "QLabel { color: white; font-family: Verdana; font-size: 13px; }"
                             + STYLE_BOUTON)
         boite.setWindowModality(Qt.NonModal)
         boite.setAttribute(Qt.WA_DeleteOnClose, True)
-        texte = QLabel(f"Appel lancé vers {qui}\n{numero}\n\n"
-                       "Parlez dans le téléphone.")
-        b_raccrocher = QPushButton("  Raccrocher  ")
-        b_fermer = QPushButton("  Fermer  ")
+        texte = QLabel(_TF('Appel lancé vers {0}\n{1}\n\nParlez dans le téléphone.', (qui), (numero)
+))
+        b_raccrocher = QPushButton(_T('  Raccrocher  '))
+        b_fermer = QPushButton(_T('  Fermer  '))
         for b in (b_raccrocher, b_fermer):
             b.setAutoDefault(False)
         boutons = QHBoxLayout()
@@ -28756,7 +28757,7 @@ class DialogueCarnetAdresses(QDialog):
                 "-s", serie, "shell", "input", "keyevent", "KEYCODE_ENDCALL", delai=5),
                 daemon=True).start()
             self.lbl_statut.setStyleSheet("color: #e0a050;")
-            self.lbl_statut.setText(f"Appel vers {qui} terminé.")
+            self.lbl_statut.setText(_TF('Appel vers {0} terminé.', (qui)))
             boite.close()
 
         b_raccrocher.clicked.connect(_raccrocher)
@@ -28788,7 +28789,7 @@ class DialogueCarnetAdresses(QDialog):
             elif valeur == 0 and etat["vu_en_cours"]:
                 minuterie.stop()
                 self.lbl_statut.setStyleSheet("color: #e0a050;")
-                self.lbl_statut.setText(f"Appel vers {qui} terminé.")
+                self.lbl_statut.setText(_TF('Appel vers {0} terminé.', (qui)))
                 boite.close()
                 return
             if not etat["vu_en_cours"]:
@@ -28829,14 +28830,14 @@ class DialogueCarnetAdresses(QDialog):
             ids = [it.data(Qt.ItemDataRole.UserRole) for it in self.liste_contacts.selectedItems()]
         if not ids:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un ou plusieurs contacts.")
+            self.lbl_statut.setText(_T('Sélectionnez un ou plusieurs contacts.'))
             return
         contacts = {c.get("id"): c for c in charger_carnet().get("contacts", [])}
         try:
             texte = champ.text()
         except RuntimeError:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("La fenêtre de rédaction a été fermée.")
+            self.lbl_statut.setText(_T('La fenêtre de rédaction a été fermée.'))
             return
         deja = {a.lower() for a in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", texte)}
         ajouts = []
@@ -28850,7 +28851,7 @@ class DialogueCarnetAdresses(QDialog):
             ajouts.append(f"{nom} <{email}>" if nom else email)
         if not ajouts:
             self.lbl_statut.setStyleSheet("color: #e0a050;")
-            self.lbl_statut.setText(f"Déjà présent(s) en {libelle}.")
+            self.lbl_statut.setText(_TF('Déjà présent(s) en {0}.', (libelle)))
             return
         base = texte.rstrip()
         if base and not base.endswith((";", ",")):
@@ -28859,7 +28860,7 @@ class DialogueCarnetAdresses(QDialog):
         champ.setText(nouveau)
         champ.setCursorPosition(len(nouveau))
         self.lbl_statut.setStyleSheet("color: #90c090;")
-        self.lbl_statut.setText(f"{len(ajouts)} contact(s) ajouté(s) en {libelle}.")
+        self.lbl_statut.setText(_TF('{0} contact(s) ajouté(s) en {1}.', (len(ajouts)), (libelle)))
 
     def _restaurer_dossier_avant_drag(self):
         """Remet la sélection sur le dossier qui était affiché avant le
@@ -28912,8 +28913,8 @@ class DialogueCarnetAdresses(QDialog):
                 nb += 1
         sauvegarder_carnet(carnet)
         self.lbl_statut.setStyleSheet("color: #90c090;")
-        self.lbl_statut.setText(f"{nb} contact(s) déplacé(s) vers « {dossier_destination} »."
-                                if nb > 1 else f"Contact déplacé vers « {dossier_destination} ».")
+        self.lbl_statut.setText(_TF('{0} contact(s) déplacé(s) vers « {1} ».', (nb), (dossier_destination))
+                                if nb > 1 else _TF('Contact déplacé vers « {0} ».', (dossier_destination)))
 
     def _copier_contacts_vers_dossier(self, ids, dossier_destination):
         """Copie les contacts dans un autre dossier (07/10/2026, un contact
@@ -28938,8 +28939,8 @@ class DialogueCarnetAdresses(QDialog):
             nb += 1
         sauvegarder_carnet(carnet)
         self.lbl_statut.setStyleSheet("color: #90c090;" if nb else "color: #e0a050;")
-        self.lbl_statut.setText(f"{nb} contact(s) copié(s) dans « {dossier_destination} »." if nb
-                                else f"Déjà présent(s) dans « {dossier_destination} ».")
+        self.lbl_statut.setText(_TF('{0} contact(s) copié(s) dans « {1} ».', (nb), (dossier_destination)) if nb
+                                else _TF('Déjà présent(s) dans « {0} ».', (dossier_destination)))
         return nb
 
     def _restaurer_sauvegarde(self):
@@ -28948,12 +28949,12 @@ class DialogueCarnetAdresses(QDialog):
         if not lister_copies_telephone():
             return self._restaurer_carnet()
         from PySide6.QtWidgets import QMessageBox
-        boite = QMessageBox(QMessageBox.Question, "Restaurer", "Que voulez-vous restaurer ?",
+        boite = QMessageBox(QMessageBox.Question, _T('Restaurer'), _T('Que voulez-vous restaurer ?'),
                             QMessageBox.NoButton, self)
         boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } QLabel { color: white; }" + STYLE_BOUTON)
-        b_carnet = boite.addButton("Le carnet d'adresses", QMessageBox.AcceptRole)
-        b_tel = boite.addButton("Les contacts du téléphone", QMessageBox.AcceptRole)
-        boite.addButton("Annuler", QMessageBox.RejectRole)
+        b_carnet = boite.addButton(_T("Le carnet d'adresses"), QMessageBox.AcceptRole)
+        b_tel = boite.addButton(_T('Les contacts du téléphone'), QMessageBox.AcceptRole)
+        boite.addButton(_T('Annuler'), QMessageBox.RejectRole)
         boite.exec()
         if boite.clickedButton() is b_carnet:
             self._restaurer_carnet()
@@ -28966,30 +28967,30 @@ class DialogueCarnetAdresses(QDialog):
         from PySide6.QtWidgets import QFileDialog
         copies = lister_copies_telephone()
         dlg = QDialog(self)
-        dlg.setWindowTitle("Restaurer les contacts du téléphone")
+        dlg.setWindowTitle(_T('Restaurer les contacts du téléphone'))
         dlg.setStyleSheet(self.styleSheet())
         lay = QVBoxLayout(dlg)
         explication = QLabel(
-            "Avant chaque envoi vers le téléphone, Courrier Adrien fait une sauvegarde de tous ses "
-            "contacts. Choisissez une sauvegarde, puis ce que vous voulez en faire :\n\n"
-            "•  Remettre sur le téléphone : y remet ce qui manque par rapport à la sauvegarde (contacts supprimés "
-            "depuis, numéros, mails ou note effacés). Rien n'y est retiré ni remplacé, et la remise peut "
-            "être annulée.\n"
-            "•  Excel / CSV : enregistre la sauvegarde dans un fichier, lisible par Excel ou réimportable dans le carnet.\n"
-            "•  vCard (.vcf) : fichier que le téléphone sait importer lui-même (application Contacts), "
-            "par exemple après une réinitialisation du téléphone.")
+            _T("Avant chaque envoi vers le téléphone, Courrier Adrien fait une sauvegarde de tous ses contacts. Choisissez une sauvegarde, puis ce que vous voulez en faire :\n\n•  Remettre sur le téléphone : y remet ce qui manque par rapport à la sauvegarde (contacts supprimés depuis, numéros, mails ou note effacés). Rien n'y est retiré ni remplacé, et la remise peut être annulée.\n•  Excel / CSV : enregistre la sauvegarde dans un fichier, lisible par Excel ou réimportable dans le carnet.\n•  vCard (.vcf) : fichier que le téléphone sait importer lui-même (application Contacts), par exemple après une réinitialisation du téléphone."
+
+
+
+
+
+
+))
         explication.setWordWrap(True)
         lay.addWidget(explication)
         liste = QListWidget()
         for chemin in copies:
             n = os.path.basename(chemin)[len("contacts_telephone_"):-4]
-            liste.addItem(f"Sauvegarde du {n[8:10]}/{n[5:7]}/{n[0:4]} à {n[11:13]}:{n[14:16]}")
+            liste.addItem(_TF('Sauvegarde du {0}/{1}/{2} à {3}:{4}', (n[8:10]), (n[5:7]), (n[0:4]), (n[11:13]), (n[14:16])))
         liste.setCurrentRow(0)
         lay.addWidget(liste)
         ligne = QHBoxLayout()
         choix = {}
-        for cle, libelle in (("telephone", "Remettre sur le téléphone"), ("excel", "Excel"),
-                             ("csv", "CSV"), ("vcf", "vCard (.vcf)"), (None, "Fermer")):
+        for cle, libelle in (("telephone", _T('Remettre sur le téléphone')), ("excel", "Excel"),
+                             ("csv", "CSV"), ("vcf", "vCard (.vcf)"), (None, _T('Fermer'))):
             b = QPushButton(libelle)
             b.setStyleSheet(STYLE_BOUTON)
             b.clicked.connect(lambda _=False, c=cle: (choix.__setitem__("c", c), dlg.accept()))
@@ -29007,12 +29008,12 @@ class DialogueCarnetAdresses(QDialog):
             lignes, titres = lire_copie_telephone(chemin)
         except Exception as e:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Sauvegarde illisible : {e}")
+            self.lbl_statut.setText(_TF('Sauvegarde illisible : {0}', (e)))
             return
-        base = "Contacts du téléphone " + os.path.basename(chemin)[len("contacts_telephone_"):-4][:10]
-        filtres = {"excel": "Classeur Excel (*.xlsx)", "csv": "Fichier CSV (*.csv)", "vcf": "vCard (*.vcf)"}
+        base = _T('Contacts du téléphone ') + os.path.basename(chemin)[len("contacts_telephone_"):-4][:10]
+        filtres = {"excel": _T('Classeur Excel (*.xlsx)'), "csv": _T('Fichier CSV (*.csv)'), "vcf": "vCard (*.vcf)"}
         ext = {"excel": ".xlsx", "csv": ".csv", "vcf": ".vcf"}[action]
-        dest, _ = QFileDialog.getSaveFileName(self, "Enregistrer la sauvegarde", base + ext, filtres[action])
+        dest, _ = QFileDialog.getSaveFileName(self, _T('Enregistrer la sauvegarde'), base + ext, filtres[action])
         if not dest:
             return
         try:
@@ -29028,10 +29029,10 @@ class DialogueCarnetAdresses(QDialog):
                 n = len({(c["nom"], c["email"], c["portable"]) for c in contacts})
         except Exception as e:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Enregistrement impossible : {e}")
+            self.lbl_statut.setText(_TF('Enregistrement impossible : {0}', (e)))
             return
         self.lbl_statut.setStyleSheet("color: #80c080;")
-        self.lbl_statut.setText(f"{n} contacts enregistrés dans {os.path.basename(dest)}.")
+        self.lbl_statut.setText(_TF('{0} contacts enregistrés dans {1}.', (n), (os.path.basename(dest))))
 
     def _remettre_sur_telephone(self, chemin):
         if not verifier_code_telephone(self):
@@ -29040,15 +29041,15 @@ class DialogueCarnetAdresses(QDialog):
             lignes, _titres = lire_copie_telephone(chemin)
         except Exception as e:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Sauvegarde illisible : {e}")
+            self.lbl_statut.setText(_TF('Sauvegarde illisible : {0}', (e)))
             return
 
         def _echec():
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Téléphone introuvable : remise annulée.")
+            self.lbl_statut.setText(_T('Téléphone introuvable : remise annulée.'))
 
         def _connecte(serie):
-            attente_telephone(self, "Comparaison de la sauvegarde avec le téléphone…")
+            attente_telephone(self, _T('Comparaison de la sauvegarde avec le téléphone…'))
             avancement = self._relais_etapes()
             self._lancer_fil_telephone(
                 lambda: (serie, preparer_remise_telephone(lignes, lire_details_telephone(serie, avancement))),
@@ -29061,33 +29062,33 @@ class DialogueCarnetAdresses(QDialog):
         if isinstance(resultat, Exception):
             print(f"[CARNET] remise sur le téléphone impossible : {resultat}")
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Lecture des contacts du téléphone impossible.")
+            self.lbl_statut.setText(_T('Lecture des contacts du téléphone impossible.'))
             return
         serie, (plan, st) = resultat
         if not plan:
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText("Le téléphone a déjà tout ce que contient cette sauvegarde.")
+            self.lbl_statut.setText(_T('Le téléphone a déjà tout ce que contient cette sauvegarde.'))
             return
-        lignes = ["Par rapport à cette sauvegarde, il manque sur le téléphone :", ""]
+        lignes = [_T('Par rapport à cette sauvegarde, il manque sur le téléphone :'), ""]
         if st["recrees"]:
-            lignes.append(f"•  {st['recrees']} contact(s) supprimé(s) depuis : à recréer")
+            lignes.append(_TF('•  {0} contact(s) supprimé(s) depuis : à recréer', (st['recrees'])))
         if st["completes"]:
-            lignes.append(f"•  {st['completes']} fiche(s) à compléter : {st['numeros']} numéro(s), "
-                          f"{st['mails']} mail(s), {st['notes']} note(s)")
+            lignes.append(_TF('•  {0} fiche(s) à compléter : {1} numéro(s), {2} mail(s), {3} note(s)', (st['completes']), (st['numeros']), (st['mails']), (st['notes'])
+))
         noms = sorted({p["nom"] for p in plan}, key=cle_tri_alpha)
-        lignes += ["", "Fiches concernées : " + ", ".join(noms[:15]) + (" …" if len(noms) > 15 else ""),
-                   "", "Rien n'est retiré ni remplacé sur le téléphone. Une nouvelle sauvegarde de ses contacts "
-                       "est faite avant, et la remise pourra être annulée.", "", "Remettre sur le téléphone ?"]
-        if not self._boite_question("Remettre sur le téléphone", "\n".join(lignes), "Remettre"):
-            self.lbl_statut.setText("Remise annulée.")
+        lignes += ["", _T('Fiches concernées : ') + ", ".join(noms[:15]) + (" …" if len(noms) > 15 else ""),
+                   "", _T("Rien n'est retiré ni remplacé sur le téléphone. Une nouvelle sauvegarde de ses contacts est faite avant, et la remise pourra être annulée."
+), "", _T('Remettre sur le téléphone ?')]
+        if not self._boite_question(_T('Remettre sur le téléphone'), "\n".join(lignes), _T('Remettre')):
+            self.lbl_statut.setText(_T('Remise annulée.'))
             return
         total = st["recrees"] + sum(len(p["donnees"]) for p in plan)
-        attente_telephone(self, f"Remise sur le téléphone ({total} élément(s))…")
+        attente_telephone(self, _TF('Remise sur le téléphone ({0} élément(s))…', (total)))
         relais_avancement = _RelaisTelephone(self)
         relais_avancement.fini.connect(self._avancement_envoi)
         self._relais_avancement_tel = relais_avancement
         self._envoi_affiche, self._envoi_confirme, self._envoi_total = 0, 0, total
-        self._libelle_decompte = ("Remise sur le téléphone", "remis")
+        self._libelle_decompte = (_T('Remise sur le téléphone'), "remis")
         self._envoi_dernier_paquet, self._envoi_intervalle = (None, 0), 1000
         self._lancer_fil_telephone(
             lambda: (serie, remettre_sur_telephone(serie, plan, relais_avancement.fini.emit)),
@@ -29109,39 +29110,39 @@ class DialogueCarnetAdresses(QDialog):
             n = os.path.basename(chemin)[7:-5]  # AAAA-MM-JJ_HH-MM-SS
             date = f"{n[8:10]}/{n[5:7]}/{n[0:4]}  {n[11:13]}:{n[14:16]}:{n[17:19]}"
             sauvegardes.append((chemin, donnees,
-                                f"{date}   —   {len(donnees.get('contacts', []))} contacts, "
-                                f"{len(donnees.get('dossiers', []))} groupes"))
+                                _TF('{0}   —   {1} contacts, {2} groupes', (date), (len(donnees.get('contacts', []))), (len(donnees.get('dossiers', [])))
+)))
         if not sauvegardes:
-            QMessageBox.information(self, "Restaurer",
-                                    "Aucune sauvegarde pour l'instant.\n\nUne sauvegarde est faite "
-                                    "automatiquement avant chaque modification du carnet.")
+            QMessageBox.information(self, _T('Restaurer'),
+                                    _T("Aucune sauvegarde pour l'instant.\n\nUne sauvegarde est faite automatiquement avant chaque modification du carnet."
+))
             return
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("Restaurer le carnet d'adresses")
+        dlg.setWindowTitle(_T("Restaurer le carnet d'adresses"))
         dlg.setMinimumSize(520, 460)
         dlg.setStyleSheet(self.styleSheet())
         lay = QVBoxLayout(dlg)
         actuel = charger_carnet()
-        lay.addWidget(QLabel(f"Carnet actuel : {len(actuel.get('contacts', []))} contacts, "
-                             f"{len(actuel.get('dossiers', []))} groupes.\n"
-                             "Choisissez l'état à retrouver (état AVANT la modification faite à cette heure-là) :"))
+        lay.addWidget(QLabel(_TF("Carnet actuel : {0} contacts, {1} groupes.\nChoisissez l'état à retrouver (état AVANT la modification faite à cette heure-là) :", (len(actuel.get('contacts', []))), (len(actuel.get('dossiers', [])))
+
+)))
         liste = QListWidget()
         for _chemin, _donnees, libelle in sauvegardes:
             liste.addItem(libelle)
         liste.setCurrentRow(0)
         lay.addWidget(liste, 1)
-        lbl_aide = QLabel("L'état actuel est sauvegardé lui aussi avant de restaurer : "
-                          "on peut donc revenir en arrière.")
+        lbl_aide = QLabel(_T("L'état actuel est sauvegardé lui aussi avant de restaurer : on peut donc revenir en arrière."
+))
         lbl_aide.setStyleSheet("color: #aaaaaa; font-style: italic;")
         lbl_aide.setWordWrap(True)
         lay.addWidget(lbl_aide)
         ligne = QHBoxLayout()
         ligne.addStretch(1)
-        btn_ok = QPushButton("  Restaurer  ")
+        btn_ok = QPushButton(_T('  Restaurer  '))
         btn_ok.setStyleSheet(STYLE_BOUTON)
         btn_ok.clicked.connect(dlg.accept)
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_annuler.setStyleSheet(STYLE_BOUTON)
         btn_annuler.clicked.connect(dlg.reject)
         ligne.addWidget(btn_ok)
@@ -29151,16 +29152,16 @@ class DialogueCarnetAdresses(QDialog):
         if dlg.exec() != QDialog.DialogCode.Accepted or liste.currentRow() < 0:
             return
         _chemin, donnees, libelle = sauvegardes[liste.currentRow()]
-        if QMessageBox.question(self, "Restaurer",
-                                f"Remplacer le carnet actuel par la sauvegarde du\n{libelle} ?"
+        if QMessageBox.question(self, _T('Restaurer'),
+                                _TF('Remplacer le carnet actuel par la sauvegarde du\n{0} ?', (libelle))
                                 ) != QMessageBox.StandardButton.Yes:
             return
         sauvegarder_carnet(donnees)
         self._id_contact_en_edition = None
-        self.btn_ajouter.setText("  Ajouter  ")
+        self.btn_ajouter.setText(_T('  Ajouter  '))
         self._charger_dossiers()
         self.lbl_statut.setStyleSheet("color: #80c080;")
-        self.lbl_statut.setText(f"Carnet restauré ({libelle.split('   —')[0].strip()}).")
+        self.lbl_statut.setText(_TF('Carnet restauré ({0}).', (libelle.split('   —')[0].strip())))
 
     def _copier_vers(self):
         """Bouton Copier vers… : copie les contacts sélectionnés dans un ou
@@ -29169,17 +29170,17 @@ class DialogueCarnetAdresses(QDialog):
         ids =[it.data(Qt.ItemDataRole.UserRole) for it in self.liste_contacts.selectedItems()]
         if not ids:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un ou plusieurs contacts à copier.")
+            self.lbl_statut.setText(_T('Sélectionnez un ou plusieurs contacts à copier.'))
             return
         dossier_actuel = self._dossier_selectionne()
         dossiers = [d for d in sorted(charger_carnet().get("dossiers", []), key=cle_tri_alpha)
                     if d != dossier_actuel]
         if not dossiers:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Aucun autre groupe : créez-en un d'abord.")
+            self.lbl_statut.setText(_T("Aucun autre groupe : créez-en un d'abord."))
             return
         dlg = QDialog(self)
-        dlg.setWindowTitle("Copier vers…")
+        dlg.setWindowTitle(_T('Copier vers…'))
         dlg.setMinimumWidth(320)
         dlg.setStyleSheet(self.styleSheet() + """
             QDialog { background-color: #2a2a2a; }
@@ -29187,7 +29188,7 @@ class DialogueCarnetAdresses(QDialog):
             QListWidget { background-color: #1e1e1e; color: white; border: 1px solid #5a5a5a; }
         """)
         lay = QVBoxLayout(dlg)
-        lay.addWidget(QLabel(f"Copier {len(ids)} contact(s) dans les groupes cochés :"))
+        lay.addWidget(QLabel(_TF('Copier {0} contact(s) dans les groupes cochés :', (len(ids)))))
         liste = QListWidget()
         for d in dossiers:
             item = QListWidgetItem(d.upper())
@@ -29217,8 +29218,8 @@ class DialogueCarnetAdresses(QDialog):
 
         ligne = QHBoxLayout()
         ligne.addStretch(1)
-        btn_ok = QPushButton("  Copier  ")
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_ok = QPushButton(_T('  Copier  '))
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_ok.clicked.connect(dlg.accept)
         btn_annuler.clicked.connect(dlg.reject)
         ligne.addWidget(btn_ok)
@@ -29247,14 +29248,14 @@ class DialogueCarnetAdresses(QDialog):
                         if liste.item(i).checkState() == Qt.CheckState.Checked]
         if not destinations:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Rien n'a été copié (aucun groupe coché).")
+            self.lbl_statut.setText(_T("Rien n'a été copié (aucun groupe coché)."))
             return
         total = sum(self._copier_contacts_vers_dossier(ids, d) or 0 for d in destinations)
         if len(destinations) > 1:
-            noms = ", ".join(f"« {d} »" for d in destinations)
+            noms = ", ".join(_TF('« {0} »', (d)) for d in destinations)
             self.lbl_statut.setStyleSheet("color: #90c090;" if total else "color: #e0a050;")
-            self.lbl_statut.setText(f"{total} copie(s) de contact dans {noms}." if total
-                                    else f"Déjà présent(s) dans {noms}.")
+            self.lbl_statut.setText(_TF('{0} copie(s) de contact dans {1}.', (total), (noms)) if total
+                                    else _TF('Déjà présent(s) dans {0}.', (noms)))
         self._rafraichir_contacts()
 
     def _on_dossier_change(self, item, ancien=None):
@@ -29265,13 +29266,13 @@ class DialogueCarnetAdresses(QDialog):
         """Texte d'un contact dans la liste (07/10/2026) : "Nom — email" sur
         la 1re ligne, téléphones (fixe, portable) toujours en dessous."""
         ligne1 = " — ".join(m for m in (c.get("nom", ""), c.get("email", ""), c.get("email2", "")) if m)
-        ligne2 = " — ".join(m for m in (f"Fixe {c['fixe']}" if c.get("fixe") else "",
-                                         f"Port. {c['portable']}" if c.get("portable") else "",
-                                         f"Autres {c['autres_tel']}" if c.get("autres_tel") else "") if m)
+        ligne2 = " — ".join(m for m in (_TF('Fixe {0}', (c['fixe'])) if c.get("fixe") else "",
+                                         _TF('Port. {0}', (c['portable'])) if c.get("portable") else "",
+                                         _TF('Autres {0}', (c['autres_tel'])) if c.get("autres_tel") else "") if m)
         # Notes (17/10/2026) : 1re ligne seulement, raccourcie
         note = (c.get("notes", "") or "").strip().split("\n")[0]
         if note:
-            note = "Note : " + (note[:80] + "…" if len(note) > 80 else note)
+            note = _T('Note : ') + (note[:80] + "…" if len(note) > 80 else note)
         return "\n".join(m for m in (ligne1, ligne2, note) if m)
 
     def _largeur_par_defaut(self):
@@ -29327,15 +29328,15 @@ class DialogueCarnetAdresses(QDialog):
             # contact copié dans plusieurs dossiers apparaît une fois par
             # dossier) — voir DelegueContactCarnet
             if dossier is None:
-                item.setData(ROLE_DOSSIER_CONTACT, (c.get("dossier", "") or "(sans groupe)").upper())
+                item.setData(ROLE_DOSSIER_CONTACT, (c.get("dossier", "") or _T('(sans groupe)')).upper())
             self.liste_contacts.addItem(item)
         nb = len(contacts_filtres)
-        nom_dossier = dossier if dossier else "tous les contacts"
-        self.lbl_dossier_actuel.setText(f"Contacts ({nom_dossier}) : {nb}")
+        nom_dossier = dossier if dossier else _T('tous les contacts')
+        self.lbl_dossier_actuel.setText(_TF('Contacts ({0}) : {1}', (nom_dossier), (nb)))
 
     def _nouveau_dossier(self):
         from PySide6.QtWidgets import QInputDialog
-        nom, ok = QInputDialog.getText(self, "Nouveau groupe", "Nom du groupe :")
+        nom, ok = QInputDialog.getText(self, _T('Nouveau groupe'), _T('Nom du groupe :'))
         nom = nom.strip()
         if not ok or not nom:
             return
@@ -29350,10 +29351,10 @@ class DialogueCarnetAdresses(QDialog):
         ancien_nom = self._dossier_selectionne()
         if ancien_nom is None:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un groupe à renommer (pas « Tous les contacts »).")
+            self.lbl_statut.setText(_T('Sélectionnez un groupe à renommer (pas « Tous les contacts »).'))
             return
         nouveau_nom, ok = QInputDialog.getText(
-            self, "Renommer le groupe", "Nouveau nom :", text=ancien_nom
+            self, _T('Renommer le groupe'), _T('Nouveau nom :'), text=ancien_nom
         )
         nouveau_nom = nouveau_nom.strip()
         if not ok or not nouveau_nom or nouveau_nom == ancien_nom:
@@ -29362,7 +29363,7 @@ class DialogueCarnetAdresses(QDialog):
         dossiers = carnet.get("dossiers", [])
         if nouveau_nom in dossiers:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Le groupe « {nouveau_nom} » existe déjà.")
+            self.lbl_statut.setText(_TF('Le groupe « {0} » existe déjà.', (nouveau_nom)))
             return
         carnet["dossiers"] = [nouveau_nom if d == ancien_nom else d for d in dossiers]
         for c in carnet.get("contacts", []):
@@ -29377,23 +29378,23 @@ class DialogueCarnetAdresses(QDialog):
                 self.liste_dossiers.setCurrentRow(i)
                 break
         self.lbl_statut.setStyleSheet("color: #90c090;")
-        self.lbl_statut.setText(f"Groupe renommé en « {nouveau_nom} ».")
+        self.lbl_statut.setText(_TF('Groupe renommé en « {0} ».', (nouveau_nom)))
 
     def _supprimer_dossier(self):
         from PySide6.QtWidgets import QMessageBox
         dossier = self._dossier_selectionne()
         if dossier is None:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un groupe à supprimer (pas « Tous les contacts »).")
+            self.lbl_statut.setText(_T('Sélectionnez un groupe à supprimer (pas « Tous les contacts »).'))
             return
         carnet = charger_carnet()
         nb_contacts = sum(1 for c in carnet.get("contacts", []) if c.get("dossier", "") == dossier)
         if nb_contacts:
             reponse = QMessageBox.question(
-                self, "Supprimer le groupe",
-                f"Ce groupe contient {nb_contacts} contact(s).\n\n"
-                "Oui : supprimer le groupe et ses contacts.\n"
-                "Non : supprimer juste le groupe, les contacts deviennent sans groupe.",
+                self, _T('Supprimer le groupe'),
+                _TF('Ce groupe contient {0} contact(s).\n\nOui : supprimer le groupe et ses contacts.\nNon : supprimer juste le groupe, les contacts deviennent sans groupe.', (nb_contacts)
+
+),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel
             )
             if reponse == QMessageBox.StandardButton.Cancel:
@@ -29430,16 +29431,16 @@ class DialogueCarnetAdresses(QDialog):
         # Email OU téléphone (07/10/2026) : un contact peut n'avoir qu'un numéro
         if (email and "@" not in email) or (not email and not fixe and not portable and not autres_tel):
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Entrez une adresse email valide ou un numéro de téléphone.")
+            self.lbl_statut.setText(_T('Entrez une adresse email valide ou un numéro de téléphone.'))
             return
         if email2 and "@" not in email2:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("L'adresse Email 2 n'est pas valide.")
+            self.lbl_statut.setText(_T("L'adresse Email 2 n'est pas valide."))
             return
         for numero, libelle in ((fixe, "fixe"), (portable, "portable")):
             if numero and not normaliser_numero_sms(numero):
                 self.lbl_statut.setStyleSheet("color: #e08080;")
-                self.lbl_statut.setText(f"Numéro de téléphone {libelle} invalide.")
+                self.lbl_statut.setText(_TF('Numéro de téléphone {0} invalide.', (libelle)))
                 return
         # Toutes les écritures acceptées, enregistrées au format 06 12 34 56 78
         fixe, portable = formater_numero_telephone(fixe), formater_numero_telephone(portable)
@@ -29463,10 +29464,10 @@ class DialogueCarnetAdresses(QDialog):
                     break
             sauvegarder_carnet(carnet)
             self._id_contact_en_edition = None
-            self.btn_ajouter.setText("  Ajouter  ")
+            self.btn_ajouter.setText(_T('  Ajouter  '))
             self._vider_champs_contact()
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText("Contact modifié.")
+            self.lbl_statut.setText(_T('Contact modifié.'))
             self._rafraichir_contacts()
             return
         carnet.setdefault("contacts", []).append({
@@ -29476,7 +29477,7 @@ class DialogueCarnetAdresses(QDialog):
         sauvegarder_carnet(carnet)
         self._vider_champs_contact()
         self.lbl_statut.setStyleSheet("color: #80c080;")
-        self.lbl_statut.setText("Contact ajouté.")
+        self.lbl_statut.setText(_T('Contact ajouté.'))
         self._rafraichir_contacts()
 
     def _ajuster_hauteur_notes(self):
@@ -29512,7 +29513,7 @@ class DialogueCarnetAdresses(QDialog):
             return
         if item is None:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un contact à afficher.")
+            self.lbl_statut.setText(_T('Sélectionnez un contact à afficher.'))
             return
         self._afficher_fiche_contact()
 
@@ -29532,13 +29533,13 @@ class DialogueCarnetAdresses(QDialog):
         def _e(t):
             return _html.escape(t or "").replace("\n", "<br>")
 
-        lignes = [f"<span style='font-size:16px; font-weight:bold;'>{_e(c.get('nom')) or '(sans nom)'}</span>"]
-        for libelle, champ in (("Groupe", "dossier"), ("Mail", "email"), ("Mail 2", "email2"), ("Portable", "portable"),
-                               ("Fixe", "fixe"), ("Autres téléphones", "autres_tel")):
+        lignes = [f"<span style='font-size:16px; font-weight:bold;'>{_e(c.get('nom')) or _T('(sans nom)')}</span>"]
+        for libelle, champ in (("Groupe", "dossier"), (_T('Mail'), "email"), (_T('Mail 2'), "email2"), (_T('Portable'), "portable"),
+                               (_T('Fixe'), "fixe"), ("Autres téléphones", "autres_tel")):
             if c.get(champ):
-                lignes.append(f"<span style='color:#aaaaaa;'>{libelle} :</span> {_e(c[champ])}")
+                lignes.append(_TF("<span style='color:#aaaaaa;'>{0} :</span> {1}", (libelle), (_e(c[champ]))))
         if (c.get("notes") or "").strip():
-            lignes.append(f"<span style='color:#aaaaaa;'>Notes :</span><br>{_e(c['notes'].strip())}")
+            lignes.append(_TF("<span style='color:#aaaaaa;'>Notes :</span><br>{0}", (_e(c['notes'].strip()))))
         self.fiche_contact.setText("<br>".join(lignes))
         self._id_fiche_contact = id_contact
         self.fiche_contact.show()
@@ -29562,7 +29563,7 @@ class DialogueCarnetAdresses(QDialog):
         from PySide6.QtWidgets import QPlainTextEdit
         from PySide6.QtGui import QFontMetrics
         dlg = QDialog(self)
-        dlg.setWindowTitle("Synchronisation des carnets d'adresses")
+        dlg.setWindowTitle(_T("Synchronisation des carnets d'adresses"))
         dlg.setStyleSheet(self.styleSheet() + f"""
             QDialog {{ background-color: #2a2a2a; }}
             QPlainTextEdit {{ background-color: #1e1e1e; color: {'#80c080' if ok else '#e08080'};
@@ -29600,20 +29601,20 @@ class DialogueCarnetAdresses(QDialog):
         COURRIER fusionne (_traiter_synchro_carnet) et les deux carnets deviennent identiques."""
         if not _lire_synchro_telephone().get("confirme"):
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Le téléphone n'est pas encore lié à COURRIER : fenêtre SPAM, "
-                                    "« Synchro COURRIER ANDROID » une première fois.")
+            self.lbl_statut.setText(_T("Le téléphone n'est pas encore lié à COURRIER : fenêtre SPAM, « Synchro COURRIER ANDROID » une première fois."
+))
             return
         principal = self._parent_courrier
         if principal is None or not hasattr(principal, "_lancer_fil_export_android"):
             return
         self.btn_synchro_android.setEnabled(False)
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Synchro avec COURRIER ADRIEN ANDROID…")
+        self.lbl_statut.setText(_T('Synchro avec COURRIER ADRIEN ANDROID…'))
 
         def _fin(bilan):
             try:
                 self.btn_synchro_android.setEnabled(True)
-                ok = str(bilan).startswith("Synchro faite")
+                ok = str(bilan).startswith(_TV('Synchro faite'))
                 self.lbl_statut.setStyleSheet("color: #80c080;" if ok else "color: #e08080;")
                 # 27/11/2026 (demandé) : bilan complet aussi dans la fenêtre du carnet,
                 # avec ascenseur s'il est long (_ZoneStatutDefilante)
@@ -29628,7 +29629,7 @@ class DialogueCarnetAdresses(QDialog):
         def _connecte(serie):
             principal._lancer_fil_export_android(lambda: _synchro_carnet_telephone(serie), _fin)
 
-        connecter_telephone(self, _connecte, si_echec=lambda: _fin("Téléphone introuvable : rien n'a changé."))
+        connecter_telephone(self, _connecte, si_echec=lambda: _fin(_T("Téléphone introuvable : rien n'a changé.")))
 
     def _importer_telephone(self):
         """Importer du téléphone… (17/10/2026) : connexion habituelle (code de
@@ -29638,19 +29639,19 @@ class DialogueCarnetAdresses(QDialog):
         if not verifier_code_telephone(self):
             return
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Connexion au téléphone…")
+        self.lbl_statut.setText(_T('Connexion au téléphone…'))
 
         def _echec():
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Téléphone introuvable : import annulé.")
+            self.lbl_statut.setText(_T('Téléphone introuvable : import annulé.'))
 
         def _connecte(serie):
             self.lbl_statut.setStyleSheet("color: #e0a050;")
-            self.lbl_statut.setText("Lecture des contacts du téléphone…")
+            self.lbl_statut.setText(_T('Lecture des contacts du téléphone…'))
             # Fenêtre d'attente, comme pour la connexion (17/10/2026, demandé :
             # la barre d'état seule ne montrait pas assez que ça travaille)
-            attente_telephone(self, "Lecture des contacts du téléphone…\n"
-                                    "(quelques secondes à une minute selon leur nombre)")
+            attente_telephone(self, _T('Lecture des contacts du téléphone…\n(quelques secondes à une minute selon leur nombre)'
+))
             avancement = self._relais_etapes()
             self._relais_import_tel = _RelaisTelephone(self)
             self._relais_import_tel.fini.connect(self._contacts_telephone_lus)
@@ -29672,19 +29673,19 @@ class DialogueCarnetAdresses(QDialog):
             return
         if not any(c.get("cle_tel") for c in charger_carnet().get("contacts", [])):
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Aucune fiche liée au téléphone : faites d'abord « Importer contacts tél. ».")
+            self.lbl_statut.setText(_T("Aucune fiche liée au téléphone : faites d'abord « Importer contacts tél. »."))
             return
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Connexion au téléphone…")
+        self.lbl_statut.setText(_T('Connexion au téléphone…'))
 
         def _echec():
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Téléphone introuvable : envoi annulé.")
+            self.lbl_statut.setText(_T('Téléphone introuvable : envoi annulé.'))
 
         def _connecte(serie):
-            self.lbl_statut.setText("Lecture des fiches du téléphone…")
-            attente_telephone(self, "Lecture des fiches du téléphone…\n"
-                                    "(quelques secondes à une minute selon leur nombre)")
+            self.lbl_statut.setText(_T('Lecture des fiches du téléphone…'))
+            attente_telephone(self, _T('Lecture des fiches du téléphone…\n(quelques secondes à une minute selon leur nombre)'
+))
             avancement = self._relais_etapes()
             self._lancer_fil_telephone(lambda: (serie, lire_details_telephone(serie, avancement)),
                                        self._details_telephone_lus)
@@ -29719,7 +29720,7 @@ class DialogueCarnetAdresses(QDialog):
         du téléphone, None = annuler l'envoi."""
         from PySide6.QtWidgets import QTextBrowser
         boite = QDialog(self)
-        boite.setWindowTitle("Note différente sur le téléphone"
+        boite.setWindowTitle(_T('Note différente sur le téléphone')
                              + (f" ({rang}/{total})" if total > 1 else ""))
         boite.setStyleSheet("QDialog { background-color: #2a2a2a; } "
                             "QLabel { color: white; font-family: Verdana; font-size: 11px; } "
@@ -29727,18 +29728,18 @@ class DialogueCarnetAdresses(QDialog):
                             "border: 1px solid #5a5a5a; font-family: Verdana; font-size: 12px; }"
                             + STYLE_BOUTON)
         boite.resize(620, 480)
-        intro = QLabel(f"<b>{html.escape(choix['nom'])}</b> : la note a été modifiée dans le carnet "
-                       "ET sur le téléphone.<br><br>"
-                       "<span style='color:#ff8080;text-decoration:line-through;'>Barré en rouge</span>"
-                       " : seulement sur le téléphone (perdu si on remplace).<br>"
-                       "<span style='color:#80e080;font-weight:bold;'>En vert</span>"
-                       " : seulement dans le carnet.")
+        intro = QLabel(_TF("<b>{0}</b> : la note a été modifiée dans le carnet ET sur le téléphone.<br><br><span style='color:#ff8080;text-decoration:line-through;'>Barré en rouge</span> : seulement sur le téléphone (perdu si on remplace).<br><span style='color:#80e080;font-weight:bold;'>En vert</span> : seulement dans le carnet.", (html.escape(choix['nom']))
+
+
+
+
+))
         intro.setWordWrap(True)
         zone = QTextBrowser()
         zone.setHtml(_differences_html(choix["propre_tel"], choix["note_carnet"]).replace("\n", "<br>"))
-        b_remplacer = QPushButton("  Remplacer par celle du carnet  ")
-        b_garder = QPushButton("  Garder celle du téléphone  ")
-        b_annuler = QPushButton("  Annuler l'envoi  ")
+        b_remplacer = QPushButton(_T('  Remplacer par celle du carnet  '))
+        b_garder = QPushButton(_T('  Garder celle du téléphone  '))
+        b_annuler = QPushButton(_T("  Annuler l'envoi  "))
         reponse = [None]
         for b, valeur in ((b_remplacer, True), (b_garder, False), (b_annuler, None)):
             b.setAutoDefault(False)
@@ -29754,7 +29755,7 @@ class DialogueCarnetAdresses(QDialog):
         boite.exec()
         return reponse[0]
 
-    def _boite_question(self, titre, texte, bouton_oui, bouton_non="Annuler"):
+    def _boite_question(self, titre, texte, bouton_oui, bouton_non=_T('Annuler')):
         from PySide6.QtWidgets import QMessageBox
         boite = QMessageBox(QMessageBox.Question, titre, texte, QMessageBox.NoButton, self)
         boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
@@ -29769,7 +29770,7 @@ class DialogueCarnetAdresses(QDialog):
         if isinstance(resultat, Exception):
             print(f"[CARNET] lecture des fiches du téléphone impossible : {resultat}")
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Lecture des contacts du téléphone impossible.")
+            self.lbl_statut.setText(_T('Lecture des contacts du téléphone impossible.'))
             return
         serie, details = resultat
         # Contacts supprimés du carnet (17/10/2026) : ceux déjà absents du
@@ -29786,16 +29787,16 @@ class DialogueCarnetAdresses(QDialog):
         if a_proposer:
             from PySide6.QtWidgets import QMessageBox
             noms = sorted((pierres[k].get("nom", "") for k in a_proposer), key=cle_tri_alpha)
-            boite = QMessageBox(QMessageBox.Question, "Envoyer au téléphone",
-                                f"{len(noms)} contact(s) supprimé(s) du carnet sont encore sur le "
-                                f"téléphone :\n\n" + ", ".join(noms[:20]) + (" …" if len(noms) > 20 else "")
-                                + "\n\nLes supprimer aussi du téléphone ?",
+            boite = QMessageBox(QMessageBox.Question, _T('Envoyer au téléphone'),
+                                _TF('{0} contact(s) supprimé(s) du carnet sont encore sur le téléphone :\n\n', (len(noms))
+) + ", ".join(noms[:20]) + (" …" if len(noms) > 20 else "")
+                                + _T('\n\nLes supprimer aussi du téléphone ?'),
                                 QMessageBox.NoButton, self)
             boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
                                 "QLabel { color: white; }" + STYLE_BOUTON)
-            b_suppr = boite.addButton("Supprimer du téléphone", QMessageBox.AcceptRole)
-            b_garder = boite.addButton("Les garder sur le téléphone", QMessageBox.AcceptRole)
-            boite.addButton("Plus tard", QMessageBox.RejectRole)
+            b_suppr = boite.addButton(_T('Supprimer du téléphone'), QMessageBox.AcceptRole)
+            b_garder = boite.addButton(_T('Les garder sur le téléphone'), QMessageBox.AcceptRole)
+            boite.addButton(_T('Plus tard'), QMessageBox.RejectRole)
             boite.exec()
             if boite.clickedButton() is b_suppr:
                 suppressions = actions_suppression_telephone(details, a_proposer)
@@ -29816,36 +29817,36 @@ class DialogueCarnetAdresses(QDialog):
             _a, st_tout = preparer_envoi_telephone(details)
             if st_tout["fiches"] > st_sel["fiches"]:
                 from PySide6.QtWidgets import QMessageBox
-                boite = QMessageBox(QMessageBox.Question, "Envoyer au téléphone",
-                                    f"Envoyer seulement les contacts sélectionnés "
-                                    f"({st_sel['fiches']} fiche(s) à compléter), ou tout le carnet "
-                                    f"({st_tout['fiches']} fiche(s) à compléter) ?",
+                boite = QMessageBox(QMessageBox.Question, _T('Envoyer au téléphone'),
+                                    _TF('Envoyer seulement les contacts sélectionnés ({0} fiche(s) à compléter), ou tout le carnet ({1} fiche(s) à compléter) ?', (st_sel['fiches']), (st_tout['fiches'])
+
+),
                                     QMessageBox.NoButton, self)
                 boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
                                     "QLabel { color: white; }" + STYLE_BOUTON)
-                b_sel = boite.addButton("Contacts sélectionnés", QMessageBox.AcceptRole)
-                b_tout = boite.addButton("Tout le carnet", QMessageBox.AcceptRole)
-                boite.addButton("Annuler", QMessageBox.RejectRole)
+                b_sel = boite.addButton(_T('Contacts sélectionnés'), QMessageBox.AcceptRole)
+                b_tout = boite.addButton(_T('Tout le carnet'), QMessageBox.AcceptRole)
+                boite.addButton(_T('Annuler'), QMessageBox.RejectRole)
                 boite.exec()
                 if boite.clickedButton() is b_sel:
                     portee = cles
                 elif boite.clickedButton() is not b_tout:
-                    self.lbl_statut.setText("Envoi annulé.")
+                    self.lbl_statut.setText(_T('Envoi annulé.'))
                     return
         actions, st = preparer_envoi_telephone(details, portee)
         actions = suppressions + actions
         remarques = []
         if st["introuvables"]:
-            remarques.append(f"{st['introuvables']} fiche(s) liée(s) n'existent plus sur le téléphone : ignorées.")
+            remarques.append(_TF("{0} fiche(s) liée(s) n'existent plus sur le téléphone : ignorées.", (st['introuvables'])))
         if st["non_modifiables"]:
-            remarques.append(f"{st['non_modifiables']} fiche(s) seulement WhatsApp ou carte SIM : non modifiables.")
+            remarques.append(_TF('{0} fiche(s) seulement WhatsApp ou carte SIM : non modifiables.', (st['non_modifiables'])))
         # Notes modifiées des deux côtés : question fiche par fiche (12/11/2026, demandé)
         a_choisir = st.get("notes_a_choisir", [])
         gardees = []
         for i, choix in enumerate(a_choisir, 1):
             reponse = self._choisir_note_telephone(choix, i, len(a_choisir))
             if reponse is None:
-                self.lbl_statut.setText("Envoi annulé.")
+                self.lbl_statut.setText(_T('Envoi annulé.'))
                 return
             if reponse:
                 if not any(a.get("raw") == choix["raw"] for a in actions):
@@ -29855,47 +29856,47 @@ class DialogueCarnetAdresses(QDialog):
             else:
                 gardees.append(choix["nom"])
         if gardees:
-            remarques.append(f"{len(gardees)} note(s) du téléphone gardée(s) telle(s) quelle(s) : "
+            remarques.append(_TF('{0} note(s) du téléphone gardée(s) telle(s) quelle(s) : ', (len(gardees)))
                              + ", ".join(gardees[:10]) + (" …" if len(gardees) > 10 else ""))
         if not actions:
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText("Le téléphone a déjà tout ce que contient le carnet. " + " ".join(remarques))
+            self.lbl_statut.setText(_T('Le téléphone a déjà tout ce que contient le carnet. ') + " ".join(remarques))
             return
         lignes = []
         if suppressions:
-            lignes += [f"•  {len(suppressions)} contact(s) à supprimer du téléphone", ""]
-        lignes += [f"{st['fiches']} fiche(s) du téléphone à compléter :", ""] if st["fiches"] else []
-        for cle, libelle in (("numeros", "numéro(s) de téléphone"), ("mails", "adresse(s) mail"),
+            lignes += [_TF('•  {0} contact(s) à supprimer du téléphone', (len(suppressions))), ""]
+        lignes += [_TF('{0} fiche(s) du téléphone à compléter :', (st['fiches'])), ""] if st["fiches"] else []
+        for cle, libelle in (("numeros", _T('numéro(s) de téléphone')), ("mails", _T('adresse(s) mail')),
                              ("notes", "note(s)")):
             if cle == "notes":
                 completees = sum(1 for a in actions if a.get("mime") == "note" and a.get("ancienne"))
                 if st[cle] - completees:
-                    lignes.append(f"•  {st[cle] - completees} {libelle} à ajouter")
+                    lignes.append(_TF('•  {0} {1} à ajouter', (st[cle] - completees), (libelle)))
                 if completees:
-                    lignes.append(f"•  {completees} note(s) complétée(s) dans le carnet à mettre à jour")
+                    lignes.append(_TF('•  {0} note(s) complétée(s) dans le carnet à mettre à jour', (completees)))
             elif st[cle]:
-                lignes.append(f"•  {st[cle]} {libelle} à ajouter")
+                lignes.append(_TF('•  {0} {1} à ajouter', (st[cle]), (libelle)))
         noms = sorted({a["nom"] for a in actions}, key=cle_tri_alpha)
-        lignes += ["", "Fiches concernées : " + ", ".join(noms[:15]) + (" …" if len(noms) > 15 else "")]
+        lignes += ["", _T('Fiches concernées : ') + ", ".join(noms[:15]) + (" …" if len(noms) > 15 else "")]
         if remarques:
             lignes += [""] + remarques
-        lignes += ["", "Rien n'est perdu ni supprimé sur le téléphone : une note n'y est remplacée que "
-                       "si tout son texte se retrouve dans celle du carnet, ou si vous l'avez choisi. "
-                       "Avant l'envoi, une sauvegarde de "
-                       "tous ses contacts est faite dans Courrier Adrien, et l'envoi pourra être "
-                       "annulé.", "", "Envoyer au téléphone ?"]
-        if not self._boite_question("Envoyer au téléphone", "\n".join(lignes), "Envoyer"):
-            self.lbl_statut.setText("Envoi annulé.")
+        lignes += ["", _T("Rien n'est perdu ni supprimé sur le téléphone : une note n'y est remplacée que si tout son texte se retrouve dans celle du carnet, ou si vous l'avez choisi. Avant l'envoi, une sauvegarde de tous ses contacts est faite dans Courrier Adrien, et l'envoi pourra être annulé."
+
+
+
+), "", _T('Envoyer au téléphone ?')]
+        if not self._boite_question(_T('Envoyer au téléphone'), "\n".join(lignes), _T('Envoyer', 'Send')):
+            self.lbl_statut.setText(_T('Envoi annulé.'))
             return
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Envoi au téléphone en cours…")
-        attente_telephone(self, f"Envoi au téléphone en cours ({len(actions)} modification(s))…\n"
-                                f"Sauvegarde de ses contacts dans Courrier Adrien, puis ajouts un par un.")
+        self.lbl_statut.setText(_T('Envoi au téléphone en cours…'))
+        attente_telephone(self, _TF('Envoi au téléphone en cours ({0} modification(s))…\nSauvegarde de ses contacts dans Courrier Adrien, puis ajouts un par un.', (len(actions))
+))
         relais_avancement = _RelaisTelephone(self)
         relais_avancement.fini.connect(self._avancement_envoi)
         self._envoi_affiche, self._envoi_confirme, self._envoi_total = (
             0, 0, len(actions) + sum(len(a.get("raws", [])) - 1 for a in suppressions))
-        self._libelle_decompte = ("Envoi au téléphone", "envoyé(s)")
+        self._libelle_decompte = (_T('Envoi au téléphone'), _T('envoyé(s)'))
         self._envoi_dernier_paquet, self._envoi_intervalle = (None, 0), 1000
         self._relais_avancement_tel = relais_avancement
         self._lancer_fil_telephone(
@@ -29953,10 +29954,10 @@ class DialogueCarnetAdresses(QDialog):
             return
         self._envoi_affiche += 1
         reste = self._envoi_total - self._envoi_affiche
-        titre, verbe = getattr(self, "_libelle_decompte", ("Envoi au téléphone", "envoyé(s)"))
+        titre, verbe = getattr(self, "_libelle_decompte", (_T('Envoi au téléphone'), _T('envoyé(s)')))
         nom = getattr(self, "_envoi_noms", {}).get(self._envoi_affiche, "")
-        attente_telephone_etape(f"{titre} : {self._envoi_affiche} / {self._envoi_total} "
-                                f"élément(s) {verbe}\n{'Restent' if reste > 1 else 'Reste'} {reste}…"
+        attente_telephone_etape(_TF('{0} : {1} / {2} élément(s) {3}\n{4} {5}…', (titre), (self._envoi_affiche), (self._envoi_total), (verbe), (_T('Restent') if reste > 1 else _T('Reste')), (reste)
+)
                                 + (f"\n{nom}" if nom else ""))
 
     def _envoi_telephone_fini(self, resultat):
@@ -29966,7 +29967,7 @@ class DialogueCarnetAdresses(QDialog):
         if isinstance(resultat, Exception):
             print(f"[CARNET] envoi au téléphone impossible : {resultat}")
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Envoi au téléphone impossible : {resultat}")
+            self.lbl_statut.setText(_TF('Envoi au téléphone impossible : {0}', (resultat)))
             return
         serie, (ok, echecs, _sauvegarde) = resultat
         try:
@@ -29984,40 +29985,40 @@ class DialogueCarnetAdresses(QDialog):
             sauvegarder_carnet(carnet)
         print(f"[CARNET] envoi au téléphone : {nb_ajouts} ajout(s), {nb_suppr} suppression(s), "
               f"{echecs} échec(s)")
-        faits = [m for m in (f"{nb_ajouts} élément(s) ajouté(s)" if nb_ajouts else "",
-                             f"{nb_suppr} contact(s) supprimé(s)" if nb_suppr else "") if m]
-        texte = "Envoi terminé : " + " et ".join(faits or ["rien de modifié"]) + " sur le téléphone."
+        faits = [m for m in (_TF('{0} élément(s) ajouté(s)', (nb_ajouts)) if nb_ajouts else "",
+                             _TF('{0} contact(s) supprimé(s)', (nb_suppr)) if nb_suppr else "") if m]
+        texte = _T('Envoi terminé : ') + _T(' et ').join(faits or [_T('rien de modifié')]) + _T(' sur le téléphone.')
         if echecs:
-            texte += f"\n{echecs} modification(s) n'ont pas pu être faites."
+            texte += _TF("\n{0} modification(s) n'ont pas pu être faites.", (echecs))
         # Libellés validés par l'auteur (17/10/2026) : « Garder » pouvait se
         # comprendre « garder le contact sur le téléphone », et le texte ne
         # décrivait pas le cas d'une suppression -> OK / Défaire ces changements
-        defaire = "Défaire ces changements"
-        texte += (f"\n\nVérifiez sur le téléphone. En cas de souci, « {defaire} » annule la "
-                  f"modification que vous venez d'effectuer.")
+        defaire = _T('Défaire ces changements')
+        texte += (_TF("\n\nVérifiez sur le téléphone. En cas de souci, « {0} » annule la modification que vous venez d'effectuer.", (defaire)
+))
         self.lbl_statut.setStyleSheet("color: #80c080;")
         self.lbl_statut.setText(texte.split("\n")[0])
-        if ok and self._boite_question("Envoyer au téléphone", texte, "OK", defaire):
+        if ok and self._boite_question(_T('Envoyer au téléphone'), texte, "OK", defaire):
             return
         if ok and not self._boite_question(
                 defaire,
-                ("Retirer du téléphone les " + str(nb_ajouts) + " élément(s) qui viennent d'y être ajoutés"
+                (_T('Retirer du téléphone les ') + str(nb_ajouts) + _T(" élément(s) qui viennent d'y être ajoutés")
                  if nb_ajouts else "")
-                + (" et y recréer les " if nb_ajouts and nb_suppr else "Recréer sur le téléphone les "
+                + (_T(' et y recréer les ') if nb_ajouts and nb_suppr else _T('Recréer sur le téléphone les ')
                    if nb_suppr else "")
-                + (f"{nb_suppr} contact(s) supprimé(s)" if nb_suppr else "") + " ?\n\n"
-                "Le carnet n'est pas modifié.",
-                "Oui", "Non"):
+                + (_TF('{0} contact(s) supprimé(s)', (nb_suppr)) if nb_suppr else "") + _T(" ?\n\nLe carnet n'est pas modifié."
+),
+                _T('Oui'), _T('Non')):
             return
         if ok:
             self.lbl_statut.setStyleSheet("color: #e0a050;")
-            self.lbl_statut.setText("Annulation de l'envoi…")
-            attente_telephone(self, "Annulation de l'envoi : retrait de ce qui vient d'être ajouté…")
+            self.lbl_statut.setText(_T("Annulation de l'envoi…"))
+            attente_telephone(self, _T("Annulation de l'envoi : retrait de ce qui vient d'être ajouté…"))
             relais_avancement = _RelaisTelephone(self)
             relais_avancement.fini.connect(self._avancement_envoi)
             self._relais_avancement_tel = relais_avancement
             self._envoi_affiche, self._envoi_confirme, self._envoi_total = 0, 0, ok
-            self._libelle_decompte = ("Annulation de l'envoi", "retiré(s)")
+            self._libelle_decompte = (_T("Annulation de l'envoi"), _T('retiré(s)'))
             self._envoi_dernier_paquet, self._envoi_intervalle = (None, 0), 1000
             self._lancer_fil_telephone(
                 lambda: annuler_envoi_telephone(serie, relais_avancement.fini.emit), self._annulation_finie)
@@ -30029,10 +30030,10 @@ class DialogueCarnetAdresses(QDialog):
         if isinstance(resultat, Exception):
             print(f"[CARNET] annulation de l'envoi impossible : {resultat}")
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Annulation impossible : voir le journal.")
+            self.lbl_statut.setText(_T('Annulation impossible : voir le journal.'))
             return
         self.lbl_statut.setStyleSheet("color: #80c080;")
-        self.lbl_statut.setText(f"Envoi annulé : {resultat} élément(s) retiré(s) du téléphone.")
+        self.lbl_statut.setText(_TF('Envoi annulé : {0} élément(s) retiré(s) du téléphone.', (resultat)))
 
     def _contacts_telephone_lus(self, resultat):
         from PySide6.QtWidgets import QMessageBox
@@ -30040,7 +30041,7 @@ class DialogueCarnetAdresses(QDialog):
         if isinstance(resultat, Exception):
             print(f"[CARNET] lecture des contacts du téléphone impossible : {resultat}")
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Lecture des contacts du téléphone impossible.")
+            self.lbl_statut.setText(_T('Lecture des contacts du téléphone impossible.'))
             return
         resultat, cles_tel = resultat
         stats = fusionner_contacts_telephone(resultat, cles_telephone=cles_tel)
@@ -30050,11 +30051,11 @@ class DialogueCarnetAdresses(QDialog):
         if stats["ignores"]:
             noms = sorted(stats["ignores_noms"], key=cle_tri_alpha)
             if self._boite_question(
-                    "Importer du téléphone",
-                    (f"{len(noms)} contact(s) que vous aviez supprimé(s) du carnet sont toujours sur "
-                     f"le téléphone :\n\n" + ", ".join(noms[:20]) + (" …" if len(noms) > 20 else "")
-                     + "\n\nLes réimporter dans le carnet ?"),
-                    "Les réimporter", "Non"):
+                    _T('Importer du téléphone'),
+                    (_TF('{0} contact(s) que vous aviez supprimé(s) du carnet sont toujours sur le téléphone :\n\n', (len(noms))
+) + ", ".join(noms[:20]) + (" …" if len(noms) > 20 else "")
+                     + _T('\n\nLes réimporter dans le carnet ?')),
+                    _T('Les réimporter'), _T('Non')):
                 carnet = charger_carnet()
                 for k in stats["ignores_cles"]:
                     carnet.get("suppressions_tel", {}).pop(k, None)
@@ -30064,23 +30065,23 @@ class DialogueCarnetAdresses(QDialog):
         decision = None
         if stats["supprimes_tel"]:
             noms = stats["supprimes_tel"]
-            boite = QMessageBox(QMessageBox.Question, "Importer du téléphone",
-                                f"{len(noms)} contact(s) ont été supprimés du téléphone depuis le "
-                                f"dernier import :\n\n" + ", ".join(noms[:20]) + (" …" if len(noms) > 20 else "")
-                                + "\n\nLes supprimer aussi du carnet ?\n(bouton Restaurer pour revenir en arrière)",
+            boite = QMessageBox(QMessageBox.Question, _T('Importer du téléphone'),
+                                _TF('{0} contact(s) ont été supprimés du téléphone depuis le dernier import :\n\n', (len(noms))
+) + ", ".join(noms[:20]) + (" …" if len(noms) > 20 else "")
+                                + _T('\n\nLes supprimer aussi du carnet ?\n(bouton Restaurer pour revenir en arrière)'),
                                 QMessageBox.NoButton, self)
             boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
                                 "QLabel { color: white; }" + STYLE_BOUTON)
-            b_suppr = boite.addButton("Supprimer du carnet", QMessageBox.AcceptRole)
-            b_garder = boite.addButton("Les garder dans le carnet", QMessageBox.AcceptRole)
-            boite.addButton("Annuler", QMessageBox.RejectRole)
+            b_suppr = boite.addButton(_T('Supprimer du carnet'), QMessageBox.AcceptRole)
+            b_garder = boite.addButton(_T('Les garder dans le carnet'), QMessageBox.AcceptRole)
+            boite.addButton(_T('Annuler'), QMessageBox.RejectRole)
             boite.exec()
             if boite.clickedButton() is b_suppr:
                 decision = True
             elif boite.clickedButton() is b_garder:
                 decision = False
             else:
-                self.lbl_statut.setText("Import annulé.")
+                self.lbl_statut.setText(_T('Import annulé.'))
                 return
         if not stats["nouveaux"] and not stats["completes"]:
             # Rien à ajouter ni compléter : seulement des liens à poser ou la
@@ -30091,11 +30092,11 @@ class DialogueCarnetAdresses(QDialog):
                 print(f"[CARNET] import du téléphone : {stats}")
                 self._charger_dossiers()
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            morceaux = ["Carnet à jour"]
+            morceaux = [_T('Carnet à jour')]
             if decision is True:
-                morceaux.append(f"{len(stats['supprimes_tel'])} contact(s) supprimé(s) du carnet")
+                morceaux.append(_TF('{0} contact(s) supprimé(s) du carnet', (len(stats['supprimes_tel']))))
             if stats["lies"]:
-                morceaux.append(f"{stats['lies']} fiche(s) liée(s) au téléphone")
+                morceaux.append(_TF('{0} fiche(s) liée(s) au téléphone', (stats['lies'])))
             self.lbl_statut.setText(" ; ".join(morceaux) + ".")
             return
         def _s(n, sing, plur):
@@ -30105,66 +30106,66 @@ class DialogueCarnetAdresses(QDialog):
             noms = sorted(noms, key=cle_tri_alpha)
             if len(noms) <= 10:
                 return ["      –  " + n for n in noms]
-            return ["      " + ", ".join(noms[:20]) + (f" … (et {len(noms) - 20} autres)" if len(noms) > 20 else "")]
+            return ["      " + ", ".join(noms[:20]) + (_TF(' … (et {0} autres)', (len(noms) - 20)) if len(noms) > 20 else "")]
 
         nb = stats["nouveaux"]
-        lignes = [f"{len(resultat)} contacts trouvés sur le téléphone (ceux qui ont un numéro ou un mail).", ""]
+        lignes = [_TF('{0} contacts trouvés sur le téléphone (ceux qui ont un numéro ou un mail).', (len(resultat))), ""]
         if nb:
-            lignes.append(f"•  {nb} {_s(nb, 'nouveau contact sera ajouté', 'nouveaux contacts seront ajoutés')}"
-                          f" au carnet :")
+            lignes.append(_TF('•  {0} {1} au carnet :', (nb), (_s(nb, _T('nouveau contact sera ajouté'), _T('nouveaux contacts seront ajoutés')))
+))
             lignes += _liste_noms(stats["nouveaux_noms"])
             if stats["dossiers"]:
-                lignes.append(f"      (rangés dans {stats['dossiers']} "
-                              f"{_s(stats['dossiers'], 'nouveau groupe', 'nouveaux groupes')} : les groupes "
-                              f"du téléphone, et « {DOSSIER_CONTACTS_TELEPHONE} » pour les autres)")
+                lignes.append(_TF('      (rangés dans {0} {1} : les groupes du téléphone, et « {2} » pour les autres)', (stats['dossiers']), (_s(stats['dossiers'], _T('nouveau groupe'), _T('nouveaux groupes'))), (DOSSIER_CONTACTS_TELEPHONE)
+
+))
         else:
-            lignes.append("•  Aucun nouveau contact à ajouter.")
+            lignes.append(_T('•  Aucun nouveau contact à ajouter.'))
         nc = stats["completes"]
         if nc:
-            lignes.append(f"•  {nc} {_s(nc, 'contact déjà dans le carnet sera complété', 'contacts déjà dans le carnet seront complétés')}"
-                          f" (numéro, mail ou note manquant) :")
+            lignes.append(_TF('•  {0} {1} (numéro, mail ou note manquant) :', (nc), (_s(nc, _T('contact déjà dans le carnet sera complété'), _T('contacts déjà dans le carnet seront complétés')))
+))
             lignes += _liste_noms(stats["completes_noms"])
         if decision is True:
             n = len(stats["supprimes_tel"])
-            lignes.append(f"•  {n} {_s(n, 'contact supprimé', 'contacts supprimés')} du téléphone "
-                          f"{_s(n, 'sera retiré', 'seront retirés')} du carnet.")
-        lignes.append(f"•  {stats['inchanges']} {_s(stats['inchanges'], 'contact est', 'contacts sont')} "
-                      f"déjà dans le carnet, à l'identique : rien à faire.")
+            lignes.append(_TF('•  {0} {1} du téléphone {2} du carnet.', (n), (_s(n, _T('contact supprimé'), _T('contacts supprimés'))), (_s(n, _T('sera retiré'), _T('seront retirés')))
+))
+        lignes.append(_TF("•  {0} {1} déjà dans le carnet, à l'identique : rien à faire.", (stats['inchanges']), (_s(stats['inchanges'], _T('contact est'), _T('contacts sont')))
+))
         if stats["ignores"]:
             n = stats["ignores"]
-            lignes.append(f"•  {n} {_s(n, 'contact que vous aviez supprimé', 'contacts que vous aviez supprimés')}"
-                          f" du carnet {_s(n, 'ne sera pas réimporté', 'ne seront pas réimportés')}.")
+            lignes.append(_TF('•  {0} {1} du carnet {2}.', (n), (_s(n, _T('contact que vous aviez supprimé'), _T('contacts que vous aviez supprimés'))), (_s(n, _T('ne sera pas réimporté'), _T('ne seront pas réimportés')))
+))
         if stats["lies"]:
             n = stats["lies"]
-            lignes.append(f"•  {n} {_s(n, 'fiche du carnet sera reliée', 'fiches du carnet seront reliées')} "
-                          f"au téléphone (pour « Envoyer aux contacts tél. »).")
-        lignes += ["", ("Rien d'autre n'est effacé ni remplacé dans le carnet" if decision is True
-                        else "Rien n'est effacé ni remplacé dans le carnet") + ", et rien n'est modifié "
-                       "sur le téléphone. Le carnet est sauvegardé juste avant "
-                       "(bouton Restaurer pour revenir en arrière).", "", "Lancer l'import ?"]
-        boite = QMessageBox(QMessageBox.Question, "Importer du téléphone", "\n".join(lignes),
+            lignes.append(_TF('•  {0} {1} au téléphone (pour « Envoyer aux contacts tél. »).', (n), (_s(n, _T('fiche du carnet sera reliée'), _T('fiches du carnet seront reliées')))
+))
+        lignes += ["", (_T("Rien d'autre n'est effacé ni remplacé dans le carnet") if decision is True
+                        else _T("Rien n'est effacé ni remplacé dans le carnet")) + _T(", et rien n'est modifié sur le téléphone. Le carnet est sauvegardé juste avant (bouton Restaurer pour revenir en arrière)."
+
+), "", _T("Lancer l'import ?")]
+        boite = QMessageBox(QMessageBox.Question, _T('Importer du téléphone'), "\n".join(lignes),
                             QMessageBox.NoButton, self)
         boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
                             "QLabel { color: white; }" + STYLE_BOUTON)
-        b_oui = boite.addButton("Importer", QMessageBox.AcceptRole)
-        boite.addButton("Annuler", QMessageBox.RejectRole)
+        b_oui = boite.addButton(_T('Importer'), QMessageBox.AcceptRole)
+        boite.addButton(_T('Annuler'), QMessageBox.RejectRole)
         boite.exec()
         if boite.clickedButton() is not b_oui:
-            self.lbl_statut.setText("Import annulé.")
+            self.lbl_statut.setText(_T('Import annulé.'))
             return
         stats = fusionner_contacts_telephone(resultat, enregistrer=True, cles_telephone=cles_tel,
                                              supprimer_absents=decision)
         print(f"[CARNET] import du téléphone : {stats}")
         self._charger_dossiers()
         self.lbl_statut.setStyleSheet("color: #80c080;")
-        self.lbl_statut.setText(f"{stats['nouveaux']} contact(s) ajouté(s), "
-                                f"{stats['completes']} complété(s).")
+        self.lbl_statut.setText(_TF('{0} contact(s) ajouté(s), {1} complété(s).', (stats['nouveaux']), (stats['completes'])
+))
 
     def _modifier_contact(self):
         item = self.liste_contacts.currentItem()
         if not item:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Sélectionnez un contact à modifier.")
+            self.lbl_statut.setText(_T('Sélectionnez un contact à modifier.'))
             return
         id_contact = item.data(Qt.ItemDataRole.UserRole)
         carnet = charger_carnet()
@@ -30182,7 +30183,7 @@ class DialogueCarnetAdresses(QDialog):
         if idx >= 0:
             self.combo_dossier_ajout.setCurrentIndex(idx)
         self._id_contact_en_edition = id_contact
-        self.btn_ajouter.setText("  Enregistrer  ")
+        self.btn_ajouter.setText(_T('  Enregistrer  '))
         # La modification remplace la fiche affichée (17/10/2026, demandé :
         # fiche + case Notes agrandie donnaient une fenêtre immense) ; la
         # fenêtre reprend la hauteur juste nécessaire
@@ -30191,7 +30192,7 @@ class DialogueCarnetAdresses(QDialog):
             self._id_fiche_contact = None
             QTimer.singleShot(50, lambda: self.resize(self.width(), max(640, self.sizeHint().height())))
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Modifiez les champs ci-dessous puis cliquez sur Enregistrer.")
+        self.lbl_statut.setText(_T('Modifiez les champs ci-dessous puis cliquez sur Enregistrer.'))
         self.champ_nom.setFocus()
 
     def _supprimer_contact(self):
@@ -30209,7 +30210,7 @@ class DialogueCarnetAdresses(QDialog):
             # annule proprement le mode édition plutôt que de laisser
             # "Enregistrer" pointer vers un contact qui n'existe plus.
             self._id_contact_en_edition = None
-            self.btn_ajouter.setText("  Ajouter  ")
+            self.btn_ajouter.setText(_T('  Ajouter  '))
             self._vider_champs_contact()
         carnet = charger_carnet()
         supprimes = [c for c in carnet.get("contacts", []) if c.get("id") in ids_a_supprimer]
@@ -30223,12 +30224,12 @@ class DialogueCarnetAdresses(QDialog):
 
     def _importer_excel(self):
         from PySide6.QtWidgets import QFileDialog
-        chemin, _ = QFileDialog.getOpenFileName(self, "Importer un classeur Excel", "",
-                                                "Classeur Excel (*.xlsx *.xlsm *.xls)")
+        chemin, _ = QFileDialog.getOpenFileName(self, _T('Importer un classeur Excel'), "",
+                                                _T('Classeur Excel (*.xlsx *.xlsm *.xls)'))
         if not chemin:
             return
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Import en cours…")
+        self.lbl_statut.setText(_T('Import en cours…'))
         QApplication.processEvents()
         nb, nb_dossiers, erreur = importer_excel_carnet(chemin)
         if erreur:
@@ -30236,16 +30237,16 @@ class DialogueCarnetAdresses(QDialog):
             self.lbl_statut.setText(erreur)
         else:
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText(f"{nb} contact(s) importé(s), {nb_dossiers} groupe(s) créé(s).")
+            self.lbl_statut.setText(_TF('{0} contact(s) importé(s), {1} groupe(s) créé(s).', (nb), (nb_dossiers)))
         self._charger_dossiers()
 
     def _importer_csv(self):
         from PySide6.QtWidgets import QFileDialog
-        chemin, _ = QFileDialog.getOpenFileName(self, "Importer un fichier CSV", "", "Fichiers CSV (*.csv)")
+        chemin, _ = QFileDialog.getOpenFileName(self, _T('Importer un fichier CSV'), "", _T('Fichiers CSV (*.csv)'))
         if not chemin:
             return
         self.lbl_statut.setStyleSheet("color: #e0a050;")
-        self.lbl_statut.setText("Import en cours…")
+        self.lbl_statut.setText(_T('Import en cours…'))
         QApplication.processEvents()
         nb, erreur = importer_csv_carnet(chemin)
         if erreur:
@@ -30253,13 +30254,13 @@ class DialogueCarnetAdresses(QDialog):
             self.lbl_statut.setText(erreur)
         else:
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText(f"{nb} contact(s) importé(s).")
+            self.lbl_statut.setText(_TF('{0} contact(s) importé(s).', (nb)))
         self._charger_dossiers()
 
     def _exporter_csv(self):
         from PySide6.QtWidgets import QFileDialog
         chemin, _ = QFileDialog.getSaveFileName(
-            self, "Exporter le carnet d'adresses", "carnet_adresses.csv", "Fichiers CSV (*.csv)"
+            self, _T("Exporter le carnet d'adresses"), "carnet_adresses.csv", _T('Fichiers CSV (*.csv)')
         )
         if not chemin:
             return
@@ -30267,18 +30268,18 @@ class DialogueCarnetAdresses(QDialog):
         try:
             exporter_csv_carnet(chemin, carnet.get("contacts", []))
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText(f"{len(carnet.get('contacts', []))} contact(s) exporté(s).")
+            self.lbl_statut.setText(_TF('{0} contact(s) exporté(s).', (len(carnet.get('contacts', [])))))
         except Exception as e:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Erreur à l'export : {e}")
+            self.lbl_statut.setText(_TF("Erreur à l'export : {0}", (e)))
 
     def _exporter_excel(self):
         from PySide6.QtWidgets import QFileDialog
         # .xlsx (Excel 2007 et après) ou .xls (Excel 2003 et avant)
-        filtre_xlsx = "Classeur Excel (*.xlsx)"
-        filtre_xls = "Classeur Excel 97-2003 (*.xls)"
+        filtre_xlsx = _T('Classeur Excel (*.xlsx)')
+        filtre_xls = _T('Classeur Excel 97-2003 (*.xls)')
         chemin, filtre = QFileDialog.getSaveFileName(
-            self, "Exporter le carnet d'adresses (Excel)",
+            self, _T("Exporter le carnet d'adresses (Excel)"),
             f"carnet_adresses_{datetime.date.today():%Y-%m-%d}.xlsx", f"{filtre_xlsx};;{filtre_xls}"
         )
         if not chemin:
@@ -30289,13 +30290,13 @@ class DialogueCarnetAdresses(QDialog):
         try:
             nb_contacts, nb_onglets = exporter_excel_carnet(chemin, charger_carnet())
             self.lbl_statut.setStyleSheet("color: #80c080;")
-            self.lbl_statut.setText(f"{nb_contacts} contact(s) exporté(s) dans {nb_onglets} onglet(s).")
+            self.lbl_statut.setText(_TF('{0} contact(s) exporté(s) dans {1} onglet(s).', (nb_contacts), (nb_onglets)))
         except PermissionError:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText("Impossible d'écrire le fichier : est-il ouvert dans Excel ?")
+            self.lbl_statut.setText(_T("Impossible d'écrire le fichier : est-il ouvert dans Excel ?"))
         except Exception as e:
             self.lbl_statut.setStyleSheet("color: #e08080;")
-            self.lbl_statut.setText(f"Erreur à l'export : {e}")
+            self.lbl_statut.setText(_TF("Erreur à l'export : {0}", (e)))
 
 class IdleThread(QThread):
     nouveau_mail = Signal()
@@ -30367,7 +30368,7 @@ class IdleThread(QThread):
                 referme = None
         if referme is not None:
             fermer_connexion_imap(referme)
-            raise RuntimeError("IDLE arrêté pendant la reconnexion")
+            raise RuntimeError(_T('IDLE arrêté pendant la reconnexion'))
         return conn
 
     MOTS_EVENEMENT = ("EXISTS", "RECENT", "EXPUNGE", "FETCH")
@@ -30377,7 +30378,7 @@ class IdleThread(QThread):
     def _lire_ligne(conn):
         ligne = conn.readline()
         if not ligne:
-            raise ConnectionError("connexion fermée par le serveur")
+            raise ConnectionError(_T('connexion fermée par le serveur'))
         return ligne.decode("utf-8", errors="replace").strip()
 
     def _sortir_idle(self, conn, tag):
@@ -30389,11 +30390,11 @@ class IdleThread(QThread):
             ligne = self._lire_ligne(conn)
             if ligne.startswith(tag + " "):
                 if " OK" not in ligne.upper():
-                    raise RuntimeError(f"fin d'IDLE refusée : {ligne[:100]}")
+                    raise RuntimeError(_TF("fin d'IDLE refusée : {0}", (ligne[:100])))
                 return avis
             if ligne.startswith("*"):
                 avis.append(ligne)
-        raise RuntimeError("fin d'IDLE : réponse interminable")
+        raise RuntimeError(_T("fin d'IDLE : réponse interminable"))
 
     def _entrer_idle(self, conn):
         """IDLE, puis lit jusqu'à la confirmation « + idling ». Retourne
@@ -30406,10 +30407,10 @@ class IdleThread(QThread):
             if ligne.startswith("+"):
                 return tag, avis
             if ligne.startswith(tag + " "):
-                raise RuntimeError(f"IDLE refusé : {ligne[:100]}")
+                raise RuntimeError(_TF('IDLE refusé : {0}', (ligne[:100])))
             if ligne.startswith("*"):
                 avis.append(ligne)
-        raise RuntimeError("IDLE : réponse interminable")
+        raise RuntimeError(_T('IDLE : réponse interminable'))
 
     def _est_evenement(self, ligne):
         return any(kw in ligne for kw in self.MOTS_EVENEMENT)
@@ -30640,7 +30641,7 @@ class IdleThread(QThread):
         # encore propagé partout), on refuse ici, au niveau le plus bas,
         # de jamais toucher à l'IMAP de ce compte.
         if self.compte.get("protocole") == "graph":
-            self.erreur.emit("Compte Graph — pas d'IMAP IDLE, voir MinuteurPollingGraph.")
+            self.erreur.emit(_T("Compte Graph — pas d'IMAP IDLE, voir MinuteurPollingGraph."))
             return
         while self._actif:
             try:
@@ -30762,11 +30763,11 @@ def libelle_etat_images(etat):
     nb = len(etat["urls"])
     pluriel = "s" if nb > 1 else ""
     if etat["echec"]:
-        return (f"Le chargement des images a échoué : {nb} image{pluriel} "
-                f"manquante{pluriel} après {DUREE_REESSAI_INCOMPLET_SEC // 60} min de tentatives.")
+        return (_TF('Le chargement des images a échoué : {0} image{1} manquante{2} après {3} min de tentatives.', (nb), (pluriel), (pluriel), (DUREE_REESSAI_INCOMPLET_SEC // 60)
+))
     fin = _t_lib.strftime("%H:%M", _t_lib.localtime(etat["depuis"] + DUREE_REESSAI_INCOMPLET_SEC))
-    return (f"{nb} image{pluriel} manquante{pluriel} — nouvelle tentative automatique "
-            f"toutes les {DELAI_REESSAI_INCOMPLET_SEC // 60} min, jusqu'à {fin}.")
+    return (_TF("{0} image{1} manquante{2} — nouvelle tentative automatique toutes les {3} min, jusqu'à {4}.", (nb), (pluriel), (pluriel), (DELAI_REESSAI_INCOMPLET_SEC // 60), (fin)
+))
 
 def injecter_bandeau_defaut_images(corps_html, etat):
     """Insère, en tête du HTML affiché dans le panneau de lecture, un bandeau
@@ -31818,11 +31819,11 @@ class OperationBrouillon(QThread):
                 _statut, lignes = conn.list()
                 dossier, _cree = assurer_dossier_brouillons(conn, self.compte, lignes)
                 if not dossier:
-                    raise RuntimeError("pas de dossier Brouillons sur le serveur de ce compte")
+                    raise RuntimeError(_T('pas de dossier Brouillons sur le serveur de ce compte'))
                 statut, data = conn.append(f'"{dossier}"', "(\\Draft \\Seen)",
                                            imaplib.Time2Internaldate(time.time()), self.msg.as_bytes())
                 if statut != "OK":
-                    raise RuntimeError("refusé par le serveur : "
+                    raise RuntimeError(_T('refusé par le serveur : ')
                                        + b" ".join(d for d in data or [] if isinstance(d, bytes)).decode(errors="replace"))
                 ref = {"dossier": dossier, "uid": "", "mid": self.msg.get("Message-ID", "")}
                 infos["ref"] = ref
@@ -32154,8 +32155,8 @@ FICHIERS_MOTEUR_TRADUCTION = ("bergamot-translator-worker.js", "bergamot-transla
 FICHIERS_MODELE_TRADUCTION = ("model.bin", "lex.bin", "vocab.spm")
 # code → (nom, "de …" pour "Traduit de l'anglais", "en …" pour "Traduit en anglais")
 LANGUES_TRADUCTION = {
-    "fr": ("français", "du français", "en français"),
-    "en": ("anglais", "de l'anglais", "en anglais"),
+    "fr": (_T('français'), _T('du français'), _T('en français')),
+    "en": (_T('anglais'), _T("de l'anglais"), _T('en anglais')),
 }
 DELAI_MAX_TRADUCTION_MS = 120000
 
@@ -32278,11 +32279,11 @@ def texte_depuis_html(fragments):
 def traduction_installee(de, vers):
     """"" si le moteur et le modèle de..vers sont présents, sinon le message à afficher."""
     if not all(os.path.isfile(os.path.join(DOSSIER_MOTEUR_TRADUCTION, f)) for f in FICHIERS_MOTEUR_TRADUCTION):
-        return f"Traduction non installée (dossier {DOSSIER_TRADUCTION} incomplet)."
+        return _TF('Traduction non installée (dossier {0} incomplet).', (DOSSIER_TRADUCTION))
     dossier = os.path.join(DOSSIER_MODELES_TRADUCTION, de + vers)
     if not all(os.path.isfile(os.path.join(dossier, f)) for f in FICHIERS_MODELE_TRADUCTION):
-        return (f"Pas de modèle de traduction {LANGUES_TRADUCTION.get(de, (de,))[0]} → "
-                f"{LANGUES_TRADUCTION.get(vers, (vers,))[0]} installé.")
+        return (_TF('Pas de modèle de traduction {0} → {1} installé.', (LANGUES_TRADUCTION.get(de, (de,))[0]), (LANGUES_TRADUCTION.get(vers, (vers,))[0])
+))
     return ""
 
 
@@ -32367,7 +32368,7 @@ class MoteurTraduction(QObject):
 
     def _sur_chargement(self, ok):
         if not ok:
-            self._echouer_tout("La page du moteur de traduction n'a pas pu être chargée.")
+            self._echouer_tout(_T("La page du moteur de traduction n'a pas pu être chargée."))
 
     def _sur_page_prete(self):
         self._pret = True
@@ -32433,17 +32434,17 @@ class MoteurTraduction(QObject):
         try:
             reponse = json.loads(donnees)
         except Exception:
-            reponse = {"erreur": "réponse illisible du moteur"}
+            reponse = {"erreur": _T('réponse illisible du moteur')}
         if reponse.get("erreur"):
             print(f"[TRADUCTION] erreur : {reponse['erreur']}")
-            rappel(None, f"Traduction impossible : {reponse['erreur']}")
+            rappel(None, _TF('Traduction impossible : {0}', (reponse['erreur'])))
         else:
             rappel(reponse.get("traductions") or [], "")
 
     def _expirer(self, ident):
         rappel = self._rappels.pop(ident, None)
         if rappel is not None:
-            rappel(None, "La traduction n'a pas abouti (délai dépassé).")
+            rappel(None, _T("La traduction n'a pas abouti (délai dépassé)."))
 
     def _echouer_tout(self, message):
         rappels, self._rappels = self._rappels, {}
@@ -32562,90 +32563,90 @@ JS_TRADUCTION_DOM = r"""
 # Pendant la traduction, le bouton se remplit de gauche à droite du jaune
 # des mails non lus (#DAA520) sur le blé de la sélection (#F5DEB3), comme
 # la progression des téléchargements dans les onglets de NAVIGATEUR.
-JS_TRADUCTION_LECTURE = r"""
-  function _trStyleProgression(el, pourcentage) {
-      // Couleurs d'origine du bouton (style en ligne du bandeau) gardées pour
-      // les remettre ensuite : vider "background" les effaçait aussi.
-      if (el.dataset.fondOrigine === undefined) {
-          el.dataset.fondOrigine = el.style.background;
-          el.dataset.couleurOrigine = el.style.color;
-      }
-      el.style.background = 'linear-gradient(to right, #DAA520 ' + pourcentage + '%, #F5DEB3 ' + pourcentage + '%)';
-      el.style.color = 'black';
-      el.innerText = 'TRADUCTION ' + pourcentage + ' %';
-  }
-  // Bilan de la traduction (moteur, coût, consommé, restant) en petit à
-  // côté du bouton, retiré au retour à l'original.
-  function _trAfficherBilan(el, texte) {
-      var bilan = document.getElementById('__trad_bilan__');
-      if (!bilan) {
-          bilan = document.createElement('span');
-          bilan.id = '__trad_bilan__';
-          bilan.style.cssText = 'font-family:Verdana;font-size:10px;color:#555;margin-right:16px;';
-          el.parentNode.insertBefore(bilan, el.nextSibling);
-      }
-      bilan.textContent = texte;
-  }
-  function _trRetirerBilan() {
-      var bilan = document.getElementById('__trad_bilan__');
-      if (bilan) bilan.parentNode.removeChild(bilan);
-  }
-  function _trStyleNormal(el) {
-      el.style.background = el.dataset.fondOrigine || '';
-      el.style.color = el.dataset.couleurOrigine || '';
-  }
-  // Menu de choix fermé sans rien choisir : le bouton revient à l'état normal.
-  window.trAnnulerMail = function () {
-      var el = document.getElementById('__btn_traduire__');
-      _trPassages = [];
-      if (!el) return;
-      delete el.dataset.enCours;
-      _trStyleNormal(el);
-      el.innerText = 'TRADUIRE';
-  };
-  window.trProgressionMail = function (pourcentage) {
-      var el = document.getElementById('__btn_traduire__');
-      if (el && el.dataset.enCours) _trStyleProgression(el, pourcentage);
-  };
-  _actionsCourrier.traduire = function (el) {
-      var corps = document.getElementById('__corps_mail__');
-      if (!corps || el.dataset.enCours) return;
-      if (trRestaurer()) {
-          _trRetirerBilan();
-          el.innerText = 'TRADUIRE';
-          el.title = 'Traduire ce mail (français ↔ anglais), sur cet ordinateur';
-          return;
-      }
-      var jeton = _trJeton + 1;
-      var passages = trCollecter(jeton, corps, null);
-      if (!passages.length) return;
-      el.dataset.enCours = '1';
-      _trStyleProgression(el, 0);
-      if (pyBridge) pyBridge.traduireMail(jeton, JSON.stringify(passages));
-  };
-  window.trResultatMail = function (jeton, traductions, libelle, erreur) {
-      var el = document.getElementById('__btn_traduire__');
-      if (!el) return;
-      delete el.dataset.enCours;
-      _trStyleNormal(el);
-      if (erreur) {
-          el.innerText = 'TRADUIRE';
-          el.title = erreur;
-          alert(erreur);
-          return;
-      }
-      if (trAppliquer(jeton, traductions)) {
-          el.innerText = 'ORIGINAL';
-          el.title = libelle + ' — cliquer pour revenir au texte d\'origine';
-          _trAfficherBilan(el, libelle);
-      } else {
-          el.innerText = 'TRADUIRE';
-      }
-  };
-"""
+JS_TRADUCTION_LECTURE = _T('\n  function _trStyleProgression(el, pourcentage) {\n      // Couleurs d\'origine du bouton (style en ligne du bandeau) gardées pour\n      // les remettre ensuite : vider "background" les effaçait aussi.\n      if (el.dataset.fondOrigine === undefined) {\n          el.dataset.fondOrigine = el.style.background;\n          el.dataset.couleurOrigine = el.style.color;\n      }\n      el.style.background = \'linear-gradient(to right, #DAA520 \' + pourcentage + \'%, #F5DEB3 \' + pourcentage + \'%)\';\n      el.style.color = \'black\';\n      el.innerText = \'TRADUCTION \' + pourcentage + \' %\';\n  }\n  // Bilan de la traduction (moteur, coût, consommé, restant) en petit à\n  // côté du bouton, retiré au retour à l\'original.\n  function _trAfficherBilan(el, texte) {\n      var bilan = document.getElementById(\'__trad_bilan__\');\n      if (!bilan) {\n          bilan = document.createElement(\'span\');\n          bilan.id = \'__trad_bilan__\';\n          bilan.style.cssText = \'font-family:Verdana;font-size:10px;color:#555;margin-right:16px;\';\n          el.parentNode.insertBefore(bilan, el.nextSibling);\n      }\n      bilan.textContent = texte;\n  }\n  function _trRetirerBilan() {\n      var bilan = document.getElementById(\'__trad_bilan__\');\n      if (bilan) bilan.parentNode.removeChild(bilan);\n  }\n  function _trStyleNormal(el) {\n      el.style.background = el.dataset.fondOrigine || \'\';\n      el.style.color = el.dataset.couleurOrigine || \'\';\n  }\n  // Menu de choix fermé sans rien choisir : le bouton revient à l\'état normal.\n  window.trAnnulerMail = function () {\n      var el = document.getElementById(\'__btn_traduire__\');\n      _trPassages = [];\n      if (!el) return;\n      delete el.dataset.enCours;\n      _trStyleNormal(el);\n      el.innerText = \'TRADUIRE\';\n  };\n  window.trProgressionMail = function (pourcentage) {\n      var el = document.getElementById(\'__btn_traduire__\');\n      if (el && el.dataset.enCours) _trStyleProgression(el, pourcentage);\n  };\n  _actionsCourrier.traduire = function (el) {\n      var corps = document.getElementById(\'__corps_mail__\');\n      if (!corps || el.dataset.enCours) return;\n      if (trRestaurer()) {\n          _trRetirerBilan();\n          el.innerText = \'TRADUIRE\';\n          el.title = \'Traduire ce mail (français ↔ anglais), sur cet ordinateur\';\n          return;\n      }\n      var jeton = _trJeton + 1;\n      var passages = trCollecter(jeton, corps, null);\n      if (!passages.length) return;\n      el.dataset.enCours = \'1\';\n      _trStyleProgression(el, 0);\n      if (pyBridge) pyBridge.traduireMail(jeton, JSON.stringify(passages));\n  };\n  window.trResultatMail = function (jeton, traductions, libelle, erreur) {\n      var el = document.getElementById(\'__btn_traduire__\');\n      if (!el) return;\n      delete el.dataset.enCours;\n      _trStyleNormal(el);\n      if (erreur) {\n          el.innerText = \'TRADUIRE\';\n          el.title = erreur;\n          alert(erreur);\n          return;\n      }\n      if (trAppliquer(jeton, traductions)) {\n          el.innerText = \'ORIGINAL\';\n          el.title = libelle + \' — cliquer pour revenir au texte d\\\'origine\';\n          _trAfficherBilan(el, libelle);\n      } else {\n          el.innerText = \'TRADUIRE\';\n      }\n  };\n'
 
-INFOBULLE_TRADUIRE_URL = ("Traduire cette page (sur cet ordinateur ou avec Claude) ; "
-                          "une fois traduite : ORIGINAL pour revenir au texte d'origine")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+)
+
+INFOBULLE_TRADUIRE_URL = (_T("Traduire cette page (sur cet ordinateur ou avec Claude) ; une fois traduite : ORIGINAL pour revenir au texte d'origine"
+))
 
 # Monde isolé de la page : contenu principal (article) s'il existe, sinon
 # toute la page, découpé en passages par trCollecter.
@@ -32709,27 +32710,27 @@ LANGUES_ORTHOGRAPHE = ["fr-FR", "en-US"]
 # pas de traduction française de QtWebEngine (absente de Qt 6.11), mais les
 # entrées du menu standard sont les actions de la page, renommables.
 TEXTES_ACTIONS_WEB = {
-    "Undo": "Annuler", "Redo": "Rétablir", "Cut": "Couper", "Copy": "Copier",
-    "Paste": "Coller", "PasteAndMatchStyle": "Coller sans la mise en forme",
-    "SelectAll": "Tout sélectionner", "Unselect": "Désélectionner",
-    "Back": "Précédent", "Forward": "Suivant", "Stop": "Arrêter", "Reload": "Actualiser",
-    "ReloadAndBypassCache": "Actualiser sans le cache", "SavePage": "Enregistrer la page",
-    "ViewSource": "Afficher le code source", "InspectElement": "Inspecter",
-    "OpenLinkInThisWindow": "Ouvrir le lien", "OpenLinkInNewWindow": "Ouvrir le lien dans une nouvelle fenêtre",
-    "OpenLinkInNewTab": "Ouvrir le lien dans un nouvel onglet",
-    "OpenLinkInNewBackgroundTab": "Ouvrir le lien en arrière-plan",
-    "CopyLinkToClipboard": "Copier l'adresse du lien", "DownloadLinkToDisk": "Enregistrer la cible du lien",
-    "CopyImageToClipboard": "Copier l'image", "CopyImageUrlToClipboard": "Copier l'adresse de l'image",
-    "DownloadImageToDisk": "Enregistrer l'image", "CopyMediaUrlToClipboard": "Copier l'adresse du média",
-    "DownloadMediaToDisk": "Enregistrer le média", "ToggleMediaControls": "Afficher les commandes",
-    "ToggleMediaLoop": "Lecture en boucle", "ToggleMediaPlayPause": "Lecture / pause",
-    "ToggleMediaMute": "Couper le son", "ExitFullScreen": "Quitter le plein écran",
-    "ToggleBold": "Gras", "ToggleItalic": "Italique", "ToggleUnderline": "Souligné",
-    "ToggleStrikethrough": "Barré", "AlignLeft": "Aligner à gauche", "AlignCenter": "Centrer",
-    "AlignRight": "Aligner à droite", "AlignJustified": "Justifier", "Indent": "Augmenter le retrait",
-    "Outdent": "Diminuer le retrait", "InsertOrderedList": "Liste numérotée",
-    "InsertUnorderedList": "Liste à puces", "ChangeTextDirectionLTR": "Écrire de gauche à droite",
-    "ChangeTextDirectionRTL": "Écrire de droite à gauche",
+    "Undo": _T('Annuler'), "Redo": _T('Rétablir'), "Cut": _T('Couper'), "Copy": _T('Copier'),
+    "Paste": _T('Coller'), "PasteAndMatchStyle": _T('Coller sans la mise en forme'),
+    "SelectAll": _T('Tout sélectionner'), "Unselect": _T('Désélectionner'),
+    "Back": _T('Précédent'), "Forward": _T('Suivant'), "Stop": _T('Arrêter'), "Reload": _T('Actualiser'),
+    "ReloadAndBypassCache": _T('Actualiser sans le cache'), "SavePage": _T('Enregistrer la page'),
+    "ViewSource": _T('Afficher le code source'), "InspectElement": _T('Inspecter'),
+    "OpenLinkInThisWindow": _T('Ouvrir le lien'), "OpenLinkInNewWindow": _T('Ouvrir le lien dans une nouvelle fenêtre'),
+    "OpenLinkInNewTab": _T('Ouvrir le lien dans un nouvel onglet'),
+    "OpenLinkInNewBackgroundTab": _T('Ouvrir le lien en arrière-plan'),
+    "CopyLinkToClipboard": _T("Copier l'adresse du lien"), "DownloadLinkToDisk": _T('Enregistrer la cible du lien'),
+    "CopyImageToClipboard": _T("Copier l'image"), "CopyImageUrlToClipboard": _T("Copier l'adresse de l'image"),
+    "DownloadImageToDisk": _T("Enregistrer l'image"), "CopyMediaUrlToClipboard": _T("Copier l'adresse du média"),
+    "DownloadMediaToDisk": _T('Enregistrer le média'), "ToggleMediaControls": _T('Afficher les commandes'),
+    "ToggleMediaLoop": _T('Lecture en boucle'), "ToggleMediaPlayPause": _T('Lecture / pause'),
+    "ToggleMediaMute": _T('Couper le son'), "ExitFullScreen": _T('Quitter le plein écran'),
+    "ToggleBold": _T('Gras'), "ToggleItalic": _T('Italique'), "ToggleUnderline": _T('Souligné'),
+    "ToggleStrikethrough": _T('Barré'), "AlignLeft": _T('Aligner à gauche'), "AlignCenter": _T('Centrer'),
+    "AlignRight": _T('Aligner à droite'), "AlignJustified": _T('Justifier'), "Indent": _T('Augmenter le retrait'),
+    "Outdent": _T('Diminuer le retrait'), "InsertOrderedList": _T('Liste numérotée'),
+    "InsertUnorderedList": _T('Liste à puces'), "ChangeTextDirectionLTR": _T('Écrire de gauche à droite'),
+    "ChangeTextDirectionRTL": _T('Écrire de droite à gauche'),
 }
 
 
@@ -32834,9 +32835,9 @@ JS_ORTHOGRAPHE_REDACTION = r"""
 FICHIER_CONFIG_CLAUDE = os.path.join(DOSSIER_APP, "config_claude.json")
 # (identifiant, libellé, prix $ par million de jetons en entrée, en sortie)
 MODELES_CLAUDE = [
-    ("claude-opus-5-5", "Claude Opus 5.5 — le plus capable", 4.0, 20.0),
-    ("claude-sonnet-5-5", "Claude Sonnet 5.5 — moitié moins cher", 2.0, 10.0),
-    ("claude-haiku-5-5", "Claude Haiku 5.5 — le moins cher, moins fin", 0.10, 0.50),
+    ("claude-opus-5-5", _T('Claude Opus 5.5 — le plus capable'), 4.0, 20.0),
+    ("claude-sonnet-5-5", _T('Claude Sonnet 5.5 — moitié moins cher'), 2.0, 10.0),
+    ("claude-haiku-5-5", _T('Claude Haiku 5.5 — le moins cher, moins fin'), 0.10, 0.50),
 ]
 # Anthropic facture en dollars : les montants affichés sont convertis en
 # euros à ce taux approximatif (à ajuster si le cours change nettement).
@@ -32849,9 +32850,9 @@ MODELE_CLAUDE_DEFAUT = "claude-opus-5-5"
 # relancée automatiquement sur le modèle recommandé (n'existe pas pour Haiku).
 MODELES_CLAUDE_AVEC_REPLI = {"claude-opus-5-5", "claude-sonnet-5-5"}
 # Langues proposées pour la traduction par Claude (nom tel qu'écrit dans la consigne).
-LANGUES_CLAUDE = ["français", "anglais", "espagnol", "allemand", "italien", "portugais",
-                  "néerlandais", "polonais", "roumain", "grec", "russe", "ukrainien",
-                  "arabe", "turc", "chinois", "japonais", "coréen"]
+LANGUES_CLAUDE = [_T('français'), _T('anglais'), _T('espagnol'), _T('allemand'), _T('italien'), _T('portugais'),
+                  _T('néerlandais'), _T('polonais'), _T('roumain'), _T('grec'), _T('russe'), _T('ukrainien'),
+                  _T('arabe'), _T('turc'), _T('chinois'), _T('japonais'), _T('coréen')]
 # Plateforme des développeurs d'Anthropic (ex-console.anthropic.com, en
 # anglais) : pages directes de chaque étape du guide des réglages.
 URL_CONSOLE_ANTHROPIC = "https://platform.claude.com/"
@@ -32938,14 +32939,14 @@ def libelle_moteur_claude():
     conseillé par Courrier Adrien."""
     modele = modele_claude()
     if modele == MODELE_CLAUDE_DEFAUT:
-        return (f"Claude — en ligne et payant, toutes langues "
-                f"({nom_modele_claude(modele)} traducteur conseillé par Courrier Adrien)")
-    return f"Claude — en ligne et payant, toutes langues ({nom_modele_claude(modele)})"
+        return (_TF('Claude — en ligne et payant, toutes langues ({0} traducteur conseillé par Courrier Adrien)', (nom_modele_claude(modele))
+))
+    return _TF('Claude — en ligne et payant, toutes langues ({0})', (nom_modele_claude(modele)))
 
 
 def tarif_claude_400_mots(modele=None):
     """"≈ 3 centimes € pour 400 mots" : même calcul que les estimations."""
-    return f"{texte_centimes(estimer_cout_claude(['x' * CARACTERES_400_MOTS], modele))} pour 400 mots"
+    return _TF('{0} pour 400 mots', (texte_centimes(estimer_cout_claude(['x' * CARACTERES_400_MOTS], modele))))
 
 
 def estimer_cout_claude(fragments, modele=None):
@@ -32965,15 +32966,15 @@ def texte_centimes(cout_dollars):
     """Montant en dollars affiché en centimes d'euro : "≈ 3 centimes €"."""
     centimes = cout_dollars * TAUX_DOLLAR_EURO * 100
     if centimes < 1:
-        return "moins d'1 centime €"
+        return _T("moins d'1 centime €")
     centimes = round(centimes)
-    return f"≈ {centimes} centime{'s' if centimes > 1 else ''} €"
+    return _TF('≈ {0} centime{1} €', (centimes), ('s' if centimes > 1 else ''))
 
 
 def mots_pour_5_dollars(modele=MODELE_CLAUDE_DEFAUT):
     """Nombre de mots traduisibles avec le crédit minimal de 5 $, arrondi."""
     mots = 5 / estimer_cout_claude(['x' * CARACTERES_400_MOTS], modele) * 400
-    return f"{int(round(mots, -4 if mots >= 20000 else -3)):,}".replace(",", " ")
+    return f"{int(round(mots, -4 if mots >= 20000 else -3)):,}".replace(",", "," if _LANGUE == "en" else " ")
 
 
 # Mise en forme remplacée par des repères avant l'envoi à Claude (12/10/2026) :
@@ -33040,13 +33041,13 @@ class AppelClaude(QThread):
         try:
             self._executer()
         except Exception as e:
-            self.termine.emit(None, f"Erreur inattendue avec Claude : {e}", "")
+            self.termine.emit(None, _TF('Erreur inattendue avec Claude : {0}', (e)), "")
 
     def _executer(self):
         try:
             import anthropic
         except ImportError:
-            self.termine.emit(None, "La bibliothèque « anthropic » n'est pas installée.", "")
+            self.termine.emit(None, _T("La bibliothèque « anthropic » n'est pas installée."), "")
             return
         client = anthropic.Anthropic(api_key=self.cle, max_retries=2, timeout=300.0)
         compactes = [_compacter_balises_claude(f) for f in self.fragments]
@@ -33075,40 +33076,40 @@ class AppelClaude(QThread):
                         self.progression.emit(min(95, recu * 100 // attendu))
                 message = flux.get_final_message()
         except anthropic.AuthenticationError:
-            self.termine.emit(None, "Clé Claude refusée par Anthropic : vérifiez-la dans les réglages de Claude.", "")
+            self.termine.emit(None, _T('Clé Claude refusée par Anthropic : vérifiez-la dans les réglages de Claude.'), "")
             return
         except anthropic.PermissionDeniedError:
-            self.termine.emit(None, "Cette clé Claude n'a pas accès à ce modèle.", "")
+            self.termine.emit(None, _T("Cette clé Claude n'a pas accès à ce modèle."), "")
             return
         except anthropic.RateLimitError:
-            self.termine.emit(None, "Trop de demandes à Claude en peu de temps : réessayez dans une minute.", "")
+            self.termine.emit(None, _T('Trop de demandes à Claude en peu de temps : réessayez dans une minute.'), "")
             return
         except anthropic.BadRequestError as e:
             # Cas le plus fréquent : crédit épuisé sur le compte Anthropic.
-            self.termine.emit(None, f"Demande refusée par Anthropic : {e.message}", "")
+            self.termine.emit(None, _TF('Demande refusée par Anthropic : {0}', (e.message)), "")
             return
         except anthropic.APIStatusError as e:
-            self.termine.emit(None, f"Erreur du service Claude ({e.status_code}) : réessayez plus tard.", "")
+            self.termine.emit(None, _TF('Erreur du service Claude ({0}) : réessayez plus tard.', (e.status_code)), "")
             return
         except anthropic.APIConnectionError:
-            self.termine.emit(None, "Claude injoignable : vérifiez la connexion Internet.", "")
+            self.termine.emit(None, _T('Claude injoignable : vérifiez la connexion Internet.'), "")
             return
         except Exception as e:
-            self.termine.emit(None, f"Erreur inattendue avec Claude : {e}", "")
+            self.termine.emit(None, _TF('Erreur inattendue avec Claude : {0}', (e)), "")
             return
         if message.stop_reason == "refusal":
-            self.termine.emit(None, "Claude a refusé de traiter ce texte.", "")
+            self.termine.emit(None, _T('Claude a refusé de traiter ce texte.'), "")
             return
         if message.stop_reason == "max_tokens":
-            self.termine.emit(None, "Texte trop long pour une seule demande à Claude.", "")
+            self.termine.emit(None, _T('Texte trop long pour une seule demande à Claude.'), "")
             return
         try:
             fragments = json.loads(_texte_apres_repli(message))["fragments"]
         except Exception:
-            self.termine.emit(None, "Réponse de Claude illisible : réessayez.", "")
+            self.termine.emit(None, _T('Réponse de Claude illisible : réessayez.'), "")
             return
         if len(fragments) != len(self.fragments) or not all(isinstance(f, str) for f in fragments):
-            self.termine.emit(None, "Réponse de Claude incomplète : réessayez.", "")
+            self.termine.emit(None, _T('Réponse de Claude incomplète : réessayez.'), "")
             return
         # Coût indicatif, au tarif du modèle demandé (celui de repli peut différer).
         prix = next(((m[2], m[3]) for m in MODELES_CLAUDE if m[0] == self.modele), (0.0, 0.0))
@@ -33116,7 +33117,7 @@ class AppelClaude(QThread):
         cout = (usage.input_tokens * prix[0] + usage.output_tokens * prix[1]) / 1_000_000
         servi = getattr(message, "model", self.modele) or self.modele
         self.cout_dollars = cout  # jetons réellement facturés, relevés par lancer_appel_claude
-        bilan = f"{nom_modele_claude(servi)} — cette opération : {texte_centimes(cout)}"
+        bilan = _TF('{0} — cette opération : {1}', (nom_modele_claude(servi)), (texte_centimes(cout)))
         try:
             print(f"[CLAUDE] {servi} : {usage.input_tokens} jetons envoyés, {usage.output_tokens} reçus "
                   f"(environ {cout:.4f} $)")
@@ -33131,6 +33132,8 @@ _appels_claude = set()  # références gardées jusqu'à la fin du thread
 
 def texte_euros(dollars):
     """Montant en dollars affiché en euros : "1,24 €"."""
+    if _LANGUE == "en":
+        return f"€{dollars * TAUX_DOLLAR_EURO:.2f}"
     return f"{dollars * TAUX_DOLLAR_EURO:.2f} €".replace(".", ",")
 
 
@@ -33140,10 +33143,10 @@ def resume_consommation_claude():
     Courrier Adrien a lui-même dépensé sur cet ordinateur."""
     config = charger_config_claude()
     consomme = float(config.get("consomme_dollars") or 0.0)
-    texte = f"consommé : {texte_euros(consomme)}"
+    texte = _TF('consommé : {0}', (texte_euros(consomme)))
     credit = config.get("credit_achete_dollars")
     if credit:
-        texte += f" · restant : {texte_euros(max(0.0, float(credit) - consomme))}"
+        texte += _TF(' · restant : {0}', (texte_euros(max(0.0, float(credit) - consomme))))
     return texte
 
 
@@ -33167,7 +33170,7 @@ def lancer_appel_claude(consigne, fragments, progression, rappel):
     Erreur immédiate si aucune clé n'est enregistrée."""
     cle = cle_claude()
     if not cle:
-        rappel(None, "Aucune clé Claude enregistrée.", "")
+        rappel(None, _T('Aucune clé Claude enregistrée.'), "")
         return None
     appel = AppelClaude(consigne, fragments, cle, modele_claude())
 
@@ -33193,7 +33196,7 @@ class DialogueReglagesClaude(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         from PySide6.QtWidgets import QGridLayout
-        self.setWindowTitle("Claude (en ligne) — réglages")
+        self.setWindowTitle(_T('Claude (en ligne) — réglages'))
         self.setMinimumWidth(600)
         self.setStyleSheet("""
             QDialog { background-color: #2a2a2a; }
@@ -33211,13 +33214,13 @@ class DialogueReglagesClaude(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
         info = QLabel(
-            "Claude, l'intelligence artificielle d'Anthropic, peut <b>traduire</b> vers de nombreuses "
-            "langues et <b>corriger l'orthographe et la grammaire</b> de vos mails. "
-            "<b>C'est un service en ligne et payant</b>, avec votre propre compte Anthropic "
-            "(l'abonnement Claude Pro ne compte pas : c'est un crédit séparé).<br><br>"
-            "<b>Le texte concerné est envoyé à Anthropic</b> (États-Unis) pour être traité : le mail affiché "
-            "quand vous le traduisez, votre texte (sans la citation) quand vous rédigez. Rien n'est envoyé "
-            "sans que vous le demandiez.")
+            _T("Claude, l'intelligence artificielle d'Anthropic, peut <b>traduire</b> vers de nombreuses langues et <b>corriger l'orthographe et la grammaire</b> de vos mails. <b>C'est un service en ligne et payant</b>, avec votre propre compte Anthropic (l'abonnement Claude Pro ne compte pas : c'est un crédit séparé).<br><br><b>Le texte concerné est envoyé à Anthropic</b> (États-Unis) pour être traité : le mail affiché quand vous le traduisez, votre texte (sans la citation) quand vous rédigez. Rien n'est envoyé sans que vous le demandiez."
+
+
+
+
+
+))
         info.setObjectName("info")
         info.setWordWrap(True)
         info.setTextFormat(Qt.TextFormat.RichText)
@@ -33229,20 +33232,20 @@ class DialogueReglagesClaude(QDialog):
         cadre_guide.setObjectName("guide")
         guide = QGridLayout(cadre_guide)
         guide.setColumnStretch(1, 1)
-        titre = QLabel("<b>Obtenir une clé, en 4 étapes</b> (une seule fois)")
+        titre = QLabel(_T('<b>Obtenir une clé, en 4 étapes</b> (une seule fois)'))
         titre.setTextFormat(Qt.TextFormat.RichText)
         guide.addWidget(titre, 0, 0, 1, 3)
         etapes = [
-            ("Créez votre compte (adresse mail, puis lien de confirmation reçu par mail).",
-             "Créer mon compte", URL_CONSOLE_ANTHROPIC),
-            ("Achetez du crédit : bouton « <b>Buy credits</b> ». Le minimum, 5 $ (environ "
-             f"{5 * TAUX_DOLLAR_EURO:.2f} €".replace(".", ",") + "), suffit pour environ "
-             f"{mots_pour_5_dollars()} mots traduits ou corrigés avec Opus.", "Acheter du crédit", URL_CREDIT_ANTHROPIC),
-            ("Facultatif : fixez un plafond de dépense mensuel (« <b>Limits</b> »).",
-             "Fixer un plafond", URL_PLAFOND_ANTHROPIC),
-            ("Créez la clé : bouton « <b>Create key</b> », nommez-la « Courrier Adrien », puis "
-             "« <b>Copy</b> ». Revenez ici : la clé copiée est collée toute seule.",
-             "Créer ma clé", URL_CLES_ANTHROPIC),
+            (_T('Créez votre compte (adresse mail, puis lien de confirmation reçu par mail).'),
+             _T('Créer mon compte'), URL_CONSOLE_ANTHROPIC),
+            (_TF('Achetez du crédit : bouton « <b>Buy credits</b> ». Le minimum, 5 $ (environ {0} €', f"""{5 * TAUX_DOLLAR_EURO:.2f}"""
+).replace(*((".", ".") if _LANGUE == "en" else (".", ","))) + _TF('), suffit pour environ {0} mots traduits ou corrigés avec Opus.', (mots_pour_5_dollars())
+), _T('Acheter du crédit'), URL_CREDIT_ANTHROPIC),
+            (_T('Facultatif : fixez un plafond de dépense mensuel (« <b>Limits</b> »).'),
+             _T('Fixer un plafond'), URL_PLAFOND_ANTHROPIC),
+            (_T('Créez la clé : bouton « <b>Create key</b> », nommez-la « Courrier Adrien », puis « <b>Copy</b> ». Revenez ici : la clé copiée est collée toute seule.'
+),
+             _T('Créer ma clé'), URL_CLES_ANTHROPIC),
         ]
         for rang, (texte, libelle, adresse) in enumerate(etapes, 1):
             numero = QLabel(str(rang))
@@ -33259,30 +33262,30 @@ class DialogueReglagesClaude(QDialog):
         layout.addWidget(cadre_guide)
 
         grille = QGridLayout()
-        grille.addWidget(QLabel("Clé d'API :"), 0, 0)
+        grille.addWidget(QLabel(_T("Clé d'API :")), 0, 0)
         self.champ_cle = QLineEdit()
         self.champ_cle.setEchoMode(QLineEdit.EchoMode.Password)
         self.champ_cle.setPlaceholderText(
-            "clé enregistrée (laisser vide pour la garder)" if config.get("cle") else "sk-ant-…")
+            _T('clé enregistrée (laisser vide pour la garder)') if config.get("cle") else "sk-ant-…")
         grille.addWidget(self.champ_cle, 0, 1)
-        grille.addWidget(QLabel("Modèle :"), 1, 0)
+        grille.addWidget(QLabel(_T('Modèle :')), 1, 0)
         self.combo_modele = QComboBox()
         for identifiant, libelle, _pe, _ps in MODELES_CLAUDE:
             self.combo_modele.addItem(f"{libelle} ({tarif_claude_400_mots(identifiant)})", identifiant)
         index = self.combo_modele.findData(modele_claude())
         self.combo_modele.setCurrentIndex(max(index, 0))
         grille.addWidget(self.combo_modele, 1, 1)
-        grille.addWidget(QLabel("Crédit acheté :"), 2, 0)
+        grille.addWidget(QLabel(_T('Crédit acheté :')), 2, 0)
         ligne_credit = QHBoxLayout()
         self.champ_credit = QLineEdit()
-        self.champ_credit.setPlaceholderText("total acheté sur la plateforme, en dollars (ex. 5)")
+        self.champ_credit.setPlaceholderText(_T('total acheté sur la plateforme, en dollars (ex. 5)'))
         if config.get("credit_achete_dollars"):
-            self.champ_credit.setText(f"{float(config['credit_achete_dollars']):g}".replace(".", ","))
+            self.champ_credit.setText(f"{float(config['credit_achete_dollars']):g}".replace(".", "." if _LANGUE == "en" else ","))
         ligne_credit.addWidget(self.champ_credit, 1)
         ligne_credit.addWidget(QLabel("$"))
-        btn_zero = QPushButton("  Remettre le compteur à zéro  ")
-        btn_zero.setToolTip("Après un nouvel achat de crédit : remettez le compteur à zéro et "
-                            "indiquez le nouveau total acheté")
+        btn_zero = QPushButton(_T('  Remettre le compteur à zéro  '))
+        btn_zero.setToolTip(_T('Après un nouvel achat de crédit : remettez le compteur à zéro et indiquez le nouveau total acheté'
+))
         btn_zero.clicked.connect(self._remettre_a_zero)
         ligne_credit.addWidget(btn_zero)
         grille.addLayout(ligne_credit, 2, 1)
@@ -33299,18 +33302,18 @@ class DialogueReglagesClaude(QDialog):
         layout.addWidget(self.lbl_etat)
 
         boutons = QHBoxLayout()
-        btn_tester = QPushButton("  Tester la clé  ")
+        btn_tester = QPushButton(_T('  Tester la clé  '))
         btn_tester.clicked.connect(self._tester)
         boutons.addWidget(btn_tester)
-        self.btn_supprimer = QPushButton("  Supprimer la clé  ")
+        self.btn_supprimer = QPushButton(_T('  Supprimer la clé  '))
         self.btn_supprimer.setEnabled(bool(config.get("cle")))
         self.btn_supprimer.clicked.connect(self._supprimer)
         boutons.addWidget(self.btn_supprimer)
         boutons.addStretch(1)
-        btn_ok = QPushButton("  Enregistrer  ")
+        btn_ok = QPushButton(_T('  Enregistrer  '))
         btn_ok.setDefault(True)
         btn_ok.clicked.connect(self._enregistrer)
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_annuler.clicked.connect(self.reject)
         boutons.addWidget(btn_ok)
         boutons.addWidget(btn_annuler)
@@ -33322,18 +33325,18 @@ class DialogueReglagesClaude(QDialog):
     def _afficher_consommation(self):
         config = charger_config_claude()
         mois = (config.get("consommation_mois") or {}).get(datetime.datetime.now().strftime("%Y-%m"), {})
-        texte = (f"Dépensé par Courrier Adrien (sur cet ordinateur) — {resume_consommation_claude()} "
-                 f"— ce mois-ci : {texte_euros(float(mois.get('dollars', 0.0)))}, "
-                 f"{mois.get('operations', 0)} opération{'s' if mois.get('operations', 0) > 1 else ''}.")
+        texte = (_TF('Dépensé par Courrier Adrien (sur cet ordinateur) — {0} — ce mois-ci : {1}, {2} opération{3}.', (resume_consommation_claude()), (texte_euros(float(mois.get('dollars', 0.0)))), (mois.get('operations', 0)), ('s' if mois.get('operations', 0) > 1 else '')
+
+))
         if not config.get("credit_achete_dollars"):
-            texte += " Indiquez le crédit acheté pour voir ce qu'il reste."
-        texte += " Solde exact : page Billing de la plateforme."
+            texte += _T(" Indiquez le crédit acheté pour voir ce qu'il reste.")
+        texte += _T(' Solde exact : page Billing de la plateforme.')
         self.lbl_consommation.setText(texte)
 
     def _remettre_a_zero(self):
         from PySide6.QtWidgets import QMessageBox
-        if QMessageBox.question(self, "Compteur de Claude",
-                                "Remettre à zéro le montant consommé ?\n(Le détail par mois est conservé.)",
+        if QMessageBox.question(self, _T('Compteur de Claude'),
+                                _T('Remettre à zéro le montant consommé ?\n(Le détail par mois est conservé.)'),
                                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) \
                 != QMessageBox.StandardButton.Yes:
             return
@@ -33351,7 +33354,7 @@ class DialogueReglagesClaude(QDialog):
         copie = (QApplication.clipboard().text() or "").strip()
         if re.fullmatch(r"sk-ant-[A-Za-z0-9_\-]{20,}", copie):
             self.champ_cle.setText(copie)
-            self._etat("Clé copiée détectée et collée : cliquez sur « Tester la clé », puis « Enregistrer ».",
+            self._etat(_T('Clé copiée détectée et collée : cliquez sur « Tester la clé », puis « Enregistrer ».'),
                        "#80c080")
 
     def showEvent(self, evenement):
@@ -33372,26 +33375,26 @@ class DialogueReglagesClaude(QDialog):
         from PySide6.QtWidgets import QApplication
         cle = self._cle_saisie_ou_enregistree()
         if not cle:
-            self._etat("Collez d'abord une clé.", "#e08080")
+            self._etat(_T("Collez d'abord une clé."), "#e08080")
             return
         try:
             import anthropic
         except ImportError:
-            self._etat("La bibliothèque « anthropic » n'est pas installée.", "#e08080")
+            self._etat(_T("La bibliothèque « anthropic » n'est pas installée."), "#e08080")
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
             anthropic.Anthropic(api_key=cle, max_retries=1, timeout=20.0).models.retrieve(
                 self.combo_modele.currentData())
-            self._etat("Clé valide : Claude est prêt.", "#80c080")
+            self._etat(_T('Clé valide : Claude est prêt.'), "#80c080")
         except anthropic.AuthenticationError:
-            self._etat("Clé refusée par Anthropic.", "#e08080")
+            self._etat(_T('Clé refusée par Anthropic.'), "#e08080")
         except anthropic.NotFoundError:
-            self._etat("Clé valide, mais ce modèle n'est pas accessible avec ce compte.", "#e08080")
+            self._etat(_T("Clé valide, mais ce modèle n'est pas accessible avec ce compte."), "#e08080")
         except anthropic.APIConnectionError:
-            self._etat("Anthropic injoignable : vérifiez la connexion Internet.", "#e08080")
+            self._etat(_T('Anthropic injoignable : vérifiez la connexion Internet.'), "#e08080")
         except Exception as e:
-            self._etat(f"Test impossible : {e}", "#e08080")
+            self._etat(_TF('Test impossible : {0}', (e)), "#e08080")
         finally:
             QApplication.restoreOverrideCursor()
 
@@ -33402,7 +33405,7 @@ class DialogueReglagesClaude(QDialog):
         self.champ_cle.clear()
         self.champ_cle.setPlaceholderText("sk-ant-…")
         self.btn_supprimer.setEnabled(False)
-        self._etat("Clé supprimée : Claude n'est plus utilisé.", "#80c080")
+        self._etat(_T("Clé supprimée : Claude n'est plus utilisé."), "#80c080")
 
     def _enregistrer(self):
         config = charger_config_claude()
@@ -33411,10 +33414,10 @@ class DialogueReglagesClaude(QDialog):
             try:
                 config["cle"] = _chiffrer_pour_windows(nouvelle)
             except Exception as e:
-                self._etat(f"Impossible de protéger la clé : {e}", "#e08080")
+                self._etat(_TF('Impossible de protéger la clé : {0}', (e)), "#e08080")
                 return
         if not config.get("cle"):
-            self._etat("Collez une clé pour utiliser Claude.", "#e08080")
+            self._etat(_T('Collez une clé pour utiliser Claude.'), "#e08080")
             return
         config["modele"] = self.combo_modele.currentData()
         saisie = self.champ_credit.text().replace("$", "").replace(",", ".").replace(" ", "").strip()
@@ -33422,7 +33425,7 @@ class DialogueReglagesClaude(QDialog):
             try:
                 config["credit_achete_dollars"] = float(saisie)
             except ValueError:
-                self._etat("Crédit acheté : indiquez un nombre (ex. 5 ou 20).", "#e08080")
+                self._etat(_T('Crédit acheté : indiquez un nombre (ex. 5 ou 20).'), "#e08080")
                 return
         else:
             config.pop("credit_achete_dollars", None)
@@ -33438,10 +33441,10 @@ def preparer_claude(parent):
     return DialogueReglagesClaude(parent).exec() == QDialog.DialogCode.Accepted and claude_configure()
 
 
-def demander_langue_claude(parent, langue_proposee="anglais"):
+def demander_langue_claude(parent, langue_proposee=_T('anglais')):
     from PySide6.QtWidgets import QInputDialog
     index = LANGUES_CLAUDE.index(langue_proposee) if langue_proposee in LANGUES_CLAUDE else 0
-    langue, ok = QInputDialog.getItem(parent, "Traduire avec Claude", "Langue d'arrivée :",
+    langue, ok = QInputDialog.getItem(parent, _T('Traduire avec Claude'), _T("Langue d'arrivée :"),
                                       LANGUES_CLAUDE, index, False)
     return langue if ok else None
 
@@ -33474,7 +33477,7 @@ class DialogueCorrectionClaude(QDialog):
     def __init__(self, avants, apres, bilan, parent=None):
         super().__init__(parent)
         from PySide6.QtWidgets import QCheckBox, QScrollArea
-        self.setWindowTitle("Corrections proposées par Claude")
+        self.setWindowTitle(_T('Corrections proposées par Claude'))
         self.resize(760, 520)
         self.setStyleSheet("""
             QDialog { background-color: #2a2a2a; }
@@ -33486,9 +33489,9 @@ class DialogueCorrectionClaude(QDialog):
         layout = QVBoxLayout(self)
         changes = [i for i in range(len(avants))
                    if texte_depuis_html([avants[i]]).strip() != texte_depuis_html([apres[i]]).strip()]
-        entete = QLabel(f"{len(changes)} passage{'s' if len(changes) > 1 else ''} corrigé"
-                        f"{'s' if len(changes) > 1 else ''} — décochez ce que vous ne voulez pas garder."
-                        f"<br><span style='color:#999'>{html.escape(bilan)}</span>")
+        entete = QLabel(_TF("{0} passage{1} corrigé{2} — décochez ce que vous ne voulez pas garder.<br><span style='color:#999'>{3}</span>", (len(changes)), ('s' if len(changes) > 1 else ''), ('s' if len(changes) > 1 else ''), (html.escape(bilan))
+
+))
         entete.setTextFormat(Qt.TextFormat.RichText)
         layout.addWidget(entete)
         zone = QScrollArea()
@@ -33513,10 +33516,10 @@ class DialogueCorrectionClaude(QDialog):
         layout.addWidget(zone, 1)
         boutons = QHBoxLayout()
         boutons.addStretch(1)
-        btn_ok = QPushButton("  Appliquer les corrections cochées  ")
+        btn_ok = QPushButton(_T('  Appliquer les corrections cochées  '))
         btn_ok.setDefault(True)
         btn_ok.clicked.connect(self.accept)
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_annuler.clicked.connect(self.reject)
         boutons.addWidget(btn_ok)
         boutons.addWidget(btn_annuler)
@@ -33540,7 +33543,7 @@ class DialogueLangue(QDialog):
     def __init__(self, retour_possible=False, parent=None):
         super().__init__(parent)
         from PySide6.QtWidgets import QRadioButton, QButtonGroup, QGridLayout
-        self.setWindowTitle("Langue : traduire ou corriger")
+        self.setWindowTitle(_T('Langue : traduire ou corriger'))
         self.setMinimumWidth(560)
         self.setStyleSheet("""
             QDialog { background-color: #2a2a2a; }
@@ -33560,24 +33563,24 @@ class DialogueLangue(QDialog):
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
 
-        titre = QLabel("Que faire ?")
+        titre = QLabel(_T('Que faire ?'))
         titre.setObjectName("titre")
         layout.addWidget(titre)
-        self.radio_traduire = QRadioButton("Traduire le texte")
-        self.radio_corriger = QRadioButton("Corriger l'orthographe et la grammaire")
+        self.radio_traduire = QRadioButton(_T('Traduire le texte'))
+        self.radio_corriger = QRadioButton(_T("Corriger l'orthographe et la grammaire"))
         self._groupe_action = QButtonGroup(self)
         for r in (self.radio_traduire, self.radio_corriger):
             self._groupe_action.addButton(r)
             layout.addWidget(r)
         (self.radio_corriger if precedent.get("action") == "corriger" else self.radio_traduire).setChecked(True)
 
-        titre = QLabel("Avec quoi ?")
+        titre = QLabel(_T('Avec quoi ?'))
         titre.setObjectName("titre")
         layout.addWidget(titre)
-        self.radio_local = QRadioButton("Cet ordinateur — gratuit, rien ne sort de l'ordinateur, "
-                                        "français ↔ anglais seulement")
-        self.radio_hunspell = QRadioButton("Cet ordinateur — Hunspell : orthographe seulement, "
-                                           "soulignée pendant la frappe (gratuit)")
+        self.radio_local = QRadioButton(_T("Cet ordinateur — gratuit, rien ne sort de l'ordinateur, français ↔ anglais seulement"
+))
+        self.radio_hunspell = QRadioButton(_T('Cet ordinateur — Hunspell : orthographe seulement, soulignée pendant la frappe (gratuit)'
+))
         self.radio_claude = QRadioButton(libelle_moteur_claude())
         self._groupe_moteur = QButtonGroup(self)
         for r in (self.radio_local, self.radio_hunspell, self.radio_claude):
@@ -33586,17 +33589,17 @@ class DialogueLangue(QDialog):
         {"claude": self.radio_claude, "hunspell": self.radio_hunspell}.get(
             precedent.get("moteur"), self.radio_local).setChecked(True)
         from PySide6.QtWidgets import QCheckBox
-        self.chk_soulignement = QCheckBox("Souligner les fautes d'orthographe pendant la frappe")
+        self.chk_soulignement = QCheckBox(_T("Souligner les fautes d'orthographe pendant la frappe"))
         self.chk_soulignement.setChecked(soulignement_orthographe_actif())
         layout.addWidget(self.chk_soulignement)
 
         ligne_langue = QHBoxLayout()
-        self.lbl_langue = QLabel("Traduire vers :")
+        self.lbl_langue = QLabel(_T('Traduire vers :'))
         ligne_langue.addWidget(self.lbl_langue)
         self.combo_langue = QComboBox()
         ligne_langue.addWidget(self.combo_langue, 1)
         layout.addLayout(ligne_langue)
-        self._langue_voulue = precedent.get("langue") or "anglais"
+        self._langue_voulue = precedent.get("langue") or _T('anglais')
 
         self.lbl_info = QLabel("")
         self.lbl_info.setObjectName("info")
@@ -33604,20 +33607,20 @@ class DialogueLangue(QDialog):
         layout.addWidget(self.lbl_info)
 
         boutons = QHBoxLayout()
-        btn_reglages = QPushButton("  Réglages-prix de Claude…  ")
+        btn_reglages = QPushButton(_T('  Réglages-prix de Claude…  '))
         btn_reglages.clicked.connect(self._reglages)
         boutons.addWidget(btn_reglages)
-        self.btn_revenir = QPushButton("  Revenir au texte d'avant  ")
-        self.btn_revenir.setToolTip("Annule la dernière traduction ou correction "
-                                    "(et les modifications faites depuis)")
+        self.btn_revenir = QPushButton(_T("  Revenir au texte d'avant  "))
+        self.btn_revenir.setToolTip(_T('Annule la dernière traduction ou correction (et les modifications faites depuis)'
+))
         self.btn_revenir.setEnabled(retour_possible)
         self.btn_revenir.clicked.connect(self._revenir)
         boutons.addWidget(self.btn_revenir)
         boutons.addStretch(1)
-        self.btn_lancer = QPushButton("  Lancer  ")
+        self.btn_lancer = QPushButton(_T('  Lancer  '))
         self.btn_lancer.setDefault(True)
         self.btn_lancer.clicked.connect(self._lancer)
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_annuler.clicked.connect(self.reject)
         boutons.addWidget(self.btn_lancer)
         boutons.addWidget(btn_annuler)
@@ -33636,9 +33639,9 @@ class DialogueLangue(QDialog):
         corriger = self.radio_corriger.isChecked()
         # Correction "sur cet ordinateur" : Grammalecte (français seulement).
         self.radio_local.setText(
-            "Cet ordinateur — Grammalecte : gratuit, rien ne sort de l'ordinateur, français seulement"
+            _T("Cet ordinateur — Grammalecte : gratuit, rien ne sort de l'ordinateur, français seulement")
             if corriger else
-            "Cet ordinateur — gratuit, rien ne sort de l'ordinateur, français ↔ anglais seulement")
+            _T("Cet ordinateur — gratuit, rien ne sort de l'ordinateur, français ↔ anglais seulement"))
         # Hunspell : correction seulement (rien à traduire).
         self.radio_hunspell.setVisible(corriger)
         if not corriger and self.radio_hunspell.isChecked():
@@ -33647,7 +33650,7 @@ class DialogueLangue(QDialog):
         hunspell = corriger and self.radio_hunspell.isChecked()
         self.chk_soulignement.setVisible(hunspell)
         claude = self.radio_claude.isChecked()
-        langues = LANGUES_CLAUDE if claude else ["anglais", "français"]
+        langues = LANGUES_CLAUDE if claude else [_T('anglais'), _T('français')]
         voulue = self._langue_voulue
         self.combo_langue.blockSignals(True)
         self.combo_langue.clear()
@@ -33657,27 +33660,27 @@ class DialogueLangue(QDialog):
         self.lbl_langue.setVisible(not corriger)
         self.combo_langue.setVisible(not corriger)
         if hunspell:
-            info = ("Hunspell souligne en rouge les mots mal orthographiés pendant que vous écrivez "
-                    "(français et anglais) ; clic droit sur un mot souligné pour choisir la correction. "
-                    "Orthographe seulement, gratuit, sur cet ordinateur. La signature et les liens ne sont "
-                    "pas vérifiés.")
+            info = (_T('Hunspell souligne en rouge les mots mal orthographiés pendant que vous écrivez (français et anglais) ; clic droit sur un mot souligné pour choisir la correction. Orthographe seulement, gratuit, sur cet ordinateur. La signature et les liens ne sont pas vérifiés.'
+
+
+))
         elif corriger and not claude:
-            info = ("Grammalecte souligne les fautes d'orthographe (en rouge) et de grammaire (en bleu) de "
-                    "votre texte (pas la citation) ; cliquez sur un mot souligné pour choisir la correction.")
+            info = (_T("Grammalecte souligne les fautes d'orthographe (en rouge) et de grammaire (en bleu) de votre texte (pas la citation) ; cliquez sur un mot souligné pour choisir la correction."
+))
             if not grammalecte_installe():
-                info += (" Au premier usage, il est téléchargé depuis le site des extensions de Mozilla "
-                         "(≈ 7 Mo, gratuit, licence GPL 3) : il n'est pas fourni avec Courrier Adrien.")
+                info += (_T(" Au premier usage, il est téléchargé depuis le site des extensions de Mozilla (≈ 7 Mo, gratuit, licence GPL 3) : il n'est pas fourni avec Courrier Adrien."
+))
         elif corriger:
-            info = ("Claude corrige votre texte (pas la citation du mail d'origine) ; vous relisez chaque "
-                    "correction avant de l'appliquer.")
+            info = (_T("Claude corrige votre texte (pas la citation du mail d'origine) ; vous relisez chaque correction avant de l'appliquer."
+))
         elif claude:
-            info = "Claude traduit votre texte (pas la citation du mail d'origine) vers la langue choisie."
+            info = _T("Claude traduit votre texte (pas la citation du mail d'origine) vers la langue choisie.")
         else:
-            info = "Traduction sur cet ordinateur : gratuite et privée, entre le français et l'anglais."
+            info = _T("Traduction sur cet ordinateur : gratuite et privée, entre le français et l'anglais.")
         if claude:
-            info += f" Coût : {tarif_claude_400_mots()}."
+            info += _TF(' Coût : {0}.', (tarif_claude_400_mots()))
             if not claude_configure():
-                info += " Il faudra d'abord saisir votre clé Claude (bouton « Réglages-prix de Claude… », guidé)."
+                info += _T(" Il faudra d'abord saisir votre clé Claude (bouton « Réglages-prix de Claude… », guidé).")
         self.lbl_info.setText(info)
         self.adjustSize()
 
@@ -33721,7 +33724,7 @@ class DialogueTraductionLecture(QDialog):
         super().__init__(parent)
         from PySide6.QtWidgets import QRadioButton, QButtonGroup
         self._page_web = page_web
-        self.setWindowTitle("Traduire cette page" if page_web else "Traduire ce mail")
+        self.setWindowTitle(_T('Traduire cette page') if page_web else _T('Traduire ce mail'))
         self.setMinimumWidth(560)
         self.setStyleSheet("""
             QDialog { background-color: #2a2a2a; }
@@ -33741,16 +33744,16 @@ class DialogueTraductionLecture(QDialog):
         mots = len(re.findall(r"\w+", texte_depuis_html(passages)))
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
-        entete = QLabel(f"{'Page détectée' if page_web else 'Mail détecté'} en {LANGUES_TRADUCTION[de][0]} — "
-                        f"environ {mots:,} mots{precision}.".replace(",", " "))
+        entete = QLabel(_TF('{0} en {1} — environ {2} mots{3}.', (_T('Page détectée') if page_web else _T('Mail détecté')), (LANGUES_TRADUCTION[de][0]), f"""{mots:,}""", (precision)
+).replace(",", " "))
         entete.setObjectName("info")
         layout.addWidget(entete)
 
-        titre = QLabel("Avec quoi ?")
+        titre = QLabel(_T('Avec quoi ?'))
         titre.setObjectName("titre")
         layout.addWidget(titre)
-        self.radio_local = QRadioButton(f"Cet ordinateur — gratuit, rien ne sort de l'ordinateur "
-                                        f"({LANGUES_TRADUCTION[de][0]} → {self._cible_locale})")
+        self.radio_local = QRadioButton(_TF("Cet ordinateur — gratuit, rien ne sort de l'ordinateur ({0} → {1})", (LANGUES_TRADUCTION[de][0]), (self._cible_locale)
+))
         self.radio_claude = QRadioButton(libelle_moteur_claude())
         groupe = QButtonGroup(self)
         for r in (self.radio_local, self.radio_claude):
@@ -33759,7 +33762,7 @@ class DialogueTraductionLecture(QDialog):
         (self.radio_claude if precedent.get("moteur") == "claude" else self.radio_local).setChecked(True)
 
         ligne = QHBoxLayout()
-        ligne.addWidget(QLabel("Traduire vers :"))
+        ligne.addWidget(QLabel(_T('Traduire vers :')))
         self.combo_langue = QComboBox()
         self.combo_langue.addItems(LANGUES_CLAUDE)
         self.combo_langue.setCurrentText(self._cible_locale)
@@ -33772,15 +33775,15 @@ class DialogueTraductionLecture(QDialog):
         layout.addWidget(self.lbl_cout)
 
         boutons = QHBoxLayout()
-        btn_reglages = QPushButton("  Réglages-prix de Claude…  ")
+        btn_reglages = QPushButton(_T('  Réglages-prix de Claude…  '))
         btn_reglages.clicked.connect(self._reglages)
         boutons.addWidget(btn_reglages)
         boutons.addStretch(1)
-        btn_ok = QPushButton("  Traduire  ")
+        btn_ok = QPushButton(_T('  Traduire  '))
         btn_ok.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         btn_ok.setDefault(True)
         btn_ok.clicked.connect(self._valider)
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_annuler.clicked.connect(self.reject)
         boutons.addWidget(btn_ok)
         boutons.addWidget(btn_annuler)
@@ -33794,14 +33797,14 @@ class DialogueTraductionLecture(QDialog):
         self.combo_langue.setEnabled(claude)
         if not claude:
             self.combo_langue.setCurrentText(self._cible_locale)
-            self.lbl_cout.setText("Gratuit.")
+            self.lbl_cout.setText(_T('Gratuit.'))
         else:
-            objet = "cette page" if self._page_web else "ce mail"
-            texte = (f"Coût estimé pour {objet} : {texte_centimes(estimer_cout_claude(self._passages))} "
-                     f"({tarif_claude_400_mots()}, mise en forme comprise). Le texte de {objet} est envoyé "
-                     f"à Anthropic (États-Unis).")
+            objet = _T('cette page') if self._page_web else _T('ce mail')
+            texte = (_TF('Coût estimé pour {0} : {1} ({2}, mise en forme comprise). Le texte de {3} est envoyé à Anthropic (États-Unis).', (objet), (texte_centimes(estimer_cout_claude(self._passages))), (tarif_claude_400_mots()), (objet)
+
+))
             if not claude_configure():
-                texte += " Il faudra d'abord saisir votre clé (bouton « Réglages-prix de Claude… », guidé)."
+                texte += _T(" Il faudra d'abord saisir votre clé (bouton « Réglages-prix de Claude… », guidé).")
             self.lbl_cout.setText(texte)
         self.adjustSize()
 
@@ -33999,7 +34002,7 @@ class MoteurGrammalecte(QObject):
         self._canal.registerObject("pont", self._pont)
         self._page.setWebChannel(self._canal)
         self._page.loadFinished.connect(lambda ok: ok or self._echouer_tout(
-            "La page du moteur Grammalecte n'a pas pu être chargée."))
+            _T("La page du moteur Grammalecte n'a pas pu être chargée.")))
         self._page.load(QUrl.fromLocalFile(os.path.join(DOSSIER_GRAMMALECTE, "moteur_page.html")))
         print("[GRAMMALECTE] démarrage du moteur")
 
@@ -34012,7 +34015,7 @@ class MoteurGrammalecte(QObject):
     def analyser(self, segments, rappel):
         """rappel(erreurs au format de glAppliquer, "") ou rappel(None, message)."""
         if not grammalecte_installe():
-            rappel(None, "Grammalecte n'est pas installé.")
+            rappel(None, _T("Grammalecte n'est pas installé."))
             return
         self._compteur += 1
         ident = self._compteur
@@ -34033,10 +34036,10 @@ class MoteurGrammalecte(QObject):
         try:
             reponse = json.loads(donnees)
         except Exception:
-            reponse = {"erreur": "réponse illisible du moteur"}
+            reponse = {"erreur": _T('réponse illisible du moteur')}
         if reponse.get("erreur"):
             print(f"[GRAMMALECTE] erreur : {reponse['erreur']}")
-            rappel(None, f"Grammalecte : {reponse['erreur']}")
+            rappel(None, _TF('Grammalecte : {0}', (reponse['erreur'])))
             return
         # Positions renvoyées par le moteur JavaScript : déjà en unités
         # UTF-16, comme le DOM de l'éditeur.
@@ -34053,14 +34056,14 @@ class MoteurGrammalecte(QObject):
             for debut, fin, mot in paragraphe.get("orth", []):
                 if mot in dictionnaire:
                     continue
-                erreurs.append({"s": k, "d": debut, "f": fin, "t": "orth", "m": f"Mot inconnu : « {mot} »",
+                erreurs.append({"s": k, "d": debut, "f": fin, "t": "orth", "m": _TF('Mot inconnu : « {0} »', (mot)),
                                 "sg": list(suggestions.get(mot) or []), "mot": mot})
         rappel(erreurs, "")
 
     def _expirer(self, ident):
         _segments, rappel = self._demandes.pop(ident, (None, None))
         if rappel is not None:
-            rappel(None, "Grammalecte n'a pas répondu (délai dépassé).")
+            rappel(None, _T("Grammalecte n'a pas répondu (délai dépassé)."))
 
     def _echouer_tout(self, message):
         demandes, self._demandes = self._demandes, {}
@@ -34110,7 +34113,7 @@ class InstallateurGrammalecte(QThread):
             brut = b"".join(morceaux)
             empreinte = fichier.get("hash", "")
             if empreinte.startswith("sha256:") and hashlib.sha256(brut).hexdigest() != empreinte[7:]:
-                raise ValueError("le fichier reçu ne correspond pas à l'empreinte publiée")
+                raise ValueError(_T("le fichier reçu ne correspond pas à l'empreinte publiée"))
             provisoire = DOSSIER_GRAMMALECTE + ".installation"
             shutil.rmtree(provisoire, ignore_errors=True)
             os.makedirs(provisoire)
@@ -34119,19 +34122,19 @@ class InstallateurGrammalecte(QThread):
                 for nom in archive.namelist():
                     cible = os.path.realpath(os.path.join(racine, nom))
                     if cible != racine and not cible.startswith(racine + os.sep):
-                        raise ValueError(f"chemin suspect dans l'archive : {nom}")
+                        raise ValueError(_TF("chemin suspect dans l'archive : {0}", (nom)))
                 archive.extractall(racine)
             if not os.path.isfile(os.path.join(provisoire, "gce_worker.js")):
-                raise ValueError("le moteur est absent de l'archive téléchargée")
+                raise ValueError(_T("le moteur est absent de l'archive téléchargée"))
             licence = (version.get("license") or {}).get("slug") or "GPL-3.0"
             with open(os.path.join(provisoire, "PROVENANCE.txt"), "w", encoding="utf-8") as f:
-                f.write(f"Grammalecte {version.get('version', '')} — correcteur grammatical français, "
-                        f"par Olivier R. (publié par Algoo), licence {licence}.\n"
-                        f"Téléchargé à la demande de l'utilisateur le "
-                        f"{datetime.datetime.now():%d/%m/%Y à %H:%M}, depuis le site officiel des extensions "
-                        f"de Mozilla :\n{fichier['url']}\n{empreinte}\n\n"
-                        f"Grammalecte n'est pas fourni avec Courrier Adrien. Site : https://grammalecte.net/\n"
-                        f"Le fichier moteur_page.html est écrit par Courrier Adrien.\n")
+                f.write(_TF("Grammalecte {0} — correcteur grammatical français, par Olivier R. (publié par Algoo), licence {1}.\nTéléchargé à la demande de l'utilisateur le {2}, depuis le site officiel des extensions de Mozilla :\n{3}\n{4}\n\nGrammalecte n'est pas fourni avec Courrier Adrien. Site : https://grammalecte.net/\nLe fichier moteur_page.html est écrit par Courrier Adrien.\n", (version.get('version', '')), (licence), f"""{datetime.datetime.now():%d/%m/%Y à %H:%M}""", (fichier['url']), (empreinte)
+
+
+
+
+
+))
             arreter_moteur_grammalecte()
             shutil.rmtree(DOSSIER_GRAMMALECTE, ignore_errors=True)
             os.replace(provisoire, DOSSIER_GRAMMALECTE)
@@ -34139,7 +34142,7 @@ class InstallateurGrammalecte(QThread):
             print(f"[GRAMMALECTE] version {version.get('version', '')} installée dans {DOSSIER_GRAMMALECTE}")
             self.termine.emit("")
         except Exception as e:
-            self.termine.emit(f"Installation de Grammalecte impossible : {e}")
+            self.termine.emit(_TF('Installation de Grammalecte impossible : {0}', (e)))
 
 
 def arreter_moteur_grammalecte():
@@ -34155,14 +34158,14 @@ def installer_grammalecte(parent):
     from PySide6.QtCore import QEventLoop
     if QMessageBox.question(
             parent, "Grammalecte",
-            "Grammalecte, le correcteur grammatical français libre (par Olivier R., publié par Algoo), "
-            "n'est pas fourni avec Courrier Adrien : il est téléchargé à votre demande, une seule fois, "
-            "depuis le site officiel des extensions de Mozilla (≈ 7 Mo).\n\n"
-            "Il est gratuit (licence GPL 3) et fonctionne ensuite entièrement sur cet ordinateur : "
-            "rien n'est envoyé sur Internet.\n\nTélécharger Grammalecte maintenant ?",
+            _T("Grammalecte, le correcteur grammatical français libre (par Olivier R., publié par Algoo), n'est pas fourni avec Courrier Adrien : il est téléchargé à votre demande, une seule fois, depuis le site officiel des extensions de Mozilla (≈ 7 Mo).\n\nIl est gratuit (licence GPL 3) et fonctionne ensuite entièrement sur cet ordinateur : rien n'est envoyé sur Internet.\n\nTélécharger Grammalecte maintenant ?"
+
+
+
+),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
         return False
-    progres = QProgressDialog("Téléchargement de Grammalecte…", "", 0, 100, parent)
+    progres = QProgressDialog(_T('Téléchargement de Grammalecte…'), "", 0, 100, parent)
     progres.setWindowTitle("Grammalecte")
     progres.setCancelButton(None)
     progres.setWindowModality(Qt.WindowModality.WindowModal)
@@ -34208,214 +34211,214 @@ CSS_GRAMMALECTE = r"""
 # visuel), soulignement des erreurs renvoyées par Python, bulle de
 # suggestions au clic. Les <span class="gl-err"> ne doivent JAMAIS partir
 # dans le mail : envoyerContenuAPython() les retire d'une copie du DOM.
-JS_GRAMMALECTE = r"""
-  var _glSegments = [];
-  var _glErreurs = [];
-  // Fautes "Ignorées" (13/10/2026) : gardées pour ne pas réapparaître lors
-  // des revérifications automatiques ; clé = type + texte souligné + message.
-  var _glIgnores = {}, _glReverification = null;
-  function _glCle(e, seg) { return e.t + '|' + seg.texte.slice(e.d, e.f) + '|' + e.m; }
-  function _glZone() { return document.getElementById('zone-edition'); }
-  function _glRetirerMarques(racine) {
-      var spans = racine.querySelectorAll('span.gl-err');
-      for (var i = 0; i < spans.length; i++) _glDeballer(spans[i]);
-  }
-  function _glDeballer(sp) {
-      var parent = sp.parentNode;
-      if (!parent) return;
-      while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);
-      parent.removeChild(sp);
-      parent.normalize();
-  }
-  function _glFermerBulle() {
-      var b = document.getElementById('gl-bulle');
-      if (b) b.parentNode.removeChild(b);
-  }
-  // Début de la citation (réponse/transfert) : le séparateur posé par
-  // appliquer_variables_modele. Ni lui ni ce qui suit n'est vérifié.
-  function _glDebutCitation(zone) {
-      var divs = zone.querySelectorAll('div[style]');
-      for (var i = 0; i < divs.length; i++) {
-          var st = divs[i].getAttribute('style').replace(/\s/g, '').toLowerCase();
-          if (st.indexOf('border-top:1pxsolid#999') !== -1) return divs[i];
-      }
-      return null;
-  }
-  function _glEstBloc(el) {
-      var d = window.getComputedStyle(el).display;
-      return d !== 'inline' && d !== 'inline-block' && d !== 'contents';
-  }
-  function _glExclu(noeud, zone) {
-      for (var el = noeud.parentNode; el && el !== zone; el = el.parentNode) {
-          if (el.tagName === 'BLOCKQUOTE' || el.tagName === 'STYLE' ||
-              el.tagName === 'SCRIPT' || el.contentEditable === 'false') return true;
-          if (el.getAttribute && el.getAttribute('spellcheck') === 'false') return true;
-      }
-      return false;
-  }
-  function glCollecterSegments() {
-      _glFermerBulle();
-      var zone = _glZone();
-      _glRetirerMarques(zone);
-      var citation = _glDebutCitation(zone);
-      var segments = [], courant = null;
-      function blocDe(n) {
-          var el = n.parentNode;
-          while (el && el !== zone && !_glEstBloc(el)) el = el.parentNode;
-          return el;
-      }
-      function clore() {
-          if (courant && courant.texte.trim()) segments.push(courant);
-          courant = null;
-      }
-      var parcours = document.createTreeWalker(zone, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);
-      var n;
-      while ((n = parcours.nextNode())) {
-          if (citation && (n === citation ||
-              (citation.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING))) break;
-          if (n.nodeType === 1) {
-              if (n.tagName === 'BR' || n.tagName === 'IMG' || n.tagName === 'HR' || _glEstBloc(n)) clore();
-              continue;
-          }
-          if (_glExclu(n, zone)) continue;
-          var bloc = blocDe(n);
-          if (courant && bloc !== courant.bloc) clore();
-          if (!courant) courant = {bloc: bloc, texte: '', noeuds: []};
-          courant.noeuds.push({n: n, debut: courant.texte.length});
-          courant.texte += n.nodeValue.replace(/[\r\n\t]/g, ' ');
-      }
-      clore();
-      _glSegments = segments;
-      if (pyBridge) pyBridge.evenementGrammalecte('segments',
-          JSON.stringify(segments.map(function(s) { return s.texte; })));
-  }
-  function _glMarquer(seg, e) {
-      for (var i = seg.noeuds.length - 1; i >= 0; i--) {
-          var info = seg.noeuds[i], n = info.n, lg = n.nodeValue.length;
-          var a = Math.max(e.d, info.debut), b = Math.min(e.f, info.debut + lg);
-          if (a >= b) continue;
-          var la = a - info.debut, lb = b - info.debut;
-          if (lb < lg) n.splitText(lb);
-          var milieu = la > 0 ? n.splitText(la) : n;
-          var sp = document.createElement('span');
-          sp.className = 'gl-err gl-' + e.t;
-          sp.setAttribute('data-gl', e.id);
-          milieu.parentNode.insertBefore(sp, milieu);
-          sp.appendChild(milieu);
-      }
-  }
-  function glAppliquer(erreurs) {
-      _glErreurs = erreurs;
-      var parSegment = {};
-      erreurs.forEach(function(e, i) {
-          e.id = i;
-          (parSegment[e.s] = parSegment[e.s] || []).push(e);
-      });
-      var nb = 0, perimes = 0;
-      Object.keys(parSegment).forEach(function(k) {
-          var seg = _glSegments[k];
-          if (!seg) return;
-          // Texte modifié pendant la vérification : on ne souligne pas ce
-          // paragraphe, les positions renvoyées n'y correspondraient plus.
-          var actuel = seg.noeuds.map(function(x) {
-              return x.n.isConnected ? x.n.nodeValue.replace(/[\r\n\t]/g, ' ') : '\u0000';
-          }).join('');
-          if (actuel !== seg.texte) { perimes++; return; }
-          parSegment[k] = parSegment[k].filter(function(e) { return !_glIgnores[_glCle(e, seg)]; });
-          // Erreurs qui se chevauchent : on garde la première, puis on
-          // marque de la fin vers le début pour ne pas décaler les positions.
-          var liste = parSegment[k].slice().sort(function(a, b) { return a.d - b.d || b.f - a.f; });
-          var gardees = [], fin = -1;
-          liste.forEach(function(e) { if (e.d >= fin && e.f > e.d) { gardees.push(e); fin = e.f; } });
-          for (var i = gardees.length - 1; i >= 0; i--) { _glMarquer(seg, gardees[i]); nb++; }
-      });
-      if (pyBridge) pyBridge.evenementGrammalecte('bilan', JSON.stringify({nb: nb, perimes: perimes}));
-  }
-  function _glSpans(id) {
-      return _glZone().querySelectorAll('span.gl-err[data-gl="' + id + '"]');
-  }
-  function _glRemplacer(id, texte) {
-      var spans = _glSpans(id);
-      if (!spans.length) return;
-      var parent = spans[0].parentNode;
-      spans[0].parentNode.replaceChild(document.createTextNode(texte), spans[0]);
-      for (var i = 1; i < spans.length; i++) spans[i].parentNode.removeChild(spans[i]);
-      parent.normalize();
-      _glFermerBulle();
-      // Revérification automatique (13/10/2026) : une faute corrigée peut en
-      // révéler d'autres (ex. "les chienes etaient contente" : l'accord de
-      // "contente" n'est vérifiable qu'une fois "chiennes étaient" corrigés).
-      clearTimeout(_glReverification);
-      _glReverification = setTimeout(glCollecterSegments, 250);
-  }
-  function _glIgnorer(id) {
-      var e = _glErreurs[id], seg = e && _glSegments[e.s];
-      if (seg) _glIgnores[_glCle(e, seg)] = true;
-      var spans = _glSpans(id);
-      for (var i = 0; i < spans.length; i++) _glDeballer(spans[i]);
-      _glFermerBulle();
-  }
-  function _glIgnorerMot(mot) {
-      _glErreurs.forEach(function(e) { if (e.t === 'orth' && e.mot === mot) _glIgnorer(e.id); });
-  }
-  function _glChoix(bulle, libelle, classe, action) {
-      var x = document.createElement('div');
-      x.className = 'gl-choix ' + classe;
-      x.textContent = libelle;
-      x.addEventListener('click', action);
-      bulle.appendChild(x);
-  }
-  function _glOuvrirBulle(sp) {
-      _glFermerBulle();
-      var e = _glErreurs[+sp.getAttribute('data-gl')];
-      if (!e) return;
-      var b = document.createElement('div');
-      b.id = 'gl-bulle';
-      // Ne pas voler le focus/la sélection de la zone d'édition.
-      b.addEventListener('mousedown', function(ev) { ev.preventDefault(); });
-      var msg = document.createElement('div');
-      msg.className = 'gl-msg';
-      msg.textContent = e.m;
-      b.appendChild(msg);
-      (e.sg || []).slice(0, 8).forEach(function(s) {
-          _glChoix(b, s, 'gl-sugg', function() { _glRemplacer(e.id, s); });
-      });
-      _glChoix(b, 'Ignorer', 'gl-action', function() { _glIgnorer(e.id); });
-      if (e.t === 'orth') {
-          _glChoix(b, 'Ajouter au dictionnaire', 'gl-action', function() {
-              if (pyBridge) pyBridge.evenementGrammalecte('ajouter_mot', e.mot);
-              _glIgnorerMot(e.mot);
-          });
-      }
-      document.body.appendChild(b);
-      var r = sp.getBoundingClientRect();
-      var gauche = Math.min(r.left, document.documentElement.clientWidth - b.offsetWidth - 4);
-      b.style.left = (Math.max(0, gauche) + window.scrollX) + 'px';
-      b.style.top = (r.bottom + window.scrollY + 4) + 'px';
-  }
-  _glZone().addEventListener('click', function(ev) {
-      var sp = ev.target.closest ? ev.target.closest('span.gl-err') : null;
-      if (sp) _glOuvrirBulle(sp); else _glFermerBulle();
-  });
-  // Frappe dans un mot souligné : le soulignement n'a plus de sens. On se
-  // contente de le neutraliser (classe gl-ok) sans toucher au DOM, sinon
-  // déplacer le nœud texte ferait sauter le curseur en pleine frappe ; le
-  // <span> restant est retiré à l'envoi comme les autres.
-  _glZone().addEventListener('input', function() {
-      _glFermerBulle();
-      var sel = window.getSelection();
-      var n = sel && sel.anchorNode;
-      var el = n && (n.nodeType === 1 ? n : n.parentNode);
-      var sp = el && el.closest ? el.closest('span.gl-err') : null;
-      if (!sp) return;
-      var spans = _glSpans(sp.getAttribute('data-gl'));
-      for (var i = 0; i < spans.length; i++) {
-          spans[i].className = 'gl-err gl-ok';
-          spans[i].removeAttribute('data-gl');
-      }
-  });
-  document.addEventListener('keydown', function(ev) { if (ev.key === 'Escape') _glFermerBulle(); });
-"""
+JS_GRAMMALECTE = _T('\n  var _glSegments = [];\n  var _glErreurs = [];\n  // Fautes "Ignorées" (13/10/2026) : gardées pour ne pas réapparaître lors\n  // des revérifications automatiques ; clé = type + texte souligné + message.\n  var _glIgnores = {}, _glReverification = null;\n  function _glCle(e, seg) { return e.t + \'|\' + seg.texte.slice(e.d, e.f) + \'|\' + e.m; }\n  function _glZone() { return document.getElementById(\'zone-edition\'); }\n  function _glRetirerMarques(racine) {\n      var spans = racine.querySelectorAll(\'span.gl-err\');\n      for (var i = 0; i < spans.length; i++) _glDeballer(spans[i]);\n  }\n  function _glDeballer(sp) {\n      var parent = sp.parentNode;\n      if (!parent) return;\n      while (sp.firstChild) parent.insertBefore(sp.firstChild, sp);\n      parent.removeChild(sp);\n      parent.normalize();\n  }\n  function _glFermerBulle() {\n      var b = document.getElementById(\'gl-bulle\');\n      if (b) b.parentNode.removeChild(b);\n  }\n  // Début de la citation (réponse/transfert) : le séparateur posé par\n  // appliquer_variables_modele. Ni lui ni ce qui suit n\'est vérifié.\n  function _glDebutCitation(zone) {\n      var divs = zone.querySelectorAll(\'div[style]\');\n      for (var i = 0; i < divs.length; i++) {\n          var st = divs[i].getAttribute(\'style\').replace(/\\s/g, \'\').toLowerCase();\n          if (st.indexOf(\'border-top:1pxsolid#999\') !== -1) return divs[i];\n      }\n      return null;\n  }\n  function _glEstBloc(el) {\n      var d = window.getComputedStyle(el).display;\n      return d !== \'inline\' && d !== \'inline-block\' && d !== \'contents\';\n  }\n  function _glExclu(noeud, zone) {\n      for (var el = noeud.parentNode; el && el !== zone; el = el.parentNode) {\n          if (el.tagName === \'BLOCKQUOTE\' || el.tagName === \'STYLE\' ||\n              el.tagName === \'SCRIPT\' || el.contentEditable === \'false\') return true;\n          if (el.getAttribute && el.getAttribute(\'spellcheck\') === \'false\') return true;\n      }\n      return false;\n  }\n  function glCollecterSegments() {\n      _glFermerBulle();\n      var zone = _glZone();\n      _glRetirerMarques(zone);\n      var citation = _glDebutCitation(zone);\n      var segments = [], courant = null;\n      function blocDe(n) {\n          var el = n.parentNode;\n          while (el && el !== zone && !_glEstBloc(el)) el = el.parentNode;\n          return el;\n      }\n      function clore() {\n          if (courant && courant.texte.trim()) segments.push(courant);\n          courant = null;\n      }\n      var parcours = document.createTreeWalker(zone, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);\n      var n;\n      while ((n = parcours.nextNode())) {\n          if (citation && (n === citation ||\n              (citation.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING))) break;\n          if (n.nodeType === 1) {\n              if (n.tagName === \'BR\' || n.tagName === \'IMG\' || n.tagName === \'HR\' || _glEstBloc(n)) clore();\n              continue;\n          }\n          if (_glExclu(n, zone)) continue;\n          var bloc = blocDe(n);\n          if (courant && bloc !== courant.bloc) clore();\n          if (!courant) courant = {bloc: bloc, texte: \'\', noeuds: []};\n          courant.noeuds.push({n: n, debut: courant.texte.length});\n          courant.texte += n.nodeValue.replace(/[\\r\\n\\t]/g, \' \');\n      }\n      clore();\n      _glSegments = segments;\n      if (pyBridge) pyBridge.evenementGrammalecte(\'segments\',\n          JSON.stringify(segments.map(function(s) { return s.texte; })));\n  }\n  function _glMarquer(seg, e) {\n      for (var i = seg.noeuds.length - 1; i >= 0; i--) {\n          var info = seg.noeuds[i], n = info.n, lg = n.nodeValue.length;\n          var a = Math.max(e.d, info.debut), b = Math.min(e.f, info.debut + lg);\n          if (a >= b) continue;\n          var la = a - info.debut, lb = b - info.debut;\n          if (lb < lg) n.splitText(lb);\n          var milieu = la > 0 ? n.splitText(la) : n;\n          var sp = document.createElement(\'span\');\n          sp.className = \'gl-err gl-\' + e.t;\n          sp.setAttribute(\'data-gl\', e.id);\n          milieu.parentNode.insertBefore(sp, milieu);\n          sp.appendChild(milieu);\n      }\n  }\n  function glAppliquer(erreurs) {\n      _glErreurs = erreurs;\n      var parSegment = {};\n      erreurs.forEach(function(e, i) {\n          e.id = i;\n          (parSegment[e.s] = parSegment[e.s] || []).push(e);\n      });\n      var nb = 0, perimes = 0;\n      Object.keys(parSegment).forEach(function(k) {\n          var seg = _glSegments[k];\n          if (!seg) return;\n          // Texte modifié pendant la vérification : on ne souligne pas ce\n          // paragraphe, les positions renvoyées n\'y correspondraient plus.\n          var actuel = seg.noeuds.map(function(x) {\n              return x.n.isConnected ? x.n.nodeValue.replace(/[\\r\\n\\t]/g, \' \') : \'\\u0000\';\n          }).join(\'\');\n          if (actuel !== seg.texte) { perimes++; return; }\n          parSegment[k] = parSegment[k].filter(function(e) { return !_glIgnores[_glCle(e, seg)]; });\n          // Erreurs qui se chevauchent : on garde la première, puis on\n          // marque de la fin vers le début pour ne pas décaler les positions.\n          var liste = parSegment[k].slice().sort(function(a, b) { return a.d - b.d || b.f - a.f; });\n          var gardees = [], fin = -1;\n          liste.forEach(function(e) { if (e.d >= fin && e.f > e.d) { gardees.push(e); fin = e.f; } });\n          for (var i = gardees.length - 1; i >= 0; i--) { _glMarquer(seg, gardees[i]); nb++; }\n      });\n      if (pyBridge) pyBridge.evenementGrammalecte(\'bilan\', JSON.stringify({nb: nb, perimes: perimes}));\n  }\n  function _glSpans(id) {\n      return _glZone().querySelectorAll(\'span.gl-err[data-gl="\' + id + \'"]\');\n  }\n  function _glRemplacer(id, texte) {\n      var spans = _glSpans(id);\n      if (!spans.length) return;\n      var parent = spans[0].parentNode;\n      spans[0].parentNode.replaceChild(document.createTextNode(texte), spans[0]);\n      for (var i = 1; i < spans.length; i++) spans[i].parentNode.removeChild(spans[i]);\n      parent.normalize();\n      _glFermerBulle();\n      // Revérification automatique (13/10/2026) : une faute corrigée peut en\n      // révéler d\'autres (ex. "les chienes etaient contente" : l\'accord de\n      // "contente" n\'est vérifiable qu\'une fois "chiennes étaient" corrigés).\n      clearTimeout(_glReverification);\n      _glReverification = setTimeout(glCollecterSegments, 250);\n  }\n  function _glIgnorer(id) {\n      var e = _glErreurs[id], seg = e && _glSegments[e.s];\n      if (seg) _glIgnores[_glCle(e, seg)] = true;\n      var spans = _glSpans(id);\n      for (var i = 0; i < spans.length; i++) _glDeballer(spans[i]);\n      _glFermerBulle();\n  }\n  function _glIgnorerMot(mot) {\n      _glErreurs.forEach(function(e) { if (e.t === \'orth\' && e.mot === mot) _glIgnorer(e.id); });\n  }\n  function _glChoix(bulle, libelle, classe, action) {\n      var x = document.createElement(\'div\');\n      x.className = \'gl-choix \' + classe;\n      x.textContent = libelle;\n      x.addEventListener(\'click\', action);\n      bulle.appendChild(x);\n  }\n  function _glOuvrirBulle(sp) {\n      _glFermerBulle();\n      var e = _glErreurs[+sp.getAttribute(\'data-gl\')];\n      if (!e) return;\n      var b = document.createElement(\'div\');\n      b.id = \'gl-bulle\';\n      // Ne pas voler le focus/la sélection de la zone d\'édition.\n      b.addEventListener(\'mousedown\', function(ev) { ev.preventDefault(); });\n      var msg = document.createElement(\'div\');\n      msg.className = \'gl-msg\';\n      msg.textContent = e.m;\n      b.appendChild(msg);\n      (e.sg || []).slice(0, 8).forEach(function(s) {\n          _glChoix(b, s, \'gl-sugg\', function() { _glRemplacer(e.id, s); });\n      });\n      _glChoix(b, \'Ignorer\', \'gl-action\', function() { _glIgnorer(e.id); });\n      if (e.t === \'orth\') {\n          _glChoix(b, \'Ajouter au dictionnaire\', \'gl-action\', function() {\n              if (pyBridge) pyBridge.evenementGrammalecte(\'ajouter_mot\', e.mot);\n              _glIgnorerMot(e.mot);\n          });\n      }\n      document.body.appendChild(b);\n      var r = sp.getBoundingClientRect();\n      var gauche = Math.min(r.left, document.documentElement.clientWidth - b.offsetWidth - 4);\n      b.style.left = (Math.max(0, gauche) + window.scrollX) + \'px\';\n      b.style.top = (r.bottom + window.scrollY + 4) + \'px\';\n  }\n  _glZone().addEventListener(\'click\', function(ev) {\n      var sp = ev.target.closest ? ev.target.closest(\'span.gl-err\') : null;\n      if (sp) _glOuvrirBulle(sp); else _glFermerBulle();\n  });\n  // Frappe dans un mot souligné : le soulignement n\'a plus de sens. On se\n  // contente de le neutraliser (classe gl-ok) sans toucher au DOM, sinon\n  // déplacer le nœud texte ferait sauter le curseur en pleine frappe ; le\n  // <span> restant est retiré à l\'envoi comme les autres.\n  _glZone().addEventListener(\'input\', function() {\n      _glFermerBulle();\n      var sel = window.getSelection();\n      var n = sel && sel.anchorNode;\n      var el = n && (n.nodeType === 1 ? n : n.parentNode);\n      var sp = el && el.closest ? el.closest(\'span.gl-err\') : null;\n      if (!sp) return;\n      var spans = _glSpans(sp.getAttribute(\'data-gl\'));\n      for (var i = 0; i < spans.length; i++) {\n          spans[i].className = \'gl-err gl-ok\';\n          spans[i].removeAttribute(\'data-gl\');\n      }\n  });\n  document.addEventListener(\'keydown\', function(ev) { if (ev.key === \'Escape\') _glFermerBulle(); });\n'
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+)
 
 
 def _icone_oeil(barre):
@@ -34445,13 +34448,13 @@ def ajouter_oeil_mot_de_passe(champ):
     """Petit œil à droite d'un champ mot de passe (18/10/2026, demandé) :
     un clic affiche le mot de passe en clair, un second le masque."""
     action = champ.addAction(_icone_oeil(False), QLineEdit.ActionPosition.TrailingPosition)
-    action.setToolTip("Afficher le mot de passe")
+    action.setToolTip(_T('Afficher le mot de passe'))
 
     def _basculer():
         visible = champ.echoMode() == QLineEdit.EchoMode.Password
         champ.setEchoMode(QLineEdit.EchoMode.Normal if visible else QLineEdit.EchoMode.Password)
         action.setIcon(_icone_oeil(visible))
-        action.setToolTip("Masquer le mot de passe" if visible else "Afficher le mot de passe")
+        action.setToolTip(_T('Masquer le mot de passe') if visible else _T('Afficher le mot de passe'))
     action.triggered.connect(_basculer)
     champ._action_oeil = action
 
@@ -34503,7 +34506,7 @@ class FenetreRedaction(QDialog):
         self._fermeture_confirmee = False
         self._question_fermeture = False
         self._fermer_courrier_ensuite = False  # voir ClientMail.closeEvent
-        self.setWindowTitle("Rédiger")
+        self.setWindowTitle(_T('Rédiger'))
         self.setWindowFlags(
             Qt.WindowType.Window |
             Qt.WindowType.WindowTitleHint |
@@ -34596,7 +34599,7 @@ class FenetreRedaction(QDialog):
 
         # Boutons d'action en haut, dans l'ordre Envoyer / Accusé de réception / Annuler
         layout_btn_haut = QHBoxLayout()
-        self.btn_envoyer = QPushButton("  Envoyer  ")
+        self.btn_envoyer = QPushButton(_T('  Envoyer  '))
         # Allumé en or le temps de l'envoi, jusqu'à la fermeture de la
         # fenêtre (13/11/2026, demandé) — voir _allumer_bouton_envoi.
         self.btn_envoyer.setStyleSheet(
@@ -34623,7 +34626,7 @@ class FenetreRedaction(QDialog):
         QShortcut(QKeySequence("Ctrl+Return"), self).activated.connect(self.demarrer_envoi)
         QShortcut(QKeySequence("Ctrl+Enter"), self).activated.connect(self.demarrer_envoi)
 
-        self.btn_accuse_reception = QPushButton("  Accusé de réception  ")
+        self.btn_accuse_reception = QPushButton(_T('  Accusé de réception  '))
         self.btn_accuse_reception.setCheckable(True)
         # Coché = allumé en or, comme les autres boutons actifs (12/11/2026, demandé)
         self.btn_accuse_reception.setStyleSheet(
@@ -34636,12 +34639,12 @@ class FenetreRedaction(QDialog):
         )
         layout_btn_haut.addWidget(self.btn_accuse_reception)
 
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_annuler.setStyleSheet(STYLE_BOUTON)
         btn_annuler.clicked.connect(self.reject)
         layout_btn_haut.addWidget(btn_annuler)
 
-        btn_envoi_rapide = QPushButton("  Envoi rapide  ")
+        btn_envoi_rapide = QPushButton(_T('  Envoi rapide  '))
         btn_envoi_rapide.setStyleSheet(
             STYLE_BOUTON + """
             QPushButton[allume="true"] {
@@ -34652,17 +34655,17 @@ class FenetreRedaction(QDialog):
         )
         self.btn_envoi_rapide = btn_envoi_rapide
         btn_envoi_rapide.setToolTip(
-            "Envoie immédiatement, sans tenir compte du délai programmé "
-            "(DÉLAI / heure personnalisée), quel que soit le compte."
+            _T('Envoie immédiatement, sans tenir compte du délai programmé (DÉLAI / heure personnalisée), quel que soit le compte.'
+)
         )
         btn_envoi_rapide.clicked.connect(lambda: self.demarrer_envoi(forcer_immediat=True))
         layout_btn_haut.addWidget(btn_envoi_rapide)
 
         # [BROUILLONS] 18/12/2026 (demandé)
-        self.btn_brouillon = QPushButton("  Brouillon  ")
+        self.btn_brouillon = QPushButton(_T('  Brouillon  '))
         self.btn_brouillon.setStyleSheet(STYLE_BOUTON)
-        self.btn_brouillon.setToolTip("Enregistrer ce mail dans le dossier Brouillons du compte, "
-                                      "pour le finir plus tard (Ctrl+S)")
+        self.btn_brouillon.setToolTip(_T('Enregistrer ce mail dans le dossier Brouillons du compte, pour le finir plus tard (Ctrl+S)'
+))
         self.btn_brouillon.clicked.connect(lambda _c=False: self.enregistrer_brouillon())
         layout_btn_haut.addWidget(self.btn_brouillon)
         QShortcut(QKeySequence("Ctrl+S"), self).activated.connect(self.enregistrer_brouillon)
@@ -34859,22 +34862,22 @@ class FenetreRedaction(QDialog):
                 lbl.setStyleSheet(STYLE_BOUTON)
                 lbl.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 lbl.setCursor(Qt.CursorShape.PointingHandCursor)
-                lbl.setToolTip(f"Choisir des destinataires en {label} dans le carnet d'adresses")
+                lbl.setToolTip(_TF("Choisir des destinataires en {0} dans le carnet d'adresses", (label)))
                 lbl.clicked.connect(lambda _c=False, l=label: self._ouvrir_carnet_pour(l))
                 h.addWidget(lbl, 0, Qt.AlignmentFlag.AlignTop)
             else:
                 champ = ChampTexteNatif(valeur, normaliser_adresses=normaliser_adresses)
-                lbl = QLabel(f"{label} :")
+                lbl = QLabel(_TF('{0} :', (label)))
                 h.addWidget(lbl)
             lbl.setFixedWidth(LARGEUR_LIBELLES)
             h.addWidget(champ)
             grille.addLayout(h)
             return champ
 
-        self.champ_a = ligne("À", destinataire, normaliser_adresses=True, multiligne=True)
-        self.champ_cc = ligne("Copie", normaliser_adresses=True, multiligne=True)
-        self.champ_cci = ligne("Copie cachée", normaliser_adresses=True, multiligne=True)
-        self.champ_sujet = ligne("Sujet", sujet)
+        self.champ_a = ligne(_T('À'), destinataire, normaliser_adresses=True, multiligne=True)
+        self.champ_cc = ligne(_T('Copie'), normaliser_adresses=True, multiligne=True)
+        self.champ_cci = ligne(_T('Copie cachée'), normaliser_adresses=True, multiligne=True)
+        self.champ_sujet = ligne(_T('Sujet'), sujet)
         for champ_destinataire in (self.champ_a, self.champ_cc, self.champ_cci):
             installer_completion_destinataires(champ_destinataire)
 
@@ -34914,37 +34917,37 @@ class FenetreRedaction(QDialog):
         self.combo_taille.currentTextChanged.connect(self._appliquer_taille)
         barre_forme.addWidget(self.combo_taille)
 
-        btn_gras = QPushButton(" Gras ")
+        btn_gras = QPushButton(_T(' Gras '))
         btn_gras.setStyleSheet(STYLE_BOUTON + "QPushButton { font-weight: bold; }")
         btn_gras.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         btn_gras.clicked.connect(lambda: self._executer_commande_editeur("bold"))
         barre_forme.addWidget(btn_gras)
 
-        btn_italique = QPushButton(" Italique ")
+        btn_italique = QPushButton(_T(' Italique '))
         btn_italique.setStyleSheet(STYLE_BOUTON + "QPushButton { font-style: italic; }")
         btn_italique.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         btn_italique.clicked.connect(lambda: self._executer_commande_editeur("italic"))
         barre_forme.addWidget(btn_italique)
 
-        btn_souligne = QPushButton(" Souligné ")
+        btn_souligne = QPushButton(_T(' Souligné '))
         btn_souligne.setStyleSheet(STYLE_BOUTON + "QPushButton { text-decoration: underline; }")
         btn_souligne.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         btn_souligne.clicked.connect(lambda: self._executer_commande_editeur("underline"))
         barre_forme.addWidget(btn_souligne)
 
-        btn_barre = QPushButton(" Barré ")
+        btn_barre = QPushButton(_T(' Barré '))
         btn_barre.setStyleSheet(STYLE_BOUTON + "QPushButton { text-decoration: line-through; }")
         btn_barre.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         btn_barre.clicked.connect(lambda: self._executer_commande_editeur("strikeThrough"))
         barre_forme.addWidget(btn_barre)
 
-        btn_couleur = QPushButton(" Couleur ")
+        btn_couleur = QPushButton(_T(' Couleur '))
         btn_couleur.setStyleSheet(STYLE_BOUTON)
         btn_couleur.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         btn_couleur.clicked.connect(self._choisir_couleur)
         barre_forme.addWidget(btn_couleur)
 
-        btn_emoji = QPushButton(" Émoticônes ")
+        btn_emoji = QPushButton(_T(' Émoticônes '))
         btn_emoji.setStyleSheet(STYLE_BOUTON)
         btn_emoji.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         btn_emoji.clicked.connect(self._ouvrir_boite_emoticones)
@@ -34955,11 +34958,11 @@ class FenetreRedaction(QDialog):
         # Largeur figée sur celle du libellé : pendant le travail, le bouton
         # n'affiche que le pourcentage, qui tient dans cette largeur, et la
         # barre ne déborde pas (la colonne des pièces jointes réduit la place).
-        self.btn_langue = QPushButton(" Langue ")
+        self.btn_langue = QPushButton(_T(' Langue '))
         self.btn_langue.setStyleSheet(STYLE_BOUTON)
         self.btn_langue.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        self.btn_langue.setToolTip("Traduire ou corriger le texte rédigé — sur cet ordinateur "
-                                   "(gratuit) ou avec Claude (en ligne, payant)")
+        self.btn_langue.setToolTip(_T('Traduire ou corriger le texte rédigé — sur cet ordinateur (gratuit) ou avec Claude (en ligne, payant)'
+))
         self.btn_langue.clicked.connect(self._ouvrir_choix_langue)
         self.btn_langue.ensurePolished()
         self.btn_langue.setFixedWidth(self.btn_langue.sizeHint().width())
@@ -34971,11 +34974,11 @@ class FenetreRedaction(QDialog):
         # "Ouvrir un HTML" (27/10/2026, demandé) : remplace le corps par un
         # fichier .html tel quel (la newsletter, envoyée depuis le compte
         # free) — le collage, lui, ne garde que le texte (voir 'paste').
-        btn_ouvrir_html = QPushButton(" Ouvrir un HTML ")
+        btn_ouvrir_html = QPushButton(_T(' Ouvrir un HTML '))
         btn_ouvrir_html.setStyleSheet(STYLE_BOUTON)
         btn_ouvrir_html.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        btn_ouvrir_html.setToolTip("Remplacer le corps du message par un fichier .html "
-                                   "(mise en page et images comprises)")
+        btn_ouvrir_html.setToolTip(_T('Remplacer le corps du message par un fichier .html (mise en page et images comprises)'
+))
         btn_ouvrir_html.clicked.connect(self._ouvrir_fichier_html)
         barre_forme.addWidget(btn_ouvrir_html)
 
@@ -35402,13 +35405,13 @@ class FenetreRedaction(QDialog):
         if choix["action"] == "revenir":
             self.webview.page().runJavaScript("trRevenirRedaction();")
             self._traduction_faite = False
-            self._statut_traduction("Texte d'avant rétabli.", "#80c080")
+            self._statut_traduction(_T("Texte d'avant rétabli."), "#80c080")
             return
         if choix["action"] == "corriger" and choix["moteur"] == "hunspell":
             regler_soulignement_orthographe(choix["soulignement"])
             self._statut_traduction(
-                "Hunspell : fautes soulignées pendant la frappe, clic droit pour corriger."
-                if choix["soulignement"] else "Soulignement des fautes pendant la frappe désactivé.",
+                _T('Hunspell : fautes soulignées pendant la frappe, clic droit pour corriger.')
+                if choix["soulignement"] else _T('Soulignement des fautes pendant la frappe désactivé.'),
                 "#80c080")
             return
         if choix["action"] == "corriger" and choix["moteur"] == "local":
@@ -35422,9 +35425,9 @@ class FenetreRedaction(QDialog):
             else:
                 operation = {"type": "claude_trad", "langue": choix["langue"]}
         else:
-            de, vers = ("fr", "en") if choix["langue"] == "anglais" else ("en", "fr")
+            de, vers = ("fr", "en") if choix["langue"] == _T('anglais') else ("en", "fr")
             operation = {"type": "local", "de": de, "vers": vers}
-        operation.update(bouton=self.btn_langue, libelle=" Langue ")
+        operation.update(bouton=self.btn_langue, libelle=_T(' Langue '))
         self._lancer_operation_redaction(operation)
 
     def _lancer_grammalecte(self):
@@ -35434,8 +35437,8 @@ class FenetreRedaction(QDialog):
         if not grammalecte_installe() and not installer_grammalecte(self):
             return
         self._grammalecte_en_cours = True
-        self._progression_bouton(self.btn_langue, " Langue ", 0)
-        self._statut_traduction("Correction par Grammalecte en cours…")
+        self._progression_bouton(self.btn_langue, _T(' Langue '), 0)
+        self._statut_traduction(_T('Correction par Grammalecte en cours…'))
         self.webview.page().runJavaScript("glCollecterSegments();")
 
     def _sur_evenement_grammalecte(self, type_evenement, donnees):
@@ -35445,18 +35448,18 @@ class FenetreRedaction(QDialog):
             except Exception:
                 segments = []
             if not segments:
-                self._progression_bouton(self.btn_langue, " Langue ", None)
-                self._statut_traduction("Rien à corriger.", "#80c080")
+                self._progression_bouton(self.btn_langue, _T(' Langue '), None)
+                self._statut_traduction(_T('Rien à corriger.'), "#80c080")
                 return
             if detecter_langue_fr_en(" ".join(segments)) == "en":
-                self._progression_bouton(self.btn_langue, " Langue ", None)
-                self._statut_traduction("Grammalecte ne corrige que le français : pour l'anglais, "
-                                        "choisissez Claude.", "#e0a050")
+                self._progression_bouton(self.btn_langue, _T(' Langue '), None)
+                self._statut_traduction(_T("Grammalecte ne corrige que le français : pour l'anglais, choisissez Claude."
+), "#e0a050")
                 return
 
             def rappel(erreurs, erreur):
                 try:
-                    self._progression_bouton(self.btn_langue, " Langue ", None)
+                    self._progression_bouton(self.btn_langue, _T(' Langue '), None)
                     if erreur:
                         self._statut_traduction(erreur, "#e08080")
                         return
@@ -35472,17 +35475,17 @@ class FenetreRedaction(QDialog):
                 return
             nb = bilan.get("nb", 0)
             if bilan.get("perimes"):
-                self._statut_traduction("Texte modifié pendant la correction : relancez Langue → Corriger.")
+                self._statut_traduction(_T('Texte modifié pendant la correction : relancez Langue → Corriger.'))
             elif nb == 0:
-                self._statut_traduction("Grammalecte : aucune faute détectée.", "#80c080")
+                self._statut_traduction(_T('Grammalecte : aucune faute détectée.'), "#80c080")
             else:
-                self._statut_traduction(f"Grammalecte : {nb} faute{'s' if nb > 1 else ''} — "
-                                        "cliquez sur le mot souligné.")
+                self._statut_traduction(_TF('Grammalecte : {0} faute{1} — cliquez sur le mot souligné.', (nb), ('s' if nb > 1 else '')
+))
         elif type_evenement == "ajouter_mot":
             try:
                 ajouter_au_dictionnaire_perso(donnees)
             except Exception as e:
-                self._statut_traduction(f"Dictionnaire personnel non enregistré : {e}", "#e08080")
+                self._statut_traduction(_TF('Dictionnaire personnel non enregistré : {0}', (e)), "#e08080")
 
     def _progression_bouton(self, bouton, libelle, pourcentage):
         """Bouton rempli de gauche à droite du jaune des mails non lus
@@ -35510,9 +35513,9 @@ class FenetreRedaction(QDialog):
             self._progression_bouton(precedente["bouton"], precedente["libelle"], None)
         self._jeton_traduction = getattr(self, "_jeton_traduction", 0) + 1
         self._operation_redaction = operation
-        self._statut_traduction({"local": "Traduction en cours…",
-                                 "claude_trad": "Traduction par Claude en cours…",
-                                 "claude_corr": "Correction par Claude en cours…"}[operation["type"]])
+        self._statut_traduction({"local": _T('Traduction en cours…'),
+                                 "claude_trad": _T('Traduction par Claude en cours…'),
+                                 "claude_corr": _T('Correction par Claude en cours…')}[operation["type"]])
         self._progression_bouton(operation["bouton"], operation["libelle"], 0)
         self.webview.page().runJavaScript(f"trCollecterRedaction({self._jeton_traduction});")
 
@@ -35528,8 +35531,8 @@ class FenetreRedaction(QDialog):
             passages = []
         if not passages:
             self._progression_bouton(bouton, libelle, None)
-            self._statut_traduction("Rien à corriger." if operation["type"] == "claude_corr"
-                                    else "Rien à traduire.", "#80c080")
+            self._statut_traduction(_T('Rien à corriger.') if operation["type"] == "claude_corr"
+                                    else _T('Rien à traduire.'), "#80c080")
             return
 
         def actuel():
@@ -35557,7 +35560,7 @@ class FenetreRedaction(QDialog):
                     return
                 appliquer(traductions)
                 self._statut_traduction(
-                    f"Texte traduit {LANGUES_TRADUCTION[operation['vers']][2]}.", "#80c080")
+                    _TF('Texte traduit {0}.', (LANGUES_TRADUCTION[operation['vers']][2])), "#80c080")
             except RuntimeError:
                 pass  # fenêtre fermée entre-temps
 
@@ -35571,20 +35574,20 @@ class FenetreRedaction(QDialog):
                     return
                 if operation["type"] == "claude_trad":
                     appliquer(fragments)
-                    self._statut_traduction(f"Texte traduit en {operation['langue']} ({bilan}).", "#80c080")
+                    self._statut_traduction(_TF('Texte traduit en {0} ({1}).', (operation['langue']), (bilan)), "#80c080")
                     return
                 dialogue = DialogueCorrectionClaude(passages, fragments, bilan, self)
                 if dialogue.nombre_changements() == 0:
-                    self._statut_traduction(f"Aucune faute trouvée ({bilan}).", "#80c080")
+                    self._statut_traduction(_TF('Aucune faute trouvée ({0}).', (bilan)), "#80c080")
                     return
                 if dialogue.exec() != QDialog.DialogCode.Accepted:
-                    self._statut_traduction("Corrections non appliquées.", "#e0a050")
+                    self._statut_traduction(_T('Corrections non appliquées.'), "#e0a050")
                     return
                 retenus = dialogue.passages_retenus(passages)
                 nb = sum(1 for a, r in zip(passages, retenus) if a != r)
                 appliquer(retenus)
                 self._statut_traduction(
-                    f"{nb} correction{'s' if nb > 1 else ''} appliquée{'s' if nb > 1 else ''} ({bilan}).",
+                    _TF('{0} correction{1} appliquée{2} ({3}).', (nb), ('s' if nb > 1 else ''), ('s' if nb > 1 else ''), (bilan)),
                     "#80c080")
             except RuntimeError:
                 pass  # fenêtre fermée entre-temps
@@ -35609,7 +35612,7 @@ class FenetreRedaction(QDialog):
                 ancien.close()
             except RuntimeError:
                 pass
-        champs = {"À": self.champ_a, "Copie": self.champ_cc, "Copie cachée": self.champ_cci}
+        champs = {_T('À'): self.champ_a, _T('Copie'): self.champ_cc, _T('Copie cachée'): self.champ_cci}
         dlg = DialogueCarnetAdresses(self._parent_courrier, champs_cibles=champs, libelle_cible=libelle)
         self._carnet_destinataires = dlg
         dlg.show()
@@ -35768,7 +35771,7 @@ class FenetreRedaction(QDialog):
                 print(f"[EMOJI-DEBUG] échec lecture dossier {DOSSIER_EMOJIS} : {e}")
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("Émoticônes")
+        dlg.setWindowTitle(_T('Émoticônes'))
         dlg.setStyleSheet("QDialog { background-color: #2a2a2a; }")
         grille = QGridLayout(dlg)
         grille.setSpacing(6)
@@ -35910,12 +35913,12 @@ class FenetreRedaction(QDialog):
         self._brouillon_en_cours = True
         self._fermer_apres_brouillon = fermer_ensuite
         self._activer_boutons_brouillon(False)
-        self._statut_traduction("Enregistrement du brouillon…")
+        self._statut_traduction(_T('Enregistrement du brouillon…'))
         champs = self._etat_champs()
 
         def _suite(corps):
             if corps is None:
-                self._echec_brouillon("le texte du mail n'a pas pu être lu. Cliquez dans le texte puis réessayez")
+                self._echec_brouillon(_T("le texte du mail n'a pas pu être lu. Cliquez dans le texte puis réessayez"))
                 return
             try:
                 msg = self._construire_message_brouillon(corps[0])
@@ -35932,7 +35935,7 @@ class FenetreRedaction(QDialog):
         self._brouillon_en_cours = False
         self._fermer_courrier_ensuite = False
         self._activer_boutons_brouillon(True)
-        self._statut_traduction(f"Brouillon NON enregistré : {motif}", "#e08080")
+        self._statut_traduction(_TF('Brouillon NON enregistré : {0}', (motif)), "#e08080")
 
     def _sur_brouillon_enregistre(self, succes, erreur, infos):
         # infos["ref"] rempli malgré un échec : déposé, seule la suite a raté
@@ -35945,7 +35948,7 @@ class FenetreRedaction(QDialog):
         self._toujours_proposer_brouillon = False
         self._activer_boutons_brouillon(True)
         self._statut_traduction(
-            f"Brouillon enregistré à {datetime.datetime.now().strftime('%H:%M')} (dossier Brouillons).", "#80c080")
+            _TF('Brouillon enregistré à {0} (dossier Brouillons).', (datetime.datetime.now().strftime('%H:%M'))), "#80c080")
         if self._fermer_apres_brouillon:
             self._fermer_sans_question()
         elif self._fermer_courrier_ensuite:
@@ -35954,7 +35957,7 @@ class FenetreRedaction(QDialog):
     def _construire_message_brouillon(self, corps_editeur):
         for chemin in self._fichiers_joints:
             if not os.path.isfile(chemin):
-                raise RuntimeError(f"pièce jointe introuvable : {os.path.basename(chemin)}")
+                raise RuntimeError(_TF('pièce jointe introuvable : {0}', (os.path.basename(chemin))))
 
         def decouper(texte):
             return [a.strip() for a in re.split(r"[;,\n\r]+", texte) if a.strip()]
@@ -36026,14 +36029,14 @@ class FenetreRedaction(QDialog):
                 return
             from PySide6.QtWidgets import QMessageBox
             self._question_fermeture = True
-            boite = QMessageBox(QMessageBox.Question, "Brouillon",
-                                "Ce mail n'est pas envoyé.\nL'enregistrer dans les brouillons ?",
+            boite = QMessageBox(QMessageBox.Question, _T('Brouillon'),
+                                _T("Ce mail n'est pas envoyé.\nL'enregistrer dans les brouillons ?"),
                                 QMessageBox.NoButton, self)
             boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } QLabel { color: white; }" + STYLE_BOUTON)
-            b_oui = boite.addButton("Enregistrer", QMessageBox.AcceptRole)
+            b_oui = boite.addButton(_T('Enregistrer'), QMessageBox.AcceptRole)
             b_oui.setStyleSheet(STYLE_BOUTON_JAUNE)
-            b_non = boite.addButton("Ne pas enregistrer", QMessageBox.DestructiveRole)
-            b_annuler = boite.addButton("Annuler", QMessageBox.RejectRole)
+            b_non = boite.addButton(_T('Ne pas enregistrer'), QMessageBox.DestructiveRole)
+            b_annuler = boite.addButton(_T('Annuler'), QMessageBox.RejectRole)
             boite.setDefaultButton(b_oui)
             boite.setEscapeButton(b_annuler)
             boite.exec()
@@ -36070,7 +36073,7 @@ class FenetreRedaction(QDialog):
             return   # Ctrl+Entrée pendant l'enregistrement du brouillon
         if not self.champ_a.text().strip():
             self.lbl_statut_envoi.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
-            self.lbl_statut_envoi.setText("Renseignez au moins un destinataire (À).")
+            self.lbl_statut_envoi.setText(_T('Renseignez au moins un destinataire (À).'))
             return
         # Vérifier si un délai est configuré
         delai_config = charger_delai_envoi()
@@ -36098,7 +36101,7 @@ class FenetreRedaction(QDialog):
             self._mode_file_attente = heure_envoi
             self._allumer_bouton_envoi(forcer_immediat)
             self.lbl_statut_envoi.setStyleSheet("color: #e0a050; font-family: Verdana; font-size: 11px;")
-            self.lbl_statut_envoi.setText("Mise en file d'attente…")
+            self.lbl_statut_envoi.setText(_T("Mise en file d'attente…"))
             if self._chargement_termine:
                 self._tenter_recuperation_corps()
             else:
@@ -36109,7 +36112,7 @@ class FenetreRedaction(QDialog):
         self._nb_tentatives_envoi = 0
         self._allumer_bouton_envoi(forcer_immediat)
         self.lbl_statut_envoi.setStyleSheet("color: #e0a050; font-family: Verdana; font-size: 11px;")
-        self.lbl_statut_envoi.setText("Envoi en cours…")
+        self.lbl_statut_envoi.setText(_T('Envoi en cours…'))
         if self._chargement_termine:
             self._tenter_recuperation_corps()
         else:
@@ -36162,8 +36165,8 @@ class FenetreRedaction(QDialog):
         self._eteindre_bouton_envoi()
         self.lbl_statut_envoi.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
         self.lbl_statut_envoi.setText(
-            "Le corps du message n'a pas pu être récupéré (rendu bloqué). "
-            "Cliquez dans le corps du mail puis réessayez."
+            _T("Le corps du message n'a pas pu être récupéré (rendu bloqué). Cliquez dans le corps du mail puis réessayez."
+)
         )
 
     def _recevoir_html_courant(self, html):
@@ -36214,8 +36217,8 @@ class FenetreRedaction(QDialog):
         from PySide6.QtWidgets import QFileDialog, QMessageBox
         import re as _re
         dossier = FenetreRedaction._dossier_dernier_html or os.path.expanduser("~")
-        chemin, _ = QFileDialog.getOpenFileName(self, "Ouvrir un HTML", dossier,
-                                                "Pages HTML (*.html *.htm)")
+        chemin, _ = QFileDialog.getOpenFileName(self, _T('Ouvrir un HTML'), dossier,
+                                                _T('Pages HTML (*.html *.htm)'))
         if not chemin:
             return
         FenetreRedaction._dossier_dernier_html = os.path.dirname(chemin)
@@ -36227,21 +36230,21 @@ class FenetreRedaction(QDialog):
             except UnicodeDecodeError:
                 html = brut.decode("cp1252", errors="replace")
         except OSError as e:
-            QMessageBox.warning(self, "Ouvrir un HTML", f"Lecture impossible :\n{e}")
+            QMessageBox.warning(self, _T('Ouvrir un HTML'), _TF('Lecture impossible :\n{0}', (e)))
             return
         corps = _re.search(r"<body[^>]*>(.*)</body>", html, _re.IGNORECASE | _re.DOTALL)
         if corps:
             html = corps.group(1)
         html = _re.sub(r"<script\b.*?</script>", "", html, flags=_re.IGNORECASE | _re.DOTALL)
         if not html.strip():
-            QMessageBox.warning(self, "Ouvrir un HTML", "Ce fichier ne contient rien à afficher.")
+            QMessageBox.warning(self, _T('Ouvrir un HTML'), _T('Ce fichier ne contient rien à afficher.'))
             return
 
         def _remplacer(texte_actuel):
             if (texte_actuel or "").strip() and QMessageBox.question(
-                    self, "Ouvrir un HTML",
-                    "Le corps du message contient déjà du texte.\n"
-                    "Le remplacer par le fichier ?") != QMessageBox.StandardButton.Yes:
+                    self, _T('Ouvrir un HTML'),
+                    _T('Le corps du message contient déjà du texte.\nLe remplacer par le fichier ?'
+)) != QMessageBox.StandardButton.Yes:
                 return
             self.webview.page().runJavaScript(
                 f"document.getElementById('zone-edition').innerHTML = {json.dumps(html)};"
@@ -36254,8 +36257,8 @@ class FenetreRedaction(QDialog):
         """Gros bouton rouge de la colonne : choix de fichiers Windows
         (plusieurs à la fois possible)."""
         from PySide6.QtWidgets import QFileDialog
-        chemins, _ = QFileDialog.getOpenFileNames(self, "Pièces jointes", os.path.expanduser("~"),
-                                                  "Tous les fichiers (*.*)")
+        chemins, _ = QFileDialog.getOpenFileNames(self, _T('Pièces jointes'), os.path.expanduser("~"),
+                                                  _T('Tous les fichiers (*.*)'))
         if chemins:
             self._ajouter_pieces_jointes(chemins)
 
@@ -36316,12 +36319,12 @@ class FenetreRedaction(QDialog):
         self._lbl_apercu_pj = QLabel()
         self._lbl_apercu_pj.setStyleSheet("color: white; font-family: Verdana; font-size: 11px; font-weight: bold;")
         bandeau.addWidget(self._lbl_apercu_pj, 1)
-        btn_windows = QPushButton("  Ouvrir avec Windows  ")
+        btn_windows = QPushButton(_T('  Ouvrir avec Windows  '))
         btn_windows.setStyleSheet(STYLE_BOUTON)
-        btn_windows.setToolTip("Ouvrir le fichier avec son programme habituel")
+        btn_windows.setToolTip(_T('Ouvrir le fichier avec son programme habituel'))
         btn_windows.clicked.connect(lambda: self._ouvrir_pj_compose_windows(self._apercu_pj_chemin))
         bandeau.addWidget(btn_windows)
-        btn_retour = QPushButton("  RETOUR AU MAIL  ")
+        btn_retour = QPushButton(_T('  RETOUR AU MAIL  '))
         btn_retour.setStyleSheet(STYLE_BOUTON)
         btn_retour.clicked.connect(self._fermer_apercu_pj)
         bandeau.addWidget(btn_retour)
@@ -36353,18 +36356,18 @@ class FenetreRedaction(QDialog):
         if os.path.splitext(chemin)[1].lower() in EXTENSIONS_PJ_DANGEREUSES:
             # Un programme ou un script s'EXÉCUTERAIT : pas de ça pour une
             # simple vérification
-            self._statut_pj(f"Pas d'aperçu pour un programme : {os.path.basename(chemin)}")
+            self._statut_pj(_TF("Pas d'aperçu pour un programme : {0}", (os.path.basename(chemin))))
             return
         try:
             os.startfile(chemin)
         except Exception as e:
-            self._statut_pj(f"Impossible d'ouvrir {os.path.basename(chemin)} : {e}")
+            self._statut_pj(_TF("Impossible d'ouvrir {0} : {1}", (os.path.basename(chemin)), (e)))
 
     def _ouvrir_piece_jointe_compose(self, chemin):
         """Clic sur une pastille PJ : aperçu de vérification dans la fenêtre."""
         nom = os.path.basename(chemin)
         if not os.path.isfile(chemin):
-            self._statut_pj(f"Fichier introuvable (déplacé ou supprimé ?) : {nom}")
+            self._statut_pj(_TF('Fichier introuvable (déplacé ou supprimé ?) : {0}', (nom)))
             return
         ext = os.path.splitext(nom)[1].lower()
         if ext not in (self.APERCU_PJ_IMAGES + self.APERCU_PJ_TEXTES + self.APERCU_PJ_DOCUMENTS
@@ -36388,7 +36391,7 @@ class FenetreRedaction(QDialog):
             if self._vue_apercu_pj is not None:
                 self._vue_apercu_pj.hide()
             self._vue_page_web_pj.show()
-            self._lbl_apercu_pj.setText(f"Aperçu : {nom}")
+            self._lbl_apercu_pj.setText(_TF('Aperçu : {0}', (nom)))
             self._lbl_apercu_pj.setToolTip(chemin)
             if self._page_web_pj_chemin != chemin:
                 self._page_web_pj_chemin = chemin
@@ -36406,7 +36409,7 @@ class FenetreRedaction(QDialog):
         # l'ancien aperçu
         self._vue_apercu_pj.setHtml("<html><body style='background:#1e1e1e'></body></html>")
         self._vue_apercu_pj.show()
-        self._lbl_apercu_pj.setText(f"Aperçu : {nom}")
+        self._lbl_apercu_pj.setText(_TF('Aperçu : {0}', (nom)))
         self._lbl_apercu_pj.setToolTip(chemin)
 
         if ext in self.APERCU_PJ_IMAGES:
@@ -36419,13 +36422,13 @@ class FenetreRedaction(QDialog):
                 with open(chemin, "rb") as f:
                     texte = f.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
             except Exception as e:
-                self._afficher_apercu_pj(f"<p class='msg'>Lecture impossible : {html.escape(str(e))}</p>")
+                self._afficher_apercu_pj(_TF("<p class='msg'>Lecture impossible : {0}</p>", (html.escape(str(e)))))
                 return
             self._afficher_apercu_pj(f'<pre class="doc">{html.escape(texte)}</pre>')
             return
 
         # PDF et documents bureautiques : conversion hors du fil de l'interface
-        self._afficher_apercu_pj("<p class='msg'>Préparation de l'aperçu…</p>")
+        self._afficher_apercu_pj(_T("<p class='msg'>Préparation de l'aperçu…</p>"))
         cm = self._parent_courrier
         pages_max = self.APERCU_PJ_PAGES_PDF_MAX
 
@@ -36444,14 +36447,14 @@ class FenetreRedaction(QDialog):
                                 morceaux.append('<img class="page" src="data:image/png;base64,'
                                                 + base64.b64encode(png).decode("ascii") + '">')
                             if nb_pages > pages_max:
-                                morceaux.append(f"<p class='msg'>… {nb_pages - pages_max} page(s) de plus, "
-                                                "non affichées (Ouvrir avec Windows pour tout voir)</p>")
+                                morceaux.append(_TF("<p class='msg'>… {0} page(s) de plus, non affichées (Ouvrir avec Windows pour tout voir)</p>", (nb_pages - pages_max)
+))
                         finally:
                             pdf_fermer(doc)
                         self.termine.emit("".join(morceaux), "")
                         return
                     if cm is None:
-                        self.termine.emit("", "aperçu indisponible")
+                        self.termine.emit("", _T('aperçu indisponible'))
                         return
                     if ext in (".doc", ".docx"):
                         corps = cm._doc_vers_html(chemin)
@@ -36471,8 +36474,8 @@ class FenetreRedaction(QDialog):
             if erreur or not corps:
                 print(f"[APERCU-PJ] {nom} : {erreur or 'conversion vide'}")
                 self._afficher_apercu_pj(
-                    "<p class='msg'>Aperçu impossible pour ce fichier.<br>"
-                    "Cliquez sur « Ouvrir avec Windows » pour le vérifier.</p>")
+                    _T("<p class='msg'>Aperçu impossible pour ce fichier.<br>Cliquez sur « Ouvrir avec Windows » pour le vérifier.</p>"
+))
                 return
             self._afficher_apercu_pj(corps)
 
@@ -36504,7 +36507,7 @@ class FenetreRedaction(QDialog):
                 f.write(page)
             self._vue_apercu_pj.load(QUrl.fromLocalFile(fichier))
         except Exception as e:
-            self._statut_pj(f"Aperçu impossible : {e}")
+            self._statut_pj(_TF('Aperçu impossible : {0}', (e)))
 
     def _fermer_apercu_pj(self):
         """RETOUR AU MAIL : le corps réapparaît tel qu'il était."""
@@ -36543,7 +36546,7 @@ class FenetreRedaction(QDialog):
             nom = os.path.basename(chemin)
             try:
                 taille_o = os.path.getsize(chemin)
-                taille = f"{taille_o // 1024} Ko" if taille_o < 1024 * 1024 else f"{taille_o / (1024 * 1024):.1f} Mo"
+                taille = _TF('{0} Ko', (taille_o // 1024)) if taille_o < 1024 * 1024 else _TF('{0} Mo', f"""{taille_o / (1024 * 1024):.1f}""")
             except Exception:
                 taille = ""
 
@@ -36557,7 +36560,7 @@ class FenetreRedaction(QDialog):
                 " border-radius: 0px; padding: 4px; font-family: Verdana; font-size: 11px; }"
             )
             w_chip.setToolTip((f"{nom}  ({taille})" if taille else nom)
-                              + "\nCliquer pour vérifier le fichier")
+                              + _T('\nCliquer pour vérifier le fichier'))
             # Clic sur la pastille (hors croix rouge) = aperçu du fichier
             # joint pour vérifier que c'est le bon (17/10/2026, demandé par
             # des utilisateurs peu à l'aise avec l'informatique).
@@ -36606,7 +36609,7 @@ class FenetreRedaction(QDialog):
             lbl_retirer = QLabel("X")
             lbl_retirer.setFixedSize(18, 18)
             lbl_retirer.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl_retirer.setToolTip("Retirer cette pièce jointe")
+            lbl_retirer.setToolTip(_T('Retirer cette pièce jointe'))
             lbl_retirer.setCursor(Qt.CursorShape.PointingHandCursor)
             # Toujours visible (pas seulement au survol, à la demande de
             # l'utilisateur le 27/07/2026) — un QPushButton avec un
@@ -36745,7 +36748,7 @@ class FenetreRedaction(QDialog):
             QTimer.singleShot(0, parent._maj_widget_file_envoi)
 
         self.lbl_statut_envoi.setStyleSheet("color: #80e080; font-family: Verdana; font-size: 11px;")
-        self.lbl_statut_envoi.setText("Mail mis en file d'attente.")
+        self.lbl_statut_envoi.setText(_T("Mail mis en file d'attente."))
         QTimer.singleShot(1500, self.accept)
 
     def _construire_message(self, liste_a, liste_cc, sujet, corps_html, brouillon=False):
@@ -36882,7 +36885,7 @@ class FenetreRedaction(QDialog):
         if not liste_a:
             self._eteindre_bouton_envoi()
             self.lbl_statut_envoi.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
-            self.lbl_statut_envoi.setText("Renseignez au moins un destinataire (À).")
+            self.lbl_statut_envoi.setText(_T('Renseignez au moins un destinataire (À).'))
             return
 
         try:
@@ -36947,7 +36950,7 @@ class FenetreRedaction(QDialog):
             self.lbl_statut_envoi.setText("")
             from PySide6.QtWidgets import QMessageBox
             msg_err = QMessageBox(self)
-            msg_err.setWindowTitle("Erreur envoi")
+            msg_err.setWindowTitle(_T('Erreur envoi'))
             msg_err.setText(str(e))
             msg_err.setStyleSheet("QMessageBox { background-color: #2a2a2a; } QLabel { color: white; }" + STYLE_BOUTON)
             msg_err.exec()
@@ -36965,7 +36968,7 @@ class FenetreRedaction(QDialog):
             self.lbl_statut_envoi.setText("")
             from PySide6.QtWidgets import QMessageBox
             msg_err = QMessageBox(self)
-            msg_err.setWindowTitle("Erreur envoi")
+            msg_err.setWindowTitle(_T('Erreur envoi'))
             msg_err.setText(message_erreur)
             msg_err.setStyleSheet("QMessageBox { background-color: #2a2a2a; } QLabel { color: white; }" + STYLE_BOUTON)
             msg_err.exec()
@@ -37129,7 +37132,7 @@ class TelechargeurClicImage(QThread):
                         url_finale = r2.geturl()
                         cd = r2.headers.get('Content-Disposition', '')
                 else:
-                    self.termine.emit("Page intermédiaire sans lien direct trouvé", False)
+                    self.termine.emit(_T('Page intermédiaire sans lien direct trouvé'), False)
                     return
 
             # Déterminer le nom de fichier (Content-Disposition prioritaire, sinon URL)
@@ -37254,19 +37257,19 @@ class GestionnaireMacros(QDialog):
     simulation de frappe clavier comme le faisait l'outil externe."""
 
     LIBELLES_TYPES = {
-        "texte": "Texte",
-        "saut_ligne": "Saut de ligne",
-        "presse_papiers": "Presse-papiers",
+        "texte": _T('Texte'),
+        "saut_ligne": _T('Saut de ligne'),
+        "presse_papiers": _T('Presse-papiers'),
     }
     LIBELLES_DECLENCHEURS = {
-        "nouveau": "Nouveau mail",
-        "repondre": "Répondre au mail sélectionné",
-        "repondre_a_tous": "Répondre à tous",
-        "transferer": "Transférer le mail sélectionné",
-        "renvoyer": "Renvoyer le mail sélectionné",
+        "nouveau": _T('Nouveau mail'),
+        "repondre": _T('Répondre au mail sélectionné'),
+        "repondre_a_tous": _T('Répondre à tous'),
+        "transferer": _T('Transférer le mail sélectionné'),
+        "renvoyer": _T('Renvoyer le mail sélectionné'),
         # Texte pur (07/11/2026, demandé) : aucune fenêtre ouverte, le texte
         # va au curseur du mail en cours de rédaction — voir _lancer_macro
-        "aucun": "Aucun — texte pur, au curseur du mail en cours",
+        "aucun": _T('Aucun — texte pur, au curseur du mail en cours'),
     }
 
     def __init__(self, parent=None):
@@ -37304,7 +37307,7 @@ class GestionnaireMacros(QDialog):
 
         # ── Colonne gauche : liste des macros ──
         colonne_gauche = QVBoxLayout()
-        colonne_gauche.addWidget(QLabel("Macros :"))
+        colonne_gauche.addWidget(QLabel(_T('Macros :')))
         self.liste_macros = QListWidget()
         self.liste_macros.setFixedWidth(200)
         self.liste_macros.currentRowChanged.connect(self._changer_macro)
@@ -37318,10 +37321,10 @@ class GestionnaireMacros(QDialog):
         # ▲/▼ (12/11/2026, demandé) : changent l'ordre des macros, donc
         # l'ordre de leurs boutons dans la barre du bas (après Sauvegarder)
         btn_monter_macro = QPushButton(" ▲ ")
-        btn_monter_macro.setToolTip("Monter la macro sélectionnée")
+        btn_monter_macro.setToolTip(_T('Monter la macro sélectionnée'))
         btn_monter_macro.clicked.connect(lambda: self._deplacer_macro(-1))
         btn_descendre_macro = QPushButton(" ▼ ")
-        btn_descendre_macro.setToolTip("Descendre la macro sélectionnée")
+        btn_descendre_macro.setToolTip(_T('Descendre la macro sélectionnée'))
         btn_descendre_macro.clicked.connect(lambda: self._deplacer_macro(1))
         ligne_btns_macro.addWidget(btn_nouvelle)
         ligne_btns_macro.addWidget(btn_supprimer_macro)
@@ -37335,14 +37338,14 @@ class GestionnaireMacros(QDialog):
         colonne_droite.setSpacing(8)
 
         ligne_nom = QHBoxLayout()
-        ligne_nom.addWidget(QLabel("Nom du bouton :"))
+        ligne_nom.addWidget(QLabel(_T('Nom du bouton :')))
         self.champ_nom = QLineEdit()
         self.champ_nom.textChanged.connect(self._sur_modif_nom)
         ligne_nom.addWidget(self.champ_nom)
         colonne_droite.addLayout(ligne_nom)
 
         ligne_declencheur = QHBoxLayout()
-        ligne_declencheur.addWidget(QLabel("Déclencheur :"))
+        ligne_declencheur.addWidget(QLabel(_T('Déclencheur :')))
         self.combo_declencheur = QComboBox()
         for cle, libelle in self.LIBELLES_DECLENCHEURS.items():
             self.combo_declencheur.addItem(libelle, cle)
@@ -37351,7 +37354,7 @@ class GestionnaireMacros(QDialog):
         ligne_declencheur.addStretch(1)
         colonne_droite.addLayout(ligne_declencheur)
 
-        colonne_droite.addWidget(QLabel("Étapes (exécutées dans l'ordre) :"))
+        colonne_droite.addWidget(QLabel(_T("Étapes (exécutées dans l'ordre) :")))
         self.liste_etapes = QListWidget()
         self.liste_etapes.currentRowChanged.connect(self._sur_changement_etape)
         colonne_droite.addWidget(self.liste_etapes, 1)
@@ -37365,14 +37368,14 @@ class GestionnaireMacros(QDialog):
         barre_forme.setContentsMargins(0, 0, 0, 0)
         self._maj_forme_en_cours = False
         self.combo_police_etape = QComboBox()
-        self.combo_police_etape.addItem("Police par défaut", "")
+        self.combo_police_etape.addItem(_T('Police par défaut'), "")
         for police in ("Verdana", "Arial", "Times New Roman", "Courier New", "Georgia", "Tahoma"):
             self.combo_police_etape.addItem(police, police)
         self.combo_police_etape.setFixedWidth(140)
         self.combo_police_etape.currentIndexChanged.connect(lambda _i: self._sur_modif_forme())
         barre_forme.addWidget(self.combo_police_etape)
         self.combo_taille_etape = QComboBox()
-        self.combo_taille_etape.addItem("Taille", "")
+        self.combo_taille_etape.addItem(_T('Taille'), "")
         for t in ("8", "9", "10", "11", "12", "14", "16", "18", "24", "32"):
             self.combo_taille_etape.addItem(t, t)
         self.combo_taille_etape.setFixedWidth(70)
@@ -37382,10 +37385,10 @@ class GestionnaireMacros(QDialog):
             "QPushButton:checked { background-color: #DAA520; color: black; }")
         self.btns_forme = {}
         for cle, libelle, css in (
-            ("gras", " Gras ", "font-weight: bold;"),
-            ("italique", " Italique ", "font-style: italic;"),
-            ("souligne", " Souligné ", "text-decoration: underline;"),
-            ("barre", " Barré ", "text-decoration: line-through;"),
+            ("gras", _T(' Gras '), "font-weight: bold;"),
+            ("italique", _T(' Italique '), "font-style: italic;"),
+            ("souligne", _T(' Souligné '), "text-decoration: underline;"),
+            ("barre", _T(' Barré '), "text-decoration: line-through;"),
         ):
             b = QPushButton(libelle)
             b.setCheckable(True)
@@ -37394,13 +37397,13 @@ class GestionnaireMacros(QDialog):
             barre_forme.addWidget(b)
             self.btns_forme[cle] = b
         self._couleur_etape = ""
-        self.btn_couleur_etape = QPushButton(" Couleur ")
-        self.btn_couleur_etape.setToolTip("Clic : choisir la couleur du texte\n"
-                                          "« × » à côté : revenir à la couleur par défaut")
+        self.btn_couleur_etape = QPushButton(_T(' Couleur '))
+        self.btn_couleur_etape.setToolTip(_T('Clic : choisir la couleur du texte\n« × » à côté : revenir à la couleur par défaut'
+))
         self.btn_couleur_etape.clicked.connect(self._choisir_couleur_etape)
         barre_forme.addWidget(self.btn_couleur_etape)
         btn_sans_couleur = QPushButton(" × ")
-        btn_sans_couleur.setToolTip("Couleur par défaut")
+        btn_sans_couleur.setToolTip(_T('Couleur par défaut'))
         btn_sans_couleur.clicked.connect(lambda: self._fixer_couleur_etape(""))
         barre_forme.addWidget(btn_sans_couleur)
         colonne_droite.addWidget(conteneur_forme)
@@ -37415,10 +37418,10 @@ class GestionnaireMacros(QDialog):
         ligne_ajout.addWidget(self.combo_type_etape)
 
         self.champ_valeur_etape = QLineEdit()
-        self.champ_valeur_etape.setPlaceholderText("Texte à insérer…")
+        self.champ_valeur_etape.setPlaceholderText(_T('Texte à insérer…'))
         ligne_ajout.addWidget(self.champ_valeur_etape, 1)
 
-        btn_ajouter_etape = QPushButton(" Ajouter ")
+        btn_ajouter_etape = QPushButton(_T(' Ajouter '))
         btn_ajouter_etape.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         btn_ajouter_etape.clicked.connect(self._ajouter_etape)
         ligne_ajout.addWidget(btn_ajouter_etape)
@@ -37428,14 +37431,14 @@ class GestionnaireMacros(QDialog):
 
         # Boutons de gestion des étapes
         ligne_btns_etape = QHBoxLayout()
-        btn_monter = QPushButton(" ▲ Monter ")
+        btn_monter = QPushButton(_T(' ▲ Monter '))
         btn_monter.clicked.connect(lambda: self._deplacer_etape(-1))
-        btn_descendre = QPushButton(" ▼ Descendre ")
+        btn_descendre = QPushButton(_T(' ▼ Descendre '))
         btn_descendre.clicked.connect(lambda: self._deplacer_etape(1))
-        btn_supprimer_etape = QPushButton(" Supprimer l'étape ")
+        btn_supprimer_etape = QPushButton(_T(" Supprimer l'étape "))
         btn_supprimer_etape.clicked.connect(self._supprimer_etape)
         # 18/11/2026 (demandé) : l'étape sélectionnée revient dans la ligne du dessus, Valider la remplace
-        btn_modifier_etape = QPushButton(" Modifier l'étape ")
+        btn_modifier_etape = QPushButton(_T(" Modifier l'étape "))
         btn_modifier_etape.clicked.connect(self._modifier_etape)
         self.liste_etapes.itemDoubleClicked.connect(lambda _i: self._modifier_etape())
         ligne_btns_etape.addWidget(btn_monter)
@@ -37447,12 +37450,12 @@ class GestionnaireMacros(QDialog):
 
         # Boutons globaux
         ligne_bas = QHBoxLayout()
-        btn_sauvegarder = QPushButton(" Sauvegarder ")
+        btn_sauvegarder = QPushButton(_T(' Sauvegarder '))
         btn_sauvegarder.clicked.connect(self._sauvegarder_tout)
-        btn_fermer = QPushButton(" Fermer ")
+        btn_fermer = QPushButton(_T(' Fermer '))
         btn_fermer.clicked.connect(self.accept)
         # Synchro des macros avec COURRIER ADRIEN ANDROID (18/11/2026 ; avant, copie du 02/11/2026)
-        btn_telephone = QPushButton(" Synchro COURRIER ANDROID ")
+        btn_telephone = QPushButton(_T(' Synchro COURRIER ANDROID '))
         btn_telephone.clicked.connect(self._copier_vers_telephone)
         # 18/11/2026 (demandé) : Synchro et Sauvegarder à gauche, Fermer seul à droite
         ligne_bas.addWidget(btn_telephone)
@@ -37498,7 +37501,7 @@ class GestionnaireMacros(QDialog):
 
     def _nouvelle_macro(self):
         nouvel_id = f"macro_{uuid.uuid4().hex[:8]}"
-        macro = {"id": nouvel_id, "nom": "NOUVELLE MACRO", "declencheur": "repondre", "etapes": []}
+        macro = {"id": nouvel_id, "nom": _T('NOUVELLE MACRO'), "declencheur": "repondre", "etapes": []}
         self.donnees.setdefault("macros", []).append(macro)
         self._charger_liste_macros()
         self.liste_macros.setCurrentRow(len(self.donnees["macros"]) - 1)
@@ -37509,8 +37512,8 @@ class GestionnaireMacros(QDialog):
             return
         from PySide6.QtWidgets import QMessageBox
         rep = QMessageBox.question(
-            self, "Supprimer la macro",
-            f"Supprimer la macro « {macro.get('nom', '')} » et son bouton ?",
+            self, _T('Supprimer la macro'),
+            _TF('Supprimer la macro « {0} » et son bouton ?', (macro.get('nom', ''))),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No
         )
         if rep != QMessageBox.StandardButton.Yes:
@@ -37554,11 +37557,11 @@ class GestionnaireMacros(QDialog):
     def _resume_etape(self, etape):
         type_etape = etape.get("type")
         if type_etape == "texte":
-            return f"Texte : « {etape.get('valeur', '')} »"
+            return _TF('Texte : « {0} »', (etape.get('valeur', '')))
         if type_etape == "saut_ligne":
-            return "↵ Saut de ligne"
+            return _T('↵ Saut de ligne')
         if type_etape == "presse_papiers":
-            return "[Presse-papiers]"
+            return _T('[Presse-papiers]')
         return type_etape
 
     def _charger_liste_etapes(self):
@@ -37680,7 +37683,7 @@ class GestionnaireMacros(QDialog):
         macro = self._macro_courante()
         if macro is None:
             from PySide6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "Macro", "Créez ou sélectionnez d'abord une macro.")
+            QMessageBox.information(self, "Macro", _T("Créez ou sélectionnez d'abord une macro."))
             return
         type_etape = self.combo_type_etape.currentData()
         if type_etape == "texte":
@@ -37717,12 +37720,12 @@ class GestionnaireMacros(QDialog):
         self.combo_type_etape.setCurrentIndex(max(i, 0))
         self.champ_valeur_etape.setText(etape.get("valeur", "") if etape.get("type") == "texte" else "")
         self._etape_en_modification = ligne
-        self.btn_ajouter_etape.setText(" Valider ")
+        self.btn_ajouter_etape.setText(_T(' Valider '))
         self.champ_valeur_etape.setFocus()
 
     def _fin_modification_etape(self):
         self._etape_en_modification = -1
-        self.btn_ajouter_etape.setText(" Ajouter ")
+        self.btn_ajouter_etape.setText(_T(' Ajouter '))
 
     def _supprimer_etape(self):
         macro = self._macro_courante()
@@ -37748,7 +37751,7 @@ class GestionnaireMacros(QDialog):
     def _sauvegarder_tout(self):
         sauvegarder_macros(self.donnees)
         from PySide6.QtWidgets import QMessageBox
-        QMessageBox.information(self, "Macros", "Macros sauvegardées.")
+        QMessageBox.information(self, "Macros", _T('Macros sauvegardées.'))
 
     def _copier_vers_telephone(self):
         """Synchro COURRIER ANDROID (18/11/2026, avant : copie) : ce qui est à l'écran est enregistré,
@@ -37798,7 +37801,7 @@ class GestionnaireModeles(QDialog):
         self.setProperty("centrer_ecran", True)  # centrée à l'ouverture (centrer_fenetre_ecran)
         self._parent_courrier = parent
         self.client_mail = client_mail
-        self.setWindowTitle("MODÈLES")
+        self.setWindowTitle(_T('MODÈLES'))
         self.setWindowFlags(
             Qt.WindowType.Window |
             Qt.WindowType.WindowTitleHint |
@@ -37854,7 +37857,7 @@ class GestionnaireModeles(QDialog):
         lay_compte = QHBoxLayout(bloc_compte)
         lay_compte.setContentsMargins(0, 0, 20, 0)
         lay_compte.setSpacing(8)
-        lbl_compte = QLabel("Compte :")
+        lbl_compte = QLabel(_T('Compte :'))
         lay_compte.addWidget(lbl_compte)
         self.combo_compte = QComboBox()
         for nom_affiche, adresse in self._comptes_affiches:
@@ -37869,9 +37872,9 @@ class GestionnaireModeles(QDialog):
         lay_compte.addWidget(self.combo_compte)
         barre_haut.addWidget(bloc_compte)
 
-        self.btn_onglet_nouveau = QPushButton(" Nouveau message ")
+        self.btn_onglet_nouveau = QPushButton(_T(' Nouveau message '))
         self.btn_onglet_nouveau.clicked.connect(lambda: self._changer_onglet("nouveau"))
-        self.btn_onglet_reponse = QPushButton(" Réponse / Transfert ")
+        self.btn_onglet_reponse = QPushButton(_T(' Réponse / Transfert '))
         self.btn_onglet_reponse.clicked.connect(lambda: self._changer_onglet("reponse"))
         barre_haut.addWidget(self.btn_onglet_nouveau)
         barre_haut.addWidget(self.btn_onglet_reponse)
@@ -37882,14 +37885,14 @@ class GestionnaireModeles(QDialog):
         # sa place naturelle est à côté des deux boutons d'onglet, pas dans
         # le groupe d'actions à droite. Copie toujours Nouveau message vers
         # Réponse / Transfert (voir _copier_autre_modele, corrigé le 13/10/2026).
-        btn_copier_autre = QPushButton(" Dupliquer le modèle nouveau message ")
+        btn_copier_autre = QPushButton(_T(' Dupliquer le modèle nouveau message '))
         btn_copier_autre.setStyleSheet(STYLE_BOUTON)
         btn_copier_autre.clicked.connect(self._copier_autre_modele)
         barre_haut.addWidget(btn_copier_autre)
 
         # Copier vers un autre compte (03/10/2026, demandé par l'utilisateur) :
         # évite de refaire à la main un modèle déjà construit pour un compte.
-        btn_copier_compte = QPushButton(" Copier vers un autre compte ")
+        btn_copier_compte = QPushButton(_T(' Copier vers un autre compte '))
         btn_copier_compte.setStyleSheet(STYLE_BOUTON)
         btn_copier_compte.clicked.connect(self._copier_vers_autre_compte)
         barre_haut.addWidget(btn_copier_compte)
@@ -37899,7 +37902,7 @@ class GestionnaireModeles(QDialog):
         # (compte + emplacement courants) et l'enregistre tout de suite sur
         # disque, sans attendre un clic sur Sauvegarder — cohérent avec la
         # sauvegarde silencieuse déjà en place à la fermeture de la fenêtre.
-        btn_supprimer_modele = QPushButton(" Supprimer ce modèle ")
+        btn_supprimer_modele = QPushButton(_T(' Supprimer ce modèle '))
         btn_supprimer_modele.setStyleSheet(STYLE_BOUTON)
         btn_supprimer_modele.clicked.connect(self._supprimer_modele_courant)
         barre_haut.addWidget(btn_supprimer_modele)
@@ -37927,17 +37930,17 @@ class GestionnaireModeles(QDialog):
         barre_forme.addWidget(self.combo_taille)
 
         for label, commande, style_extra in [
-            (" Gras ", "bold", "font-weight: bold;"),
-            (" Italique ", "italic", "font-style: italic;"),
-            (" Souligné ", "underline", "text-decoration: underline;"),
-            (" Barré ", "strikeThrough", "text-decoration: line-through;"),
+            (_T(' Gras '), "bold", "font-weight: bold;"),
+            (_T(' Italique '), "italic", "font-style: italic;"),
+            (_T(' Souligné '), "underline", "text-decoration: underline;"),
+            (_T(' Barré '), "strikeThrough", "text-decoration: line-through;"),
         ]:
             btn = QPushButton(label)
             btn.setStyleSheet(STYLE_BOUTON + f"QPushButton {{ {style_extra} }}")
             btn.clicked.connect(lambda checked=False, c=commande: self._executer_commande_editeur(c))
             barre_forme.addWidget(btn)
 
-        btn_couleur = QPushButton(" Couleur ")
+        btn_couleur = QPushButton(_T(' Couleur '))
         btn_couleur.setStyleSheet(STYLE_BOUTON)
         btn_couleur.clicked.connect(self._choisir_couleur)
         barre_forme.addWidget(btn_couleur)
@@ -37949,12 +37952,12 @@ class GestionnaireModeles(QDialog):
 
         # Bouton Lien (03/12/2026, demandé : un lien collé restait en texte
         # brut dans le modèle, le collage étant normalisé en texte simple).
-        btn_lien = QPushButton(" Lien ")
+        btn_lien = QPushButton(_T(' Lien '))
         btn_lien.setStyleSheet(STYLE_BOUTON)
         btn_lien.clicked.connect(self._inserer_lien)
         barre_forme.addWidget(btn_lien)
 
-        btn_separateur = QPushButton(" Séparateur ")
+        btn_separateur = QPushButton(_T(' Séparateur '))
         btn_separateur.setStyleSheet(STYLE_BOUTON)
         btn_separateur.clicked.connect(self._inserer_separateur)
         barre_forme.addWidget(btn_separateur)
@@ -37963,7 +37966,7 @@ class GestionnaireModeles(QDialog):
         # même temps que le déplacement de "Copier l'autre modèle"
         # ci-dessus) — à sa place logique avec les autres boutons
         # d'insertion (Image, Séparateur) plutôt que dans la ligne du haut.
-        btn_curseur = QPushButton(" Curseur ")
+        btn_curseur = QPushButton(_T(' Curseur '))
         btn_curseur.setStyleSheet(STYLE_BOUTON)
         btn_curseur.clicked.connect(self._inserer_curseur)
         barre_forme.addWidget(btn_curseur)
@@ -37980,9 +37983,9 @@ class GestionnaireModeles(QDialog):
         layout.addWidget(self.webview, 1)
 
         self.lbl_statut = QLabel(
-            "Le bouton Image insère une image (avec un lien optionnel). "
-            "Le bouton Lien rend cliquable le texte sélectionné. "
-            "Le bouton Curseur marque où placer le curseur à l'ouverture d'un message basé sur ce modèle."
+            _T("Le bouton Image insère une image (avec un lien optionnel). Le bouton Lien rend cliquable le texte sélectionné. Le bouton Curseur marque où placer le curseur à l'ouverture d'un message basé sur ce modèle."
+
+)
         )
         self.lbl_statut.setWordWrap(True)
         layout.addWidget(self.lbl_statut)
@@ -37998,16 +38001,16 @@ class GestionnaireModeles(QDialog):
         ligne_bas = QHBoxLayout()
         # Synchro des modèles avec COURRIER ADRIEN ANDROID (18/11/2026 ; avant, copie du 02/11/2026)
         # 18/11/2026 (demandé) : Synchro seule à gauche, Sauvegarder et Fermer à droite
-        btn_telephone = QPushButton(" Synchro COURRIER ANDROID ")
+        btn_telephone = QPushButton(_T(' Synchro COURRIER ANDROID '))
         btn_telephone.setStyleSheet(STYLE_BOUTON)
         btn_telephone.clicked.connect(self._copier_vers_telephone)
         ligne_bas.addWidget(btn_telephone)
         ligne_bas.addStretch(1)
-        self.btn_sauvegarder = QPushButton(" Sauvegarder ")
+        self.btn_sauvegarder = QPushButton(_T(' Sauvegarder '))
         self.btn_sauvegarder.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         self.btn_sauvegarder.clicked.connect(self._sauvegarder_tout)
         ligne_bas.addWidget(self.btn_sauvegarder)
-        btn_fermer = QPushButton("  Fermer  ")
+        btn_fermer = QPushButton(_T('  Fermer  '))
         btn_fermer.setStyleSheet(STYLE_BOUTON)
         btn_fermer.clicked.connect(self.close)
         ligne_bas.addWidget(btn_fermer)
@@ -38028,9 +38031,9 @@ class GestionnaireModeles(QDialog):
 
     def _html_chip_curseur(self):
         return (
-            '<span class="marqueur-curseur" contenteditable="false" '
-            'style="background:#A52A2A;color:#fff;padding:2px 8px;border-radius:3px;'
-            'font-family:Verdana;font-size:10px;white-space:nowrap;">Curseur</span>&nbsp;'
+            _T('<span class="marqueur-curseur" contenteditable="false" style="background:#A52A2A;color:#fff;padding:2px 8px;border-radius:3px;font-family:Verdana;font-size:10px;white-space:nowrap;">Curseur</span>&nbsp;'
+
+)
         )
 
     def _creer_editeur_web(self):
@@ -38222,8 +38225,8 @@ class GestionnaireModeles(QDialog):
         from PySide6.QtWidgets import QFileDialog, QInputDialog
         url_distante, ok = QInputDialog.getText(
             self, "Image",
-            "Lien direct vers une image déjà en ligne "
-            "(laissez vide pour choisir un fichier sur votre disque) :"
+            _T('Lien direct vers une image déjà en ligne (laissez vide pour choisir un fichier sur votre disque) :'
+)
         )
         if not ok:
             return
@@ -38231,7 +38234,7 @@ class GestionnaireModeles(QDialog):
             balise_img = f'<img src="{url_distante.strip()}" style="border:0;">'
         else:
             chemin, _ = QFileDialog.getOpenFileName(
-                self, "Choisir une image", "", "Images (*.png *.jpg *.jpeg *.gif *.bmp)"
+                self, _T('Choisir une image'), "", "Images (*.png *.jpg *.jpeg *.gif *.bmp)"
             )
             if not chemin:
                 return
@@ -38247,8 +38250,8 @@ class GestionnaireModeles(QDialog):
             balise_img = f'<img src="data:image/{type_mime};base64,{b64}" style="border:0;">'
 
         lien, ok = QInputDialog.getText(
-            self, "Lien (facultatif)",
-            "Lien à ouvrir si on clique sur l'image (laisser vide si aucun) :"
+            self, _T('Lien (facultatif)'),
+            _T("Lien à ouvrir si on clique sur l'image (laisser vide si aucun) :")
         )
         if ok and lien.strip():
             balise_img = f'<a href="{lien.strip()}">{balise_img}</a>'
@@ -38285,9 +38288,9 @@ class GestionnaireModeles(QDialog):
         if re.match(r'(?i)^(https?://|www\.|mailto:)\S+$', selection):
             proposition = selection
         adresse, ok = QInputDialog.getText(
-            self, "Lien",
-            "Adresse du lien (https://…) :" + (
-                "" if selection else "\n(aucun texte sélectionné : l'adresse sera insérée telle quelle)"),
+            self, _T('Lien'),
+            _T('Adresse du lien (https://…) :') + (
+                "" if selection else _T("\n(aucun texte sélectionné : l'adresse sera insérée telle quelle)")),
             text=proposition,
         )
         adresse = (adresse or "").strip()
@@ -38356,7 +38359,7 @@ class GestionnaireModeles(QDialog):
         def _boite(icone, texte):
             boite = QMessageBox(self)
             boite.setIcon(icone)
-            boite.setWindowTitle("Dupliquer le modèle")
+            boite.setWindowTitle(_T('Dupliquer le modèle'))
             boite.setText(texte)
             boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
                                 "QLabel { color: white; }" + STYLE_BOUTON)
@@ -38364,14 +38367,14 @@ class GestionnaireModeles(QDialog):
 
         if _vide(source):
             _boite(QMessageBox.Icon.Information,
-                   "Le modèle Nouveau message de ce compte est vide : rien à dupliquer.").exec()
+                   _T('Le modèle Nouveau message de ce compte est vide : rien à dupliquer.')).exec()
             return
         if not _vide(actuel) and actuel != source:
             boite = _boite(QMessageBox.Icon.Question,
-                           "Le modèle Réponse / Transfert de ce compte n'est pas vide.\n\n"
-                           "Le remplacer par une copie du modèle Nouveau message ?")
-            b_remplacer = boite.addButton("Remplacer", QMessageBox.ButtonRole.AcceptRole)
-            boite.addButton("Annuler", QMessageBox.ButtonRole.RejectRole)
+                           _T("Le modèle Réponse / Transfert de ce compte n'est pas vide.\n\nLe remplacer par une copie du modèle Nouveau message ?"
+))
+            b_remplacer = boite.addButton(_T('Remplacer'), QMessageBox.ButtonRole.AcceptRole)
+            boite.addButton(_T('Annuler'), QMessageBox.ButtonRole.RejectRole)
             boite.exec()
             if boite.clickedButton() is not b_remplacer:
                 return
@@ -38383,8 +38386,8 @@ class GestionnaireModeles(QDialog):
         else:
             self._appliquer_onglet("reponse")
         self.lbl_statut.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
-        self.lbl_statut.setText("Modèle Nouveau message copié dans Réponse / Transfert. "
-                                "Cliquez sur Sauvegarder pour l'enregistrer.")
+        self.lbl_statut.setText(_T("Modèle Nouveau message copié dans Réponse / Transfert. Cliquez sur Sauvegarder pour l'enregistrer."
+))
 
     def _copier_vers_autre_compte(self):
         """Copie les modèles du compte affiché vers un ou plusieurs autres
@@ -38402,14 +38405,14 @@ class GestionnaireModeles(QDialog):
         modeles_source = self.donnees.get(source, {})
 
         dlg = QDialog(self)
-        dlg.setWindowTitle("Copier vers un autre compte")
+        dlg.setWindowTitle(_T('Copier vers un autre compte'))
         dlg.setMinimumWidth(380)
         dlg.setStyleSheet(self.styleSheet() + """
             QListWidget { background-color: #1e1e1e; color: white; border: 1px solid #5a5a5a; }
             QCheckBox { color: white; spacing: 8px; }
         """)
         lay = QVBoxLayout(dlg)
-        lay.addWidget(QLabel(f"Copier les modèles de « {nom_source} » vers :"))
+        lay.addWidget(QLabel(_TF('Copier les modèles de « {0} » vers :', (nom_source))))
 
         liste = QListWidget()
         for nom_affiche, adresse in self._comptes_affiches:
@@ -38440,9 +38443,9 @@ class GestionnaireModeles(QDialog):
         liste.itemClicked.connect(_sur_clic_compte)
         lay.addWidget(liste, 1)
 
-        lay.addWidget(QLabel("Modèles à copier :"))
-        chk_nouveau = QCheckBox("Nouveau message")
-        chk_reponse = QCheckBox("Réponse / Transfert")
+        lay.addWidget(QLabel(_T('Modèles à copier :')))
+        chk_nouveau = QCheckBox(_T('Nouveau message'))
+        chk_reponse = QCheckBox(_T('Réponse / Transfert'))
         chk_nouveau.setChecked(bool(modeles_source.get("nouveau")))
         chk_reponse.setChecked(bool(modeles_source.get("reponse")))
         lay.addWidget(chk_nouveau)
@@ -38450,8 +38453,8 @@ class GestionnaireModeles(QDialog):
 
         ligne = QHBoxLayout()
         ligne.addStretch(1)
-        btn_ok = QPushButton("  Copier  ")
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_ok = QPushButton(_T('  Copier  '))
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_ok.clicked.connect(dlg.accept)
         btn_annuler.clicked.connect(dlg.reject)
         ligne.addWidget(btn_ok)
@@ -38470,7 +38473,7 @@ class GestionnaireModeles(QDialog):
                         if chk.isChecked()]
         if not destinations or not emplacements:
             self.lbl_statut.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
-            self.lbl_statut.setText("Rien n'a été copié (aucun compte ou aucun modèle coché).")
+            self.lbl_statut.setText(_T("Rien n'a été copié (aucun compte ou aucun modèle coché)."))
             return
 
         # Prévenir avant d'écraser un modèle existant non vide
@@ -38478,9 +38481,9 @@ class GestionnaireModeles(QDialog):
                    if any(self.donnees.get(adr, {}).get(e) for e in emplacements)]
         if ecrases:
             reponse = QMessageBox.question(
-                self, "Remplacer des modèles existants",
-                "Ces comptes ont déjà un modèle qui sera remplacé :\n\n"
-                + "\n".join(f"  • {n}" for n in ecrases) + "\n\nContinuer ?",
+                self, _T('Remplacer des modèles existants'),
+                _T('Ces comptes ont déjà un modèle qui sera remplacé :\n\n')
+                + "\n".join(f"  • {n}" for n in ecrases) + _T('\n\nContinuer ?'),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No
             )
@@ -38494,7 +38497,7 @@ class GestionnaireModeles(QDialog):
         self._enregistrer_modifies()
         self.lbl_statut.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
         self.lbl_statut.setText(
-            f"Modèles copiés vers : {', '.join(n for n, _a in destinations)}.")
+            _TF('Modèles copiés vers : {0}.', (', '.join(n for n, _a in destinations))))
 
     def _supprimer_modele_courant(self):
         """Vide le modèle affiché (compte + emplacement courants) — aucun
@@ -38506,12 +38509,12 @@ class GestionnaireModeles(QDialog):
             return
         from PySide6.QtWidgets import QMessageBox
         nom_compte = self.combo_compte.currentText()
-        nom_emplacement = ("Nouveau message" if self.emplacement_courant == "nouveau"
-                            else "Réponse / Transfert")
+        nom_emplacement = (_T('Nouveau message') if self.emplacement_courant == "nouveau"
+                            else _T('Réponse / Transfert'))
         reponse = QMessageBox.question(
-            self, "Supprimer ce modèle",
-            f"Supprimer le modèle « {nom_emplacement} » du compte « {nom_compte} » ?\n"
-            "Cette action ne peut pas être annulée.",
+            self, _T('Supprimer ce modèle'),
+            _TF('Supprimer le modèle « {0} » du compte « {1} » ?\nCette action ne peut pas être annulée.', (nom_emplacement), (nom_compte)
+),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No
         )
@@ -38524,7 +38527,7 @@ class GestionnaireModeles(QDialog):
         self._enregistrer_modifies()
         self._prendre_reference()
         self.lbl_statut.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
-        self.lbl_statut.setText(f"Modèle « {nom_emplacement} » supprimé.")
+        self.lbl_statut.setText(_TF('Modèle « {0} » supprimé.', (nom_emplacement)))
 
     def _sur_changement_compte(self, index):
         nouvelle_adresse = self.combo_compte.itemData(index)
@@ -38555,9 +38558,9 @@ class GestionnaireModeles(QDialog):
             self._prendre_reference()
         self.lbl_statut.setStyleSheet("color: #aaaaaa; font-family: Verdana; font-size: 11px;")
         self.lbl_statut.setText(
-            "Le bouton Image insère une image (avec un lien optionnel). "
-            "Le bouton Lien rend cliquable le texte sélectionné. "
-            "Le bouton Curseur marque où placer le curseur à l'ouverture d'un message basé sur ce modèle."
+            _T("Le bouton Image insère une image (avec un lien optionnel). Le bouton Lien rend cliquable le texte sélectionné. Le bouton Curseur marque où placer le curseur à l'ouverture d'un message basé sur ce modèle."
+
+)
         )
 
     def _capturer_puis(self, callback):
@@ -38591,7 +38594,7 @@ class GestionnaireModeles(QDialog):
         # les dernières données connues plutôt que de bloquer indéfiniment
         # le changement d'onglet ou la fermeture de la fenêtre.
         self.lbl_statut.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
-        self.lbl_statut.setText("Les toutes dernières modifications n'ont pas pu être récupérées.")
+        self.lbl_statut.setText(_T("Les toutes dernières modifications n'ont pas pu être récupérées."))
         callback = self._callback_en_attente_capture
         self._callback_en_attente_capture = None
         callback()
@@ -38619,7 +38622,7 @@ class GestionnaireModeles(QDialog):
     def _ecrire_sur_disque(self):
         self._enregistrer_modifies()
         self.lbl_statut.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
-        self.lbl_statut.setText("Modèles sauvegardés.")
+        self.lbl_statut.setText(_T('Modèles sauvegardés.'))
 
     def _copier_vers_telephone(self):
         """Synchro COURRIER ANDROID (18/11/2026, avant : copie) des modèles, après la sauvegarde de ce
@@ -38853,7 +38856,7 @@ class FenetrePhotosIntrouvables(QWidget):
         self._compte = compte
         noms = charger_noms_comptes()
         nom_compte = noms.get(compte["adresse"]) or compte.get("nom") or compte["adresse"]
-        self.setWindowTitle(f"Photos introuvables — {nom_compte}")
+        self.setWindowTitle(_TF('Photos introuvables — {0}', (nom_compte)))
         self.setStyleSheet(STYLE_GLOBAL + """
             QTableWidget { background-color: #1e1e1e; color: #dddddd; gridline-color: #3a3a3a;
                            font-family: Verdana; font-size: 11px; border: none; }
@@ -38874,15 +38877,15 @@ class FenetrePhotosIntrouvables(QWidget):
         for affiche, brut in (tuples_map or []):
             noms_dossiers[brut.replace("/", "_").replace("\\", "_").replace('"', '')] = affiche
         entete = QLabel(
-            f"{len(mails)} mail(s) affiché(s) sans certaines photos : elles ne sont plus "
-            f"disponibles chez l'expéditeur (le reste du mail est intact).\n"
-            f"Double-cliquez sur un mail pour l'ouvrir dans COURRIER — sélection multiple "
-            f"(Maj, Ctrl, Ctrl+A) puis Suppr pour supprimer.")
+            _TF("{0} mail(s) affiché(s) sans certaines photos : elles ne sont plus disponibles chez l'expéditeur (le reste du mail est intact).\nDouble-cliquez sur un mail pour l'ouvrir dans COURRIER — sélection multiple (Maj, Ctrl, Ctrl+A) puis Suppr pour supprimer.", (len(mails))
+
+
+))
         entete.setWordWrap(True)
         entete.setStyleSheet("color: white; padding-bottom: 6px;")
         couche.addWidget(entete)
         table = QTableWidget(0, 5)
-        table.setHorizontalHeaderLabels(("Date", "Dossier", "Expéditeur", "Sujet", "Photos"))
+        table.setHorizontalHeaderLabels(("Date", _T('Dossier'), _T('Expéditeur'), _T('Sujet'), "Photos"))
         table.verticalHeader().setVisible(False)
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
@@ -38919,7 +38922,7 @@ class FenetrePhotosIntrouvables(QWidget):
                 horodatage = 0
             nom_dossier = noms_dossiers.get(dossier_safe) or _nom_dossier_lisible(dossier_safe)
             lignes.append((horodatage, nom_dossier, info.get("de", "") or "?",
-                           info.get("sujet", "") or "(sans sujet)", len(set(etat.get("urls", []))),
+                           info.get("sujet", "") or _T('(sans sujet)'), len(set(etat.get("urls", []))),
                            dossier_safe, uid))
         lignes.sort(reverse=True)
         table.setRowCount(len(lignes))
@@ -38945,14 +38948,14 @@ class FenetrePhotosIntrouvables(QWidget):
         self._table = table
         self._entete = entete
         ligne_bas = QHBoxLayout()
-        self._btn_supprimer = QPushButton("  Supprimer la sélection  ")
+        self._btn_supprimer = QPushButton(_T('  Supprimer la sélection  '))
         self._btn_supprimer.setStyleSheet(STYLE_BOUTON)
-        self._btn_supprimer.setToolTip("Touche Suppr : même effet. Sélection multiple : Maj, Ctrl, Ctrl+A")
+        self._btn_supprimer.setToolTip(_T('Touche Suppr : même effet. Sélection multiple : Maj, Ctrl, Ctrl+A'))
         self._btn_supprimer.clicked.connect(self._supprimer_selection)
         self._btn_supprimer.setEnabled(False)
         ligne_bas.addWidget(self._btn_supprimer)
         ligne_bas.addStretch(1)
-        btn_fermer = QPushButton("  Fermer  ")
+        btn_fermer = QPushButton(_T('  Fermer  '))
         btn_fermer.setStyleSheet(STYLE_BOUTON)
         btn_fermer.clicked.connect(self.close)
         ligne_bas.addWidget(btn_fermer)
@@ -38977,7 +38980,7 @@ class FenetrePhotosIntrouvables(QWidget):
     def _maj_bouton_supprimer(self):
         n = len(self._lignes_selectionnees())
         self._btn_supprimer.setEnabled(n > 0)
-        self._btn_supprimer.setText(f"  Supprimer la sélection ({n})  " if n else "  Supprimer la sélection  ")
+        self._btn_supprimer.setText(_TF('  Supprimer la sélection ({0})  ', (n)) if n else _T('  Supprimer la sélection  '))
 
     def _supprimer_selection(self):
         """Suppression des mails sélectionnés, après confirmation (10/10/2026,
@@ -38992,26 +38995,26 @@ class FenetrePhotosIntrouvables(QWidget):
         definitifs = [c for c in choix if _est_dossier_corbeille(c[2]) or _est_dossier_corbeille(c[0])]
         gmail_tous = [c for c in choix if _est_tous_les_messages_gmail(c[2]) or _est_tous_les_messages_gmail(c[0])]
         n = len(choix)
-        texte = f"Supprimer {n} mail(s) ?"
+        texte = _TF('Supprimer {0} mail(s) ?', (n))
         details = []
         if n - len(definitifs):
-            details.append(f"• {n - len(definitifs)} mail(s) iront dans la Corbeille.")
+            details.append(_TF('• {0} mail(s) iront dans la Corbeille.', (n - len(definitifs))))
         if definitifs:
-            details.append(f"• {len(definitifs)} mail(s) sont déjà dans la Corbeille ou les "
-                           f"indésirables : ils seront EFFACÉS DÉFINITIVEMENT.")
+            details.append(_TF('• {0} mail(s) sont déjà dans la Corbeille ou les indésirables : ils seront EFFACÉS DÉFINITIVEMENT.', (len(definitifs))
+))
         if gmail_tous:
-            details.append(f"• Gmail : {len(gmail_tous)} mail(s) de « Tous les messages » "
-                           f"disparaîtront aussi de la Boîte de réception et des Envoyés "
-                           f"(chez Gmail, c'est le même mail).")
+            details.append(_TF("• Gmail : {0} mail(s) de « Tous les messages » disparaîtront aussi de la Boîte de réception et des Envoyés (chez Gmail, c'est le même mail).", (len(gmail_tous))
+
+))
         boite = QMessageBox(self)
-        boite.setWindowTitle("Supprimer")
+        boite.setWindowTitle(_T('Supprimer'))
         boite.setIcon(QMessageBox.Icon.Warning if definitifs else QMessageBox.Icon.Question)
         boite.setText(texte)
         boite.setInformativeText("\n".join(details))
         boite.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         boite.setDefaultButton(QMessageBox.StandardButton.No)
-        boite.button(QMessageBox.StandardButton.Yes).setText("Supprimer")
-        boite.button(QMessageBox.StandardButton.No).setText("Annuler")
+        boite.button(QMessageBox.StandardButton.Yes).setText(_T('Supprimer'))
+        boite.button(QMessageBox.StandardButton.No).setText(_T('Annuler'))
         if boite.exec() != QMessageBox.StandardButton.Yes:
             return
         groupes = {}
@@ -39022,10 +39025,10 @@ class FenetrePhotosIntrouvables(QWidget):
             self._table.removeRow(r)
         restants = self._table.rowCount()
         self._entete.setText(
-            f"{restants} mail(s) affiché(s) sans certaines photos : elles ne sont plus "
-            f"disponibles chez l'expéditeur (le reste du mail est intact).\n"
-            f"Double-cliquez sur un mail pour l'ouvrir dans COURRIER — sélection multiple "
-            f"(Maj, Ctrl, Ctrl+A) puis Suppr pour supprimer.")
+            _TF("{0} mail(s) affiché(s) sans certaines photos : elles ne sont plus disponibles chez l'expéditeur (le reste du mail est intact).\nDouble-cliquez sur un mail pour l'ouvrir dans COURRIER — sélection multiple (Maj, Ctrl, Ctrl+A) puis Suppr pour supprimer.", (restants)
+
+
+))
         self._maj_bouton_supprimer()
 
 
@@ -39039,7 +39042,7 @@ class FenetreConsole(QWidget):
     plus une ligne « moteur » pour ce qui concerne tout le logiciel. Ne fait
     que LIRE : instantane_moteur() et l'état des minuteries de ClientMail."""
 
-    COLONNES = ("Compte", "Réception", "En cours", "Progression", "Dernier évènement", "Mails / dossiers")
+    COLONNES = (_T('Compte'), _T('Réception'), _T('En cours'), _T('Progression'), _T('Dernier évènement'), _T('Mails / dossiers'))
     INTERVALLE_COMPTAGE_SEC = 30
     # Lignes d'information (rien ne travaille) : pas de barre animée, et le
     # compte n'est pas compté « au travail » — sauf pendant un essai réel.
@@ -39050,7 +39053,7 @@ class FenetreConsole(QWidget):
         from PySide6.QtWidgets import QTableWidget, QHeaderView, QAbstractItemView
         self._cm = client_mail
         nom_logiciel = (client_mail.windowTitle() or "COURRIER").strip()
-        self.setWindowTitle(f"CONTRÔLE — poste de contrôle de {nom_logiciel}")
+        self.setWindowTitle(_TF('CONTRÔLE — poste de contrôle de {0}', (nom_logiciel)))
         self.setStyleSheet(STYLE_GLOBAL + """
             QTableWidget { background-color: #1e1e1e; color: #dddddd; gridline-color: #3a3a3a;
                            font-family: Verdana; font-size: 11px; border: none; }
@@ -39092,7 +39095,7 @@ class FenetreConsole(QWidget):
         self._moteur.setStyleSheet("color: #bbbbbb; padding-top: 6px;")
         ligne_bas = QHBoxLayout()
         ligne_bas.addWidget(self._moteur, 1)
-        self._btn_fermer = QPushButton("  Fermer  ")
+        self._btn_fermer = QPushButton(_T('  Fermer  '))
         self._btn_fermer.setStyleSheet(STYLE_BOUTON)
         self._btn_fermer.clicked.connect(self.close)
         ligne_bas.addWidget(self._btn_fermer)
@@ -39136,8 +39139,8 @@ class FenetreConsole(QWidget):
         if r is None:
             return "…" if adresse not in self._comptages else "—"
         nb_mails, nb_dossiers = r
-        return (f"{self._nb(nb_mails)} mail{'s' if nb_mails > 1 else ''} dans "
-                f"{self._nb(nb_dossiers)} dossier{'s' if nb_dossiers > 1 else ''}")
+        return (_TF('{0} mail{1} dans {2} dossier{3}', (self._nb(nb_mails)), ('s' if nb_mails > 1 else ''), (self._nb(nb_dossiers)), ('s' if nb_dossiers > 1 else '')
+))
 
     def _ajuster_taille(self):
         """Hauteur ajustée au nombre de comptes (10/10/2026, demandé) : toutes
@@ -39206,24 +39209,24 @@ class FenetreConsole(QWidget):
     def _intervalle(minutes):
         """60 -> « toutes les heures », 480 -> « toutes les 8 h », 90 -> « toutes les 1 h 30 »."""
         if minutes < 60:
-            return f"toutes les {minutes} min"
+            return _TF('toutes les {0} min', (minutes))
         h, m = divmod(minutes, 60)
         if h == 1 and not m:
-            return "toutes les heures"
-        return f"toutes les {h} h" + (f" {m:02d}" if m else "")
+            return _T('toutes les heures')
+        return _TF('toutes les {0} h', (h)) + (f" {m:02d}" if m else "")
 
     def _reception(self, adresse, idle):
         if adresse in idle:
-            return "Instantanée (connexion permanente)"
+            return _T('Instantanée (connexion permanente)')
         minutes = charger_intervalle_compte(adresse)
         minuterie = (getattr(self._cm, "_timers_releve", {}) or {}).get(adresse)
         reste = minuterie.remainingTime() if minuterie and minuterie.isActive() else -1
         if minutes <= 0:
-            base = "À la demande"
-            return base + (f" · contrôle dans {self._duree(reste / 1000)}" if reste >= 0 else "")
+            base = _T('À la demande')
+            return base + (_TF(' · contrôle dans {0}', (self._duree(reste / 1000))) if reste >= 0 else "")
         if reste < 0:
             return self._intervalle(minutes).capitalize()
-        return f"Dans {self._duree(reste / 1000)}  ({self._intervalle(minutes)})"
+        return _TF('Dans {0}  ({1})', (self._duree(reste / 1000)), (self._intervalle(minutes)))
 
     def _rafraichir(self):
         import time as _t
@@ -39261,7 +39264,7 @@ class FenetreConsole(QWidget):
             for cle, a in sorted(acts.items(), key=lambda kv: kv[1]["debut"]):
                 texte = a["texte"]
                 if cle in ("photos", "photos_echec"):
-                    texte += "  ▸ cliquer pour voir lesquels"
+                    texte += _T('  ▸ cliquer pour voir lesquels')
                 if a["total"]:
                     texte += f" : {self._nb(a['fait'])} / {self._nb(a['total'])}"
                 lignes_en_cours.append(texte)
@@ -39270,8 +39273,8 @@ class FenetreConsole(QWidget):
                 lignes_en_cours.insert(0, f"⚠ {texte_err} — depuis {self._duree(maintenant - depuis)}")
             if lignes_en_cours and all(c in self.CLES_INFORMATION and not a["total"]
                                        for c, a in acts.items()) and adresse not in erreurs:
-                lignes_en_cours.insert(0, "Au repos")
-            en_cours = "\n".join(lignes_en_cours) if lignes_en_cours else "Au repos"
+                lignes_en_cours.insert(0, _T('Au repos'))
+            en_cours = "\n".join(lignes_en_cours) if lignes_en_cours else _T('Au repos')
             if any(c not in self.CLES_INFORMATION or a["total"] for c, a in acts.items()):
                 nb_actifs += 1
             ev = (evenements.get(adresse) or [])[-1:] or None
@@ -39323,13 +39326,13 @@ class FenetreConsole(QWidget):
             connexions = None
         with _VERROU_PRIORITES_CORPS:
             nb_prio = len(_PRIORITES_CORPS)
-        morceaux = [f"Connexions IMAP ouvertes : {connexions} / 16" if connexions is not None else None,
-                    f"Retéléchargements en attente : {nb_reessais}",
-                    f"Mail(s) cliqué(s) en priorité : {nb_prio}" if nb_prio else None]
-        self._moteur.setText("MOTEUR  ·  " + "  ·  ".join(m for m in morceaux if m))
+        morceaux = [_TF('Connexions IMAP ouvertes : {0} / 16', (connexions)) if connexions is not None else None,
+                    _TF('Retéléchargements en attente : {0}', (nb_reessais)),
+                    _TF('Mail(s) cliqué(s) en priorité : {0}', (nb_prio)) if nb_prio else None]
+        self._moteur.setText(_T('MOTEUR  ·  ') + "  ·  ".join(m for m in morceaux if m))
         self._titre.setText(
-            f"{len(comptes)} compte(s) · {nb_actifs} au travail · "
-            f"{_t.strftime('%H:%M:%S')}")
+            _TF('{0} compte(s) · {1} au travail · {2}', (len(comptes)), (nb_actifs), (_t.strftime('%H:%M:%S'))
+))
 
 
 STYLE_BTN_MACRO = """
@@ -39486,9 +39489,9 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 
     def _allumer(libelle):
         try:
-            for nom in ("COPIER", "COUPER"):
+            for nom in (_T('COPIER'), _T('COUPER')):
                 _marquer_bouton_actif(boutons[nom], nom == libelle)
-            if libelle == "COPIER":
+            if libelle == _T('COPIER'):
                 extinction_copier.start()
             else:
                 extinction_copier.stop()
@@ -39523,9 +39526,9 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
         (27/10/2026 : trouver d'où viennent les allumages sans copie)."""
         extrait = " ".join((donnees.text() or "").split())[:40]
         formats = ", ".join(donnees.formats()[:4])
-        return (f"source : {_nom_processus(user32.GetClipboardOwner())} · "
-                f"premier plan : {_nom_processus(user32.GetForegroundWindow())} · "
-                f"contenu : « {extrait} » [{formats}]")
+        return (_TF('source : {0} · premier plan : {1} · contenu : « {2} » [{3}]', (_nom_processus(user32.GetClipboardOwner())), (_nom_processus(user32.GetForegroundWindow())), (extrait), (formats)
+
+))
 
     def _presse_papiers_change():
         donnees = QApplication.clipboard().mimeData()
@@ -39575,7 +39578,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
                 return
         # attente gardée jusqu'à son délai : une page web peut changer le
         # presse-papiers en plusieurs fois pour une seule coupe
-        libelle = attente[0] or "COPIER"
+        libelle = attente[0] or _T('COPIER')
         # Ctrl+X au clavier : le presse-papiers ne distingue pas une coupe
         # d'une copie, mais Ctrl et X sont encore enfoncés quand il change
         if touche_x:
@@ -39583,11 +39586,11 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
         # Coupe signalée (touches ci-dessus, Ctrl+X dans COURRIER, bouton
         # COUPER) : vaut aussi pour les changements qui suivent de près
         if time.monotonic() - coupe_signalee[0] < 1.5:
-            libelle = "COUPER"
+            libelle = _T('COUPER')
         # Fichiers coupés : DropEffect 2 (déplacer)
         effet = donnees.data('application/x-qt-windows-mime;value="Preferred DropEffect"')
         if len(effet) >= 1 and effet[0] in (b"\x02", 2):
-            libelle = "COUPER"
+            libelle = _T('COUPER')
         # Seule la barre de la fenêtre d'où vient la copie s'allume
         # (25/10/2026, demandé) : celle d'une fenêtre Rédiger si c'est elle
         # qui est active, sinon celle de la fenêtre principale (copie faite
@@ -39617,23 +39620,23 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
             if (event.type() == QEvent.Type.KeyPress
                     and event.key() == Qt.Key.Key_V
                     and event.modifiers() & Qt.KeyboardModifier.ControlModifier
-                    and boutons["COUPER"].property("actif")):
+                    and boutons[_T('COUPER')].property("actif")):
                 QTimer.singleShot(300, lambda: _allumer(None))
             return False
 
     def _rejouer(libelle, vk):
-        if libelle in ("COPIER", "COUPER") and boutons[libelle].property("actif"):
+        if libelle in (_T('COPIER'), _T('COUPER')) and boutons[libelle].property("actif"):
             # Bouton allumé : l'éteindre et vider le presse-papiers
             QApplication.clipboard().clear()
             _allumer(None)
             _rendre_focus()
             return
-        if libelle in ("COPIER", "COUPER"):
+        if libelle in (_T('COPIER'), _T('COUPER')):
             attente[0] = libelle
-            if libelle == "COUPER":
+            if libelle == _T('COUPER'):
                 coupe_signalee[0] = time.monotonic()
             QTimer.singleShot(1500, lambda: attente.__setitem__(0, None))
-        elif boutons["COUPER"].property("actif"):
+        elif boutons[_T('COUPER')].property("actif"):
             # La coupe est collée : plus rien en suspens
             QTimer.singleShot(300, lambda: _allumer(None))
         _rendre_focus()
@@ -39646,9 +39649,9 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
         else:
             _touches()
 
-    for libelle, vk, raccourci in (("COPIER", 0x43, "Ctrl+C"),
-                                   ("COUPER", 0x58, "Ctrl+X"),
-                                   ("COLLER", 0x56, "Ctrl+V")):
+    for libelle, vk, raccourci in ((_T('COPIER'), 0x43, "Ctrl+C"),
+                                   (_T('COUPER'), 0x58, "Ctrl+X"),
+                                   (_T('COLLER'), 0x56, "Ctrl+V")):
         btn = QPushButton(libelle)
         btn.setStyleSheet(style_actif)
         btn.setFixedHeight(16)
@@ -39715,7 +39718,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
             if vue is not None:
                 vue.page().runJavaScript(
                     _JS_EFFACER, 0,
-                    lambda ok: ok or _signaler(btn, "Placez d'abord le curseur dans une zone de texte"))
+                    lambda ok: ok or _signaler(btn, _T("Placez d'abord le curseur dans une zone de texte")))
                 return
             from PySide6.QtWidgets import QLineEdit, QTextEdit, QPlainTextEdit
             if isinstance(w, QLineEdit) and not w.isReadOnly():
@@ -39726,13 +39729,13 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
                 curseur.deleteChar()
                 w.setTextCursor(curseur)
                 return
-        _signaler(btn, "Placez d'abord le curseur dans une zone de texte")
+        _signaler(btn, _T("Placez d'abord le curseur dans une zone de texte"))
 
     for libelle, bulle, action in (
-            ("TOUT", "Tout sélectionner (Ctrl+A) : le texte de la zone où se trouve le curseur,\n"
-                     "ou tous les mails si c'est la liste des mails", _tout),
-            ("EFFACER", "Effacer le texte sélectionné, ou le caractère après le curseur\n"
-                        "(touche Suppr) — n'agit que dans une zone de texte, jamais sur les mails", _effacer)):
+            (_T('TOUT'), _T("Tout sélectionner (Ctrl+A) : le texte de la zone où se trouve le curseur,\nou tous les mails si c'est la liste des mails"
+), _tout),
+            (_T('EFFACER'), _T("Effacer le texte sélectionné, ou le caractère après le curseur\n(touche Suppr) — n'agit que dans une zone de texte, jamais sur les mails"
+), _effacer)):
         btn = QPushButton(libelle)
         btn.setStyleSheet(style_actif)
         btn.setFixedHeight(16)
@@ -39766,7 +39769,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.113")
+        self.setWindowTitle("COURRIER ADRIEN 1.114")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -39914,9 +39917,9 @@ class ClientMail(QMainWindow):
         # fuite sur une session longue (croissance continue et illimitée)
         # par opposition à un cache qui plafonne naturellement.
         self._timer_memoire = QTimer()
-        self._timer_memoire.timeout.connect(lambda: self._log_memoire("périodique"))
+        self._timer_memoire.timeout.connect(lambda: self._log_memoire(_T('périodique')))
         self._timer_memoire.start(120000)  # 2 minutes
-        QTimer.singleShot(2000, lambda: self._log_memoire("démarrage"))
+        QTimer.singleShot(2000, lambda: self._log_memoire(_T('démarrage')))
 
         # Chien de garde de réactivité (02/09/2026, diagnostic temporaire
         # suite au décalage/gel constaté vers 22:26 avec console inaccessible) :
@@ -40281,12 +40284,12 @@ class ClientMail(QMainWindow):
                 if t is not None and t.isRunning():
                     nb_total += 1
                     detail.append(f"{attr}=1")
-            ligne = (f"{_dt_battement.datetime.now().isoformat(sep=' ', timespec='seconds')} | "
-                     f"threads QThread actifs: {nb_total}")
+            ligne = (_TF('{0} | threads QThread actifs: {1}', (_dt_battement.datetime.now().isoformat(sep=' ', timespec='seconds')), (nb_total)
+))
             if detail:
                 ligne += " (" + ", ".join(detail) + ")"
             if mo is not None:
-                ligne += f" | mémoire: {mo:.1f} Mo"
+                ligne += _TF(' | mémoire: {0} Mo', f"""{mo:.1f}""")
             chemin = os.path.join(DOSSIER_APP, "battement.txt")
             with open(chemin, "w", encoding="utf-8") as f:
                 f.write(ligne + "\n")
@@ -40301,11 +40304,11 @@ class ClientMail(QMainWindow):
         def on_termine(nb_repares, nb_total):
             try:
                 with open(marqueur, "w", encoding="utf-8") as f:
-                    f.write(f"Rattrapage effectué : {nb_repares} date(s) récupérée(s) sur {nb_total} mail(s) répondu(s).")
+                    f.write(_TF('Rattrapage effectué : {0} date(s) récupérée(s) sur {1} mail(s) répondu(s).', (nb_repares), (nb_total)))
             except Exception:
                 pass
             # Message visible quelques secondes, sans rien demander à l'utilisateur
-            self.label_statut.setText(f"  ✓ Mise à jour des dates de réponse terminée ({nb_repares} mail(s) corrigé(s))")
+            self.label_statut.setText(_TF('  ✓ Mise à jour des dates de réponse terminée ({0} mail(s) corrigé(s))', (nb_repares)))
             QTimer.singleShot(8000, self._maj_statut)
         self._thread_rattrapage_auto.termine.connect(on_termine)
         self._thread_rattrapage_auto.start()
@@ -40340,12 +40343,12 @@ class ClientMail(QMainWindow):
 
         def _on_progres(nb_fait, nb_total, message):
             pct = int(nb_fait / nb_total * 100) if nb_total else 0
-            self.label_statut.setText(f"  ⟳ Génération des mails : {nb_fait}/{nb_total} ({pct}%)")
+            self.label_statut.setText(_TF('  ⟳ Génération des mails : {0}/{1} ({2}%)', (nb_fait), (nb_total), (pct)))
 
         def _on_termine(nb_generes, duree):
             print(f"[PRECACHE] {nb_generes} mails complétés en {duree:.1f}s "
                   f"({nb_generes/duree:.0f} mails/s)")
-            self.label_statut.setText(f"  ✓ {nb_generes} mail(s) prêt(s) en {duree:.1f}s")
+            self.label_statut.setText(_TF('  ✓ {0} mail(s) prêt(s) en {1}s', (nb_generes), f"""{duree:.1f}"""))
             QTimer.singleShot(6000, self._maj_statut)
 
         self._prechargeur.progres.connect(_on_progres)
@@ -40509,7 +40512,7 @@ class ClientMail(QMainWindow):
         # donc pas de _suivre_fenetre, qui l'éteindrait à la fermeture.
         self.btn_mode = QPushButton("MODE")
         self.btn_mode.setStyleSheet(STYLE_BOUTON_HAUT)
-        self.btn_mode.setToolTip("Choisir les boutons affichés : SIMPLE, EXPERT ou PERSONNALISÉ")
+        self.btn_mode.setToolTip(_T('Choisir les boutons affichés : SIMPLE, EXPERT ou PERSONNALISÉ'))
         self.btn_mode.clicked.connect(self.ouvrir_mode_affichage)
         _marquer_bouton_actif(self.btn_mode, True)
         layout_haut.addWidget(self.btn_mode)
@@ -40519,14 +40522,14 @@ class ClientMail(QMainWindow):
         self._widgets_modulables = {}
 
         # Groupe gauche : outils — CONTRÔLE tout à gauche (10/10/2026, demandé)
-        btn_controle = QPushButton("CONTRÔLE")
+        btn_controle = QPushButton(_T('CONTRÔLE'))
         btn_controle.setStyleSheet(STYLE_BOUTON_HAUT)
-        btn_controle.setToolTip("Poste de contrôle : ce que fait COURRIER, compte par compte")
+        btn_controle.setToolTip(_T('Poste de contrôle : ce que fait COURRIER, compte par compte'))
         btn_controle.clicked.connect(self._suivre_fenetre(btn_controle, self.ouvrir_console))
         layout_haut.addWidget(btn_controle)
         layout_haut.addSpacing(3)
 
-        btn_comptes = QPushButton("COMPTES")
+        btn_comptes = QPushButton(_T('COMPTES'))
         btn_comptes.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_comptes.clicked.connect(self._suivre_fenetre(btn_comptes, self.gerer_comptes))
         layout_haut.addWidget(btn_comptes)
@@ -40544,19 +40547,19 @@ class ClientMail(QMainWindow):
         layout_haut.addWidget(btn_macros)
         layout_haut.addSpacing(3)
 
-        btn_modeles = QPushButton("MODÈLES")
+        btn_modeles = QPushButton(_T('MODÈLES'))
         btn_modeles.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_modeles.clicked.connect(self._suivre_fenetre(btn_modeles, self.ouvrir_gestionnaire_modeles))
         layout_haut.addWidget(btn_modeles)
         layout_haut.addSpacing(3)
 
-        btn_sons = QPushButton("SONS")
+        btn_sons = QPushButton(_T('SONS'))
         btn_sons.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_sons.clicked.connect(self._suivre_fenetre(btn_sons, self.gerer_sons))
         layout_haut.addWidget(btn_sons)
         layout_haut.addSpacing(3)
 
-        btn_carnet = QPushButton("ADRESSES")
+        btn_carnet = QPushButton(_T('ADRESSES'))
         btn_carnet.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_carnet.clicked.connect(self._suivre_fenetre(btn_carnet, self.ouvrir_carnet_adresses))
         layout_haut.addWidget(btn_carnet)
@@ -40599,9 +40602,9 @@ class ClientMail(QMainWindow):
                         cwd=DOSSIER_APP,
                     )
                 except Exception as e:
-                    QMessageBox.warning(None, "MAILING", f"Échec du lancement :\n{e}")
+                    QMessageBox.warning(None, "MAILING", _TF('Échec du lancement :\n{0}', (e)))
             else:
-                QMessageBox.warning(None, "MAILING", f"Fichier introuvable :\n{chemin_mailing}")
+                QMessageBox.warning(None, "MAILING", _TF('Fichier introuvable :\n{0}', (chemin_mailing)))
         btn_mailing.clicked.connect(lambda: (_ouvrir_mailing(), self._maj_boutons_actifs_rapides()))
         layout_haut.addWidget(btn_mailing)
         self._btn_mailing = btn_mailing
@@ -40617,12 +40620,12 @@ class ClientMail(QMainWindow):
         # TÉL (07/10/2026) : écran du téléphone, comme le bouton téléphone
         # du navigateur (voir connecter_telephone / afficher_ecran_telephone).
         # Bouton grisé pendant la recherche du téléphone.
-        btn_tel = QPushButton("TÉL")
+        btn_tel = QPushButton(_T('TÉL'))
         btn_tel.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_tel.setToolTip(INFOBULLE_BOUTON_TEL)
         def _ouvrir_telephone():
             btn_tel.setEnabled(False)
-            btn_tel.setToolTip("Recherche du téléphone…")
+            btn_tel.setToolTip(_T('Recherche du téléphone…'))
             def _retablir():
                 btn_tel.setEnabled(True)
                 btn_tel.setToolTip(INFOBULLE_BOUTON_TEL)
@@ -40645,7 +40648,7 @@ class ClientMail(QMainWindow):
         btn_tel_menu = QPushButton("⚙")
         btn_tel_menu.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_tel_menu.setFixedWidth(26)
-        btn_tel_menu.setToolTip("Réglages du téléphone")
+        btn_tel_menu.setToolTip(_T('Réglages du téléphone'))
         def _menu_telephone():
             from PySide6.QtWidgets import QMenu
             menu = QMenu(self)
@@ -40659,19 +40662,19 @@ class ClientMail(QMainWindow):
                 serie = ouvrir_assistant_association(self)
                 if serie:
                     afficher_ecran_telephone(serie, self)
-            menu.addAction("Afficher l'écran du téléphone", _ouvrir_telephone)
+            menu.addAction(_T("Afficher l'écran du téléphone"), _ouvrir_telephone)
             menu.addSeparator()
-            titre = menu.addAction("Réglages :")
+            titre = menu.addAction(_T('Réglages :'))
             titre.setEnabled(False)
-            menu.addAction("   Associer un téléphone (ou rescanner le QR code)…", _associer)
-            menu.addAction("   Protection par code…", lambda: DialogueProtectionCode(self).exec())
-            menu.addAction("   Réglage du mode modem Wi-Fi…", lambda: DialogueModemWifi(self).exec())
+            menu.addAction(_T('   Associer un téléphone (ou rescanner le QR code)…'), _associer)
+            menu.addAction(_T('   Protection par code…'), lambda: DialogueProtectionCode(self).exec())
+            menu.addAction(_T('   Réglage du mode modem Wi-Fi…'), lambda: DialogueModemWifi(self).exec())
             # Case à cocher : défait un « Ne plus demander » (15/10/2026)
-            proposer = menu.addAction("   Proposer d'afficher le téléphone quand il est sur le même Wi-Fi")
+            proposer = menu.addAction(_T("   Proposer d'afficher le téléphone quand il est sur le même Wi-Fi"))
             proposer.setCheckable(True)
             proposer.setChecked(proposition_maison_active())
             proposer.toggled.connect(lambda coche: _ecrire_telephone_associe(proposer_ecran_maison=coche))
-            alerte = menu.addAction("   Alerte sur le téléphone quand son écran est affiché ici")
+            alerte = menu.addAction(_T('   Alerte sur le téléphone quand son écran est affiché ici'))
             alerte.setCheckable(True)
             alerte.setChecked(alerte_telephone_active())
             alerte.toggled.connect(lambda coche: _ecrire_telephone_associe(alerte_ecran_tel=coche))
@@ -40696,7 +40699,7 @@ class ClientMail(QMainWindow):
         # SMS (07/10/2026) : envoi de SMS par le téléphone relié (DialogueSMS)
         btn_sms = QPushButton("SMS")
         btn_sms.setStyleSheet(STYLE_BOUTON_HAUT)
-        btn_sms.setToolTip("Envoyer des SMS par le téléphone relié")
+        btn_sms.setToolTip(_T('Envoyer des SMS par le téléphone relié'))
         btn_sms.clicked.connect(lambda: ouvrir_fenetre_sms(self))
         layout_haut.addWidget(btn_sms)
         self._btn_sms = btn_sms
@@ -40706,7 +40709,7 @@ class ClientMail(QMainWindow):
         # dans les builds tant que l'AGENDA n'est pas achevé ; là où AGENDA
         # existe (agenda_complet.py à côté), TÂCHES s'ouvre depuis l'agenda
         # et le bouton est seulement masqué (_btn_agenda sert encore à l'orange).
-        btn_agenda = QPushButton("TÂCHES")
+        btn_agenda = QPushButton(_T('TÂCHES'))
         btn_agenda.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_agenda.clicked.connect(self._suivre_fenetre(btn_agenda, self.ouvrir_agenda))
         self._btn_agenda = btn_agenda
@@ -40725,9 +40728,9 @@ class ClientMail(QMainWindow):
         if agenda_complet_present():                 # [AGENDA-DANS-LA-BUILD]
             # 18/12/2026 (demandé) : « AGENDA-TÂCHES-NOTES » (TÂCHES et NOTES s'ouvrent
             # dans l'agenda) ; un nom décoché dans MODE disparaît (_nommer_bouton_agenda)
-            btn_agenda_complet = QPushButton("AGENDA-TÂCHES-NOTES")
+            btn_agenda_complet = QPushButton(_T('AGENDA-TÂCHES-NOTES'))
             btn_agenda_complet.setStyleSheet(STYLE_BOUTON_HAUT)
-            btn_agenda_complet.setToolTip("Agenda, tâches et notes : jour, semaine, mois, année")
+            btn_agenda_complet.setToolTip(_T('Agenda, tâches et notes : jour, semaine, mois, année'))
             self._btn_agenda_complet = btn_agenda_complet
             btn_agenda_complet.clicked.connect(
                 self._suivre_fenetre(btn_agenda_complet, self.ouvrir_agenda_complet))
@@ -40735,14 +40738,14 @@ class ClientMail(QMainWindow):
             layout_haut.addSpacing(3)
             self._widgets_modulables["agenda"] = [btn_agenda_complet]     # [MODE-AGENDA]
 
-        self.btn_tri = QPushButton("CHRONO")
+        self.btn_tri = QPushButton(_T('CHRONO'))
         self.btn_tri.setStyleSheet(STYLE_BOUTON_HAUT)
         self.btn_tri.clicked.connect(self.basculer_tri)
         _marquer_bouton_actif(self.btn_tri, True)
         layout_haut.addWidget(self.btn_tri)
         layout_haut.addSpacing(3)
 
-        btn_firefox = QPushButton("NAVIGATEUR ▶")
+        btn_firefox = QPushButton(_T('NAVIGATEUR ▶'))
         btn_firefox.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_firefox.clicked.connect(self.ouvrir_dans_firefox)
         layout_haut.addWidget(btn_firefox)
@@ -40759,7 +40762,7 @@ class ClientMail(QMainWindow):
         # comptes elle-même — plus besoin de ce détour par une boîte séparée.
         layout_haut.addSpacing(3)
 
-        btn_rechercher = QPushButton("RECHERCHER")
+        btn_rechercher = QPushButton(_T('RECHERCHER'))
         btn_rechercher.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_rechercher.clicked.connect(self._suivre_fenetre(btn_rechercher, self.ouvrir_recherche))
         layout_haut.addWidget(btn_rechercher)
@@ -40798,11 +40801,11 @@ class ClientMail(QMainWindow):
         layout_actions.setSpacing(3)
         self._boutons_redaction = {}
         for label, slot, cle in [
-            ("NOUVEAU",       self.nouveau_message,  "nouveau"),
-            ("RÉPONDRE",      self.repondre,         "repondre"),
-            ("RÉP. À TOUS",   self.repondre_a_tous,  "repondre_tous"),
-            ("TRANSFERT",     self.transferer,       "transferer"),
-            ("RENVOYER",      self.renvoyer,         "renvoyer"),
+            (_T('NOUVEAU'),       self.nouveau_message,  "nouveau"),
+            (_T('RÉPONDRE'),      self.repondre,         "repondre"),
+            (_T('RÉP. À TOUS'),   self.repondre_a_tous,  "repondre_tous"),
+            (_T('TRANSFERT'),     self.transferer,       "transferer"),
+            (_T('RENVOYER'),      self.renvoyer,         "renvoyer"),
         ]:
             btn = QPushButton(label)
             btn.setStyleSheet(STYLE_BOUTON_HAUT)
@@ -40812,12 +40815,12 @@ class ClientMail(QMainWindow):
             # Clic droit sur RÉPONDRE / RÉP. À TOUS : répondre en gardant
             # les pièces jointes du mail d'origine (18/11/2026, demandé)
             if cle in ("repondre", "repondre_tous"):
-                btn.setToolTip("Clic droit : répondre en gardant les pièces jointes")
+                btn.setToolTip(_T('Clic droit : répondre en gardant les pièces jointes'))
                 btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
                 def _menu_avec_pj(pos, b=btn, s=slot):
                     from PySide6.QtWidgets import QMenu
                     menu = QMenu(b)
-                    action = menu.addAction("Répondre avec les pièces jointes")
+                    action = menu.addAction(_T('Répondre avec les pièces jointes'))
                     action.triggered.connect(lambda: s(True))
                     menu.exec(b.mapToGlobal(pos))
                 btn.customContextMenuRequested.connect(_menu_avec_pj)
@@ -40825,8 +40828,8 @@ class ClientMail(QMainWindow):
         # SUPPRIMER tout à droite, après RENVOYER (20/10/2026, demandé)
         # « SUPP. MAIL » (25/11/2026, demandé) : à ne pas confondre avec
         # EFFACER de la barre du bas, qui efface du texte
-        btn_supprimer_barre = QPushButton("SUPP. MAIL")
-        btn_supprimer_barre.setToolTip("Supprimer le ou les mails sélectionnés (touche Suppr)")
+        btn_supprimer_barre = QPushButton(_T('SUPP. MAIL'))
+        btn_supprimer_barre.setToolTip(_T('Supprimer le ou les mails sélectionnés (touche Suppr)'))
         btn_supprimer_barre.setStyleSheet(STYLE_BOUTON_HAUT)
         btn_supprimer_barre.clicked.connect(self.supprimer_message)
         layout_actions.addWidget(btn_supprimer_barre)
@@ -41088,7 +41091,7 @@ class ClientMail(QMainWindow):
             QPushButton:hover { background-color: #DAA520; color: black; }
         """)
         self.btn_replier_volet.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_replier_volet.setToolTip("Replier le volet des comptes")
+        self.btn_replier_volet.setToolTip(_T('Replier le volet des comptes'))
         self.btn_replier_volet.clicked.connect(lambda: self._basculer_volet_comptes(True))
 
         class _SuiviListeComptes(QObject):
@@ -41128,7 +41131,7 @@ class ClientMail(QMainWindow):
 
 
         # Bouton compte (COMPTE) — même hauteur que COMPTES, aligné à gauche
-        self.btn_compte = QPushButton("COMPTE")
+        self.btn_compte = QPushButton(_T('COMPTE'))
         self.btn_compte.setStyleSheet("""
             QPushButton {
                 background-color: #A52A2A; color: white;
@@ -41142,7 +41145,7 @@ class ClientMail(QMainWindow):
         """)
         self.btn_compte.setFixedHeight(28)
         self.btn_compte.clicked.connect(lambda: None)  # clic simple = rien
-        self.btn_compte.setToolTip("Double-cliquez pour renommer")
+        self.btn_compte.setToolTip(_T('Double-cliquez pour renommer'))
         self.btn_compte.installEventFilter(self)
 
         # Bouton "+" à l'extrême droite de la ligne du compte actif :
@@ -41159,7 +41162,7 @@ class ClientMail(QMainWindow):
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
         self.btn_nouveau_dossier_imap.setFixedSize(22, 28)
-        self.btn_nouveau_dossier_imap.setToolTip("Créer un nouveau dossier IMAP pour ce compte")
+        self.btn_nouveau_dossier_imap.setToolTip(_T('Créer un nouveau dossier IMAP pour ce compte'))
         self.btn_nouveau_dossier_imap.clicked.connect(self.creer_dossier_imap)
 
         # Bouton "-" juste à côté : supprime un dossier IMAP existant pour ce
@@ -41175,7 +41178,7 @@ class ClientMail(QMainWindow):
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
         self.btn_supprimer_dossier_imap.setFixedSize(22, 28)
-        self.btn_supprimer_dossier_imap.setToolTip("Supprimer un dossier IMAP de ce compte")
+        self.btn_supprimer_dossier_imap.setToolTip(_T('Supprimer un dossier IMAP de ce compte'))
         self.btn_supprimer_dossier_imap.clicked.connect(self.supprimer_dossier_imap)
 
         # Bouton "=" juste à côté : renomme un dossier IMAP existant pour ce
@@ -41191,7 +41194,7 @@ class ClientMail(QMainWindow):
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
         self.btn_renommer_dossier_imap.setFixedSize(22, 28)
-        self.btn_renommer_dossier_imap.setToolTip("Renommer un dossier IMAP de ce compte")
+        self.btn_renommer_dossier_imap.setToolTip(_T('Renommer un dossier IMAP de ce compte'))
         self.btn_renommer_dossier_imap.clicked.connect(self.renommer_dossier_imap)
 
         # Bouton séparateur (08/08/2026, demandé par l'utilisateur) : insère
@@ -41209,7 +41212,7 @@ class ClientMail(QMainWindow):
         """)
         self.btn_inserer_separateur.setFixedSize(22, 28)
         self.btn_inserer_separateur.setToolTip(
-            "Insérer une ligne de séparation avant le dossier sélectionné")
+            _T('Insérer une ligne de séparation avant le dossier sélectionné'))
         self.btn_inserer_separateur.clicked.connect(self.inserer_separateur)
 
         # Bouton "α" : trie alphabétiquement les sous-dossiers du dossier sélectionné
@@ -41224,7 +41227,7 @@ class ClientMail(QMainWindow):
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
         self.btn_tri_alpha.setFixedSize(22, 28)
-        self.btn_tri_alpha.setToolTip("Trier alphabétiquement les sous-dossiers du dossier sélectionné")
+        self.btn_tri_alpha.setToolTip(_T('Trier alphabétiquement les sous-dossiers du dossier sélectionné'))
         self.btn_tri_alpha.clicked.connect(self.basculer_tri_alpha)
 
         # Boutons "▲"/"▼" : déplacent directement le dossier sélectionné dans
@@ -41243,8 +41246,8 @@ class ClientMail(QMainWindow):
                 QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
             """)
             b.setFixedSize(16, 28)
-        self.btn_dossier_monter.setToolTip("Monter le dossier sélectionné")
-        self.btn_dossier_descendre.setToolTip("Descendre le dossier sélectionné")
+        self.btn_dossier_monter.setToolTip(_T('Monter le dossier sélectionné'))
+        self.btn_dossier_descendre.setToolTip(_T('Descendre le dossier sélectionné'))
         self.btn_dossier_monter.clicked.connect(lambda: self._deplacer_dossier_actuel(-1))
         self.btn_dossier_descendre.clicked.connect(lambda: self._deplacer_dossier_actuel(1))
 
@@ -41263,7 +41266,7 @@ class ClientMail(QMainWindow):
             QPushButton:pressed { background-color: #8a1a1a; padding-top: 2px; }
         """)
         self.btn_timing.setFixedSize(52, 28)
-        self.btn_timing.setToolTip("Relève de la boîte de réception de ce compte — cliquez pour changer")
+        self.btn_timing.setToolTip(_T('Relève de la boîte de réception de ce compte — cliquez pour changer'))
         self.btn_timing.clicked.connect(self._ouvrir_menu_timing)
         if self.compte_actif:
             self._btns_timing[self.compte_actif["adresse"]] = self.btn_timing
@@ -41293,10 +41296,10 @@ class ClientMail(QMainWindow):
         # NON LUS du compte affiché [NON-LUS-COMPTE] (12/12/2026, demandé) :
         # hors de l'arbre, pour ne rien changer à l'ordre ni au glisser des
         # dossiers ; même aspect qu'une ligne de l'arbre
-        self.btn_non_lus_compte = QPushButton("  NON LUS")
+        self.btn_non_lus_compte = QPushButton(_T('  NON LUS'))
         self.btn_non_lus_compte.setFixedHeight(26)
         self.btn_non_lus_compte.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_non_lus_compte.setToolTip("Les mails non lus de la boîte de réception de ce compte")
+        self.btn_non_lus_compte.setToolTip(_T('Les mails non lus de la boîte de réception de ce compte'))
         self.btn_non_lus_compte.clicked.connect(self._ouvrir_non_lus_du_compte)
         self.btn_non_lus_compte.setVisible(False)   # réglé par compte : _maj_btn_non_lus_compte
         self._style_btn_non_lus_compte(False, False)
@@ -41389,19 +41392,19 @@ class ClientMail(QMainWindow):
         lay_bandeau.addWidget(self.lbl_messages, 1)
         # [TOUT-LU] 12/12/2026 (demandé) : marquer lus d'un coup les mails
         # non lus de la liste affichée (ou seulement ceux sélectionnés)
-        self.btn_tout_lu = QPushButton("TOUT LU")
+        self.btn_tout_lu = QPushButton(_T('TOUT LU'))
         self.btn_tout_lu.setStyleSheet(STYLE_BOUTON.replace("padding: 5px 12px", "padding: 2px 8px"))
         self.btn_tout_lu.setFixedHeight(22)
-        self.btn_tout_lu.setToolTip("Marquer comme lus les mails non lus de cette liste\n"
-                                    "(seulement ceux sélectionnés, s'il y en a plusieurs)")
+        self.btn_tout_lu.setToolTip(_T("Marquer comme lus les mails non lus de cette liste\n(seulement ceux sélectionnés, s'il y en a plusieurs)"
+))
         self.btn_tout_lu.clicked.connect(self.marquer_tout_lu)
         lay_bandeau.addWidget(self.btn_tout_lu)
         style_champ = ("background-color: #2a2a2a; color: white; border: 1px solid #5a5a5a; "
                        "font-family: Verdana; font-size: 11px; padding: 1px 3px;")
-        self.lbl_limite_dossier = QLabel("Garder :")
+        self.lbl_limite_dossier = QLabel(_T('Garder :'))
         self.lbl_limite_dossier.setStyleSheet("color: #aaaaaa; font-family: Verdana; font-size: 11px;")
         self.combo_limite_dossier = QComboBox()
-        self.combo_limite_dossier.addItems(["TOUT", "les derniers"])
+        self.combo_limite_dossier.addItems([_T('TOUT'), _T('les derniers')])
         self.combo_limite_dossier.setFixedWidth(105)
         self.combo_limite_dossier.setStyleSheet(
             f"QComboBox {{ {style_champ} }} "
@@ -41411,10 +41414,10 @@ class ClientMail(QMainWindow):
         self.champ_limite_dossier.setValidator(QIntValidator(0, LIMITE_DOSSIER_MAX, self))
         self.champ_limite_dossier.setFixedWidth(50)
         self.champ_limite_dossier.setStyleSheet(f"QLineEdit {{ {style_champ} }}")
-        bulle = ("Nombre de mails gardés dans ce dossier. Au-delà, les plus anciens sont\n"
-                 "supprimés définitivement (aussi sur le serveur) à la prochaine ouverture\n"
-                 "du dossier. « TOUT » : rien n'est jamais supprimé automatiquement.\n"
-                 f"Nombre : de {LIMITE_DOSSIER_MIN} à {LIMITE_DOSSIER_MAX}, validé par Entrée ou OK.")
+        bulle = (_TF("Nombre de mails gardés dans ce dossier. Au-delà, les plus anciens sont\nsupprimés définitivement (aussi sur le serveur) à la prochaine ouverture\ndu dossier. « TOUT » : rien n'est jamais supprimé automatiquement.\nNombre : de {0} à {1}, validé par Entrée ou OK.", (LIMITE_DOSSIER_MIN), (LIMITE_DOSSIER_MAX)
+
+
+))
         # Sur une petite ligne SOUS le bandeau (16/10/2026, demandé) : à côté
         # du nom, il coupait le nom du dossier (« Éléments envoyés ») dans
         # une colonne étroite. La ligne n'apparaît que sur une Corbeille ou
@@ -41544,21 +41547,21 @@ class ClientMail(QMainWindow):
             .replace("padding: 3px 7px", "padding: 3px 2px")
             .replace("padding-top: 5px; padding-left: 9px;", "padding-top: 5px; padding-left: 4px;")
             + "QPushButton:hover { background-color: #777777; }")
-        self.btn_corps_url.setText("◀ Corps")
+        self.btn_corps_url.setText(_T('◀ Corps'))
         self.btn_corps_url.setFixedWidth(_largeur_corps)
-        self.btn_corps_url.setToolTip("Revenir au corps du mail")
+        self.btn_corps_url.setToolTip(_T('Revenir au corps du mail'))
         self.btn_corps_url.clicked.connect(self._revenir_corps_mail)
-        btn_copier_url = QPushButton("COPIER")
+        btn_copier_url = QPushButton(_T('COPIER'))
         btn_copier_url.setFixedHeight(22)
         btn_copier_url.setStyleSheet(STYLE_BOUTON_BARRE_URL)
         def _copier_url():
             QApplication.clipboard().setText(getattr(self, '_url_courante', '') or '')
             self.label_url.selectAll()
         btn_copier_url.clicked.connect(_copier_url)
-        btn_url_firefox = QPushButton("NAVIGATEUR ▶")
+        btn_url_firefox = QPushButton(_T('NAVIGATEUR ▶'))
         btn_url_firefox.setFixedHeight(22)
         btn_url_firefox.setStyleSheet(STYLE_BOUTON_BARRE_URL)
-        btn_url_firefox.setToolTip("Ouvrir cette page dans un navigateur (menu de choix)")
+        btn_url_firefox.setToolTip(_T('Ouvrir cette page dans un navigateur (menu de choix)'))
         btn_url_firefox.clicked.connect(self._ouvrir_url_menu_navigateurs)
         # Indicateur "page bloquée" (15/09/2026, demandé par l'utilisateur
         # suite à un lien Dell renvoyant la page "Access Denied" d'Akamai
@@ -41574,7 +41577,7 @@ class ClientMail(QMainWindow):
         # détecté (voir _sur_chargement_termine_lecture) et réutilisant
         # _ouvrir_url_externe (menu déjà existant du bouton INTERNET, jugé
         # superflu ici puisque le blocage est déjà identifié sans ambiguïté).
-        self.btn_page_bloquee_url = QPushButton("  ⚠ PAGE BLOQUÉE — OUVRIR EN EXTERNE  ")
+        self.btn_page_bloquee_url = QPushButton(_T('  ⚠ PAGE BLOQUÉE — OUVRIR EN EXTERNE  '))
         self.btn_page_bloquee_url.setFixedHeight(22)
         self.btn_page_bloquee_url.setStyleSheet("""
             QPushButton {
@@ -41588,17 +41591,17 @@ class ClientMail(QMainWindow):
             }
         """)
         self.btn_page_bloquee_url.setToolTip(
-            "Ce site a refusé le panneau de lecture intégré (page d'erreur "
-            "Akamai détectée) — cliquer pour l'ouvrir dans le navigateur "
-            "par défaut de Windows.")
+            _T("Ce site a refusé le panneau de lecture intégré (page d'erreur Akamai détectée) — cliquer pour l'ouvrir dans le navigateur par défaut de Windows."
+
+))
         self.btn_page_bloquee_url.clicked.connect(self._ouvrir_page_bloquee_externe)
         self.btn_page_bloquee_url.hide()
-        self._btn_plein_url = QPushButton("PLEIN ÉCRAN")
+        self._btn_plein_url = QPushButton(_T('PLEIN ÉCRAN'))
         self._btn_plein_url.setFixedHeight(22)
         self._btn_plein_url.setStyleSheet(STYLE_BOUTON_BARRE_URL)
         # TRADUIRE dans la barre d'adresse (13/10/2026) plutôt que posé sur
         # la page, où il masquait parfois des commandes du site.
-        self.btn_traduire_url = QPushButton("TRADUIRE")
+        self.btn_traduire_url = QPushButton(_T('TRADUIRE'))
         self.btn_traduire_url.setFixedHeight(22)
         self.btn_traduire_url.setStyleSheet(STYLE_BOUTON_BARRE_URL)
         self.btn_traduire_url.setToolTip(INFOBULLE_TRADUIRE_URL)
@@ -41610,15 +41613,15 @@ class ClientMail(QMainWindow):
         self.btn_partager_url.setIconSize(QSize(14, 14))
         self.btn_partager_url.setFixedSize(30, 22)
         self.btn_partager_url.setStyleSheet(STYLE_BOUTON_BARRE_URL)
-        self.btn_partager_url.setToolTip("Partager cette page\n"
-                                         "Clic : WhatsApp ou autres applications\n"
-                                         "Clic droit : WhatsApp directement")
+        self.btn_partager_url.setToolTip(_T('Partager cette page\nClic : WhatsApp ou autres applications\nClic droit : WhatsApp directement'
+
+))
         self.btn_partager_url.clicked.connect(lambda: self._partager_page_web())
         self.btn_partager_url.setContextMenuPolicy(Qt.CustomContextMenu)
         self.btn_partager_url.customContextMenuRequested.connect(
             lambda _pos: self._partager_page_web(defaut=True))
         self.btn_partager_url.hide()
-        self._btn_plein_url.setToolTip("Afficher cette page en plein écran dans le panneau de lecture")
+        self._btn_plein_url.setToolTip(_T('Afficher cette page en plein écran dans le panneau de lecture'))
         self._btn_plein_url.clicked.connect(self._basculer_plein_ecran_site)
         layout_url.addWidget(self.btn_corps_url)
         layout_url.addWidget(btn_url_firefox)
@@ -41633,7 +41636,7 @@ class ClientMail(QMainWindow):
         # Recherche dans la page (13/11/2026, demandé) : même case que pour
         # les pièces jointes. Entrée = suivant, ▲ ▼ = précédent / suivant.
         self._rech_web_champ = QLineEdit()
-        self._rech_web_champ.setPlaceholderText("Rechercher dans la page")
+        self._rech_web_champ.setPlaceholderText(_T('Rechercher dans la page'))
         self._rech_web_champ.setClearButtonEnabled(True)
         self._rech_web_champ.setFixedWidth(240)
         self._rech_web_champ.setFixedHeight(22)
@@ -41647,8 +41650,8 @@ class ClientMail(QMainWindow):
         for b in (self._rech_web_btn_prec, self._rech_web_btn_suiv):
             b.setFixedHeight(22)
             b.setStyleSheet(STYLE_BOUTON_BARRE_URL)
-        self._rech_web_btn_prec.setToolTip("Résultat précédent")
-        self._rech_web_btn_suiv.setToolTip("Résultat suivant (Entrée)")
+        self._rech_web_btn_prec.setToolTip(_T('Résultat précédent'))
+        self._rech_web_btn_suiv.setToolTip(_T('Résultat suivant (Entrée)'))
         self._rech_web_lbl = QLabel("")
         self._rech_web_lbl.setStyleSheet("color:#e0a050; font-family:Verdana; font-size:10px;")
         self._rech_web_lbl.setMinimumWidth(60)
@@ -41697,23 +41700,23 @@ class ClientMail(QMainWindow):
                 supporte pas text-transform, donc c'est fait ici sur le
                 texte des actions plutôt qu'en CSS."""
                 TRADUCTIONS_MENU_WEB = {
-                    "copy": "COPIER", "select all": "TOUT SÉLECTIONNER",
-                    "paste": "COLLER", "cut": "COUPER", "undo": "ANNULER",
-                    "redo": "RÉTABLIR", "back": "PRÉCÉDENT", "forward": "SUIVANT",
-                    "reload": "RECHARGER", "stop": "ARRÊTER",
-                    "save page": "ENREGISTRER LA PAGE",
-                    "view page source": "AFFICHER LE CODE SOURCE",
-                    "inspect": "INSPECTER", "inspect element": "INSPECTER L'ÉLÉMENT",
-                    "copy link address": "COPIER L'ADRESSE DU LIEN",
-                    "copy link url": "COPIER L'ADRESSE DU LIEN",
-                    "save link": "ENREGISTRER LE LIEN SOUS",
-                    "copy image": "COPIER L'IMAGE",
-                    "copy image address": "COPIER L'ADRESSE DE L'IMAGE",
-                    "copy image url": "COPIER L'ADRESSE DE L'IMAGE",
-                    "save image": "ENREGISTRER L'IMAGE SOUS",
-                    "open link in new window": "OUVRIR LE LIEN DANS UNE NOUVELLE FENÊTRE",
-                    "open link in new tab": "OUVRIR LE LIEN DANS UN NOUVEL ONGLET",
-                    "unselect": "DÉSÉLECTIONNER", "no suggestions": "AUCUNE SUGGESTION",
+                    "copy": _T('COPIER'), "select all": _T('TOUT SÉLECTIONNER'),
+                    "paste": _T('COLLER'), "cut": _T('COUPER'), "undo": _T('ANNULER'),
+                    "redo": _T('RÉTABLIR'), "back": _T('PRÉCÉDENT'), "forward": _T('SUIVANT'),
+                    "reload": _T('RECHARGER'), "stop": _T('ARRÊTER'),
+                    "save page": _T('ENREGISTRER LA PAGE'),
+                    "view page source": _T('AFFICHER LE CODE SOURCE'),
+                    "inspect": _T('INSPECTER'), "inspect element": _T("INSPECTER L'ÉLÉMENT"),
+                    "copy link address": _T("COPIER L'ADRESSE DU LIEN"),
+                    "copy link url": _T("COPIER L'ADRESSE DU LIEN"),
+                    "save link": _T('ENREGISTRER LE LIEN SOUS'),
+                    "copy image": _T("COPIER L'IMAGE"),
+                    "copy image address": _T("COPIER L'ADRESSE DE L'IMAGE"),
+                    "copy image url": _T("COPIER L'ADRESSE DE L'IMAGE"),
+                    "save image": _T("ENREGISTRER L'IMAGE SOUS"),
+                    "open link in new window": _T('OUVRIR LE LIEN DANS UNE NOUVELLE FENÊTRE'),
+                    "open link in new tab": _T('OUVRIR LE LIEN DANS UN NOUVEL ONGLET'),
+                    "unselect": _T('DÉSÉLECTIONNER'), "no suggestions": _T('AUCUNE SUGGESTION'),
                 }
                 menu = self.createStandardContextMenu()
                 # Image sous le clic droit (18/10/2026, demandé) : son
@@ -41735,7 +41738,7 @@ class ClientMail(QMainWindow):
                     if src_image and cle in ("save image", "save image as", "enregistrer l'image"):
                         # Action neuve à sa place : celle du menu standard
                         # appartient à la page (partagée d'un menu à l'autre)
-                        nouvelle = QAction("ENREGISTRER L'IMAGE SOUS… (NOUVEAU DOSSIER PAR DÉFAUT)", menu)
+                        nouvelle = QAction(_T("ENREGISTRER L'IMAGE SOUS… (NOUVEAU DOSSIER PAR DÉFAUT)"), menu)
                         nouvelle.triggered.connect(
                             lambda _c=False, s=src_image: fenetre_principale._enregistrer_image_badge(
                                 s, avec_boite=True, depuis_menu=True))
@@ -41744,7 +41747,7 @@ class ClientMail(QMainWindow):
                         continue
                     texte_traduit = TRADUCTIONS_MENU_WEB.get(cle, texte_brut.upper())
                     action.setText(texte_traduit)
-                    if texte_traduit == "COPIER":
+                    if texte_traduit == _T('COPIER'):
                         police = action.font()
                         police.setBold(True)
                         action.setFont(police)
@@ -42777,7 +42780,7 @@ if (typeof module === 'object') {
         # affiché que lorsqu'un dossier spam est ouvert (voir
         # _maj_visibilite_bouton_non_spam, appelée depuis
         # _maj_label_dossier à chaque changement de dossier).
-        self._btn_non_spam = QPushButton("NON SPAM")
+        self._btn_non_spam = QPushButton(_T('NON SPAM'))
         self._btn_non_spam.setStyleSheet(
             "QPushButton { background-color: #A52A2A; color: white; border: 1px solid white;"
             " font-family: Verdana; font-size: 11px; font-weight: bold; padding: 1px 6px; }"
@@ -42788,7 +42791,7 @@ if (typeof module === 'object') {
         self._btn_non_spam.setVisible(False)
         layout_zone_gauche.addWidget(self._btn_non_spam)
 
-        self.label_statut = QLabel("Connexion en cours...")
+        self.label_statut = QLabel(_T('Connexion en cours...'))
         self.label_statut.setTextFormat(Qt.TextFormat.PlainText)      # [SECURITE-TEXTE-QT]
         self.label_statut.setStyleSheet("color: white; font-family: Verdana; font-size: 11px; font-weight: bold;")
         # Correctif bug de largeur bloquée (01/09/2026) : un QLabel sans
@@ -42854,7 +42857,7 @@ if (typeof module === 'object') {
         self._btn_dl_dossier.setFixedSize(20, 20)
         self._btn_dl_dossier.setStyleSheet(STYLE_BTN_DL)
         self._btn_dl_dossier.setToolTip(
-            f"Dossier des téléchargements : {dossier_enregistrement('telechargements')}")
+            _TF('Dossier des téléchargements : {0}', (dossier_enregistrement('telechargements'))))
         self._btn_dl_dossier.clicked.connect(self._dl_choisir_dossier)
         # Gestionnaire de téléchargement juste à droite de SPAM / NON SPAM
         # (25/10/2026, demandé) ; il était centré sous la liste des mails.
@@ -42866,7 +42869,7 @@ if (typeof module === 'object') {
         self._btn_dl_stop.setFixedSize(20, 20)
         self._btn_dl_stop.setStyleSheet(STYLE_BTN_DL)
         self._btn_dl_stop.setEnabled(False)
-        self._btn_dl_stop.setToolTip("Arrêter le téléchargement")
+        self._btn_dl_stop.setToolTip(_T('Arrêter le téléchargement'))
         self._btn_dl_stop.clicked.connect(self._dl_stop)
         layout_zone_gauche.addWidget(self._btn_dl_stop)
 
@@ -42875,7 +42878,7 @@ if (typeof module === 'object') {
         self._btn_dl_pause.setFixedSize(20, 20)
         self._btn_dl_pause.setStyleSheet(STYLE_BTN_DL)
         self._btn_dl_pause.setEnabled(False)
-        self._btn_dl_pause.setToolTip("Mettre en pause / reprendre")
+        self._btn_dl_pause.setToolTip(_T('Mettre en pause / reprendre'))
         self._btn_dl_pause.clicked.connect(self._dl_pause_resume)
         layout_zone_gauche.addWidget(self._btn_dl_pause)
 
@@ -42884,7 +42887,7 @@ if (typeof module === 'object') {
         self._btn_dl_annuler.setFixedSize(20, 20)
         self._btn_dl_annuler.setStyleSheet(STYLE_BTN_DL)
         self._btn_dl_annuler.setEnabled(False)
-        self._btn_dl_annuler.setToolTip("Annuler le téléchargement")
+        self._btn_dl_annuler.setToolTip(_T('Annuler le téléchargement'))
         self._btn_dl_annuler.clicked.connect(self._dl_annuler)
         layout_zone_gauche.addWidget(self._btn_dl_annuler)
         layout_zone_gauche.addSpacing(4)
@@ -42926,7 +42929,7 @@ if (typeof module === 'object') {
         # 25/11/2026 (demandé) : seul COPIER reste dans la fenêtre
         # principale ; le cadre complet (COUPER, COLLER, TOUT, EFFACER) est
         # en bas de chaque fenêtre Rédiger.
-        cadre_copier = creer_cadre_presse_papiers(STYLE_BTN_BAS, seulement=("COPIER",))
+        cadre_copier = creer_cadre_presse_papiers(STYLE_BTN_BAS, seulement=(_T('COPIER'),))
 
         # Boutons de macros simples (un par macro définie dans macros.json,
         # déclenchées sur le mail actuellement sélectionné dans la liste) —
@@ -42959,7 +42962,7 @@ if (typeof module === 'object') {
         self._relais_agenda = _RelaisAgenda(self)     # [AGENDA-SYNCHRO-OUVERT] 17/12/2026
         _relais_agenda[0] = self._relais_agenda
 
-        btn_delai = QPushButton("DÉLAI")
+        btn_delai = QPushButton(_T('DÉLAI'))
         # Orange (25/10/2026, demandé) comme BADGE et NAVIGATEUR 2 cochés dans
         # le navigateur : signale que le délai d'envoi est en service — il
         # l'est toujours depuis le retrait du mode « aucun » (25/09/2026).
@@ -43028,7 +43031,14 @@ if (typeof module === 'object') {
         # tête de copyright, disparaissent à la compilation) ; cet écran
         # est un simple confort pour la consulter facilement depuis
         # l'application elle-même.
-        btn_apropos = QPushButton("À PROPOS")
+        btn_langue = QPushButton("EN" if _LANGUE == "fr" else "FR")
+        btn_langue.setStyleSheet(STYLE_BTN_BAS)
+        btn_langue.setFixedHeight(16)
+        btn_langue.setToolTip("Use COURRIER in English" if _LANGUE == "fr" else "Utiliser COURRIER en français")
+        btn_langue.clicked.connect(self._changer_langue)
+        layout_statut.addWidget(_tiret())
+        layout_statut.addWidget(btn_langue)
+        btn_apropos = QPushButton(_T('À PROPOS'))
         btn_apropos.setStyleSheet(STYLE_BTN_BAS)
         btn_apropos.setFixedHeight(16)
         btn_apropos.clicked.connect(self.ouvrir_a_propos)
@@ -43038,10 +43048,10 @@ if (typeof module === 'object') {
         # Bouton AIDE (13/10/2026, demandé) : ouvre le mode d'emploi HTML
         # dans le navigateur par défaut (voir ouvrir_mode_emploi). Libellé
         # court : la barre du bas déborde vite en affichage 125 %.
-        btn_aide = QPushButton("AIDE")
+        btn_aide = QPushButton(_T('AIDE'))
         btn_aide.setStyleSheet(STYLE_BTN_BAS)
         btn_aide.setFixedHeight(16)
-        btn_aide.setToolTip("Ouvrir le mode d'emploi de Courrier Adrien")
+        btn_aide.setToolTip(_T("Ouvrir le mode d'emploi de Courrier Adrien"))
         btn_aide.clicked.connect(self.ouvrir_mode_emploi)
         layout_statut.addWidget(_tiret())
         layout_statut.addWidget(btn_aide)
@@ -43051,23 +43061,23 @@ if (typeof module === 'object') {
         # enregistrer_client_mail_windows, déjà utilisée depuis le
         # 15/08/2026 via --enregistrer-mailto en ligne de commande) puis
         # ouvre directement Paramètres > Applications par défaut.
-        btn_definir_defaut = QPushButton("DÉFAUT")
+        btn_definir_defaut = QPushButton(_T('DÉFAUT'))
         btn_definir_defaut.setStyleSheet(STYLE_BTN_BAS)
         btn_definir_defaut.setFixedHeight(16)
         btn_definir_defaut.setToolTip(
-            "Proposer COURRIER à Windows comme application de messagerie "
-            "par défaut (ouvre ensuite les réglages Windows pour confirmer "
-            "le choix)")
+            _T('Proposer COURRIER à Windows comme application de messagerie par défaut (ouvre ensuite les réglages Windows pour confirmer le choix)'
+
+))
         btn_definir_defaut.clicked.connect(self._definir_courrier_comme_appli_mail)
         layout_statut.addWidget(_tiret())
         layout_statut.addWidget(btn_definir_defaut)
 
         # Bouton FERMER tout à droite de la barre de statut (25/10/2026,
         # demandé, comme dans la fenêtre PDF) : même effet que la croix.
-        btn_fermer_bas = QPushButton("FERMER")
+        btn_fermer_bas = QPushButton(_T('FERMER'))
         btn_fermer_bas.setStyleSheet(STYLE_BTN_BAS)
         btn_fermer_bas.setFixedHeight(16)
-        btn_fermer_bas.setToolTip("Fermer COURRIER")
+        btn_fermer_bas.setToolTip(_T('Fermer COURRIER'))
         btn_fermer_bas.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         btn_fermer_bas.clicked.connect(self.close)
         layout_statut.addWidget(_tiret())
@@ -43264,7 +43274,7 @@ if (typeof module === 'object') {
             return
         self._derniere_requete_chargeur = cle_requete
         self._derniere_requete_chargeur_ts = maintenant_dedup
-        self._log_memoire(f"changement de dossier ({dossier})")
+        self._log_memoire(_TF('changement de dossier ({0})', (dossier)))
         self._generation_chargeur_messages += 1
         ma_generation = self._generation_chargeur_messages
         _deja_affiche = [False]
@@ -43375,7 +43385,7 @@ if (typeof module === 'object') {
         self.chargeur_messages.start()
 
     def charger_dossiers(self):
-        self.label_statut.setText("Chargement des dossiers...")
+        self.label_statut.setText(_T('Chargement des dossiers...'))
         if getattr(self, 'chargeur_dossiers', None) is not None and self.chargeur_dossiers.isRunning():
             self._abandonner_chargeur(self.chargeur_dossiers)
         # Affichage instantané depuis le cache disque (03/09/2026, ajouté
@@ -43463,8 +43473,8 @@ if (typeof module === 'object') {
         if not cible or cible == "__COMPTE__":
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.information(
-                self, "Insérer un séparateur",
-                "Sélectionne d'abord le dossier devant lequel insérer le séparateur.")
+                self, _T('Insérer un séparateur'),
+                _T("Sélectionne d'abord le dossier devant lequel insérer le séparateur."))
             return
         import uuid as _uuid
         parent_key = ".".join(cible.split(".")[:-1])
@@ -43486,7 +43496,7 @@ if (typeof module === 'object') {
         from PySide6.QtWidgets import QMenu
         from PySide6.QtGui import QCursor
         menu = QMenu(self)
-        action = menu.addAction("Supprimer ce séparateur")
+        action = menu.addAction(_T('Supprimer ce séparateur'))
         choix = menu.exec(QCursor.pos())
         if choix == action:
             ordre = [d for d in getattr(self, 'ordre_actuel', []) if d != sentinelle]
@@ -43712,19 +43722,19 @@ if (typeof module === 'object') {
         minutes_actuel = charger_intervalle_compte(adresse)
         idle_permanent_actif = adresse in charger_comptes_idle_permanent()
         # Titre (01/12/2026, demandé : 2 boutons, réception puis dossiers)
-        titre = QAction("Boîte de réception", self)
+        titre = QAction(_T('Boîte de réception'), self)
         titre.setEnabled(False)
         menu.addAction(titre)
         menu.addSeparator()
 
         OPTIONS = [
-            (0,   "À la demande"),
+            (0,   _T('À la demande')),
             (5,   "5 minutes"),
             (10,  "10 minutes"),
             (20,  "20 minutes"),
             (30,  "30 minutes"),
-            (60,  "1 heure"),
-            (480, "8 heures"),
+            (60,  _T('1 heure')),
+            (480, _T('8 heures')),
         ]
         # Outlook (01/12/2026, demandé) : pas de push, donc pas d'IDLE ; à la
         # place un choix « 1 minute » (l'ancienne relève cachée de 60 s)
@@ -43747,7 +43757,7 @@ if (typeof module === 'object') {
 
         if not sans_push:
             menu.addSeparator()
-            action_idle = QAction("IDLE permanent (réception immédiate)", self)
+            action_idle = QAction(_T('IDLE permanent (réception immédiate)'), self)
             action_idle.setCheckable(True)
             action_idle.setChecked(idle_permanent_actif)
             action_idle.triggered.connect(
@@ -43785,8 +43795,8 @@ if (typeof module === 'object') {
         a_la_demande = boite_reception_a_la_demande(adresse)
         b.setEnabled(not a_la_demande)
         _ajuster(b, self._label_intervalle(charger_intervalle_dossiers_compte(adresse)))
-        b.setToolTip("Dossiers : « À la demande » comme la boîte de réception" if a_la_demande
-                     else "Relève des autres dossiers de ce compte — cliquez pour changer")
+        b.setToolTip(_T('Dossiers : « À la demande » comme la boîte de réception') if a_la_demande
+                     else _T('Relève des autres dossiers de ce compte — cliquez pour changer'))
 
     def _ouvrir_menu_timing_dossiers(self):
         """Menu du 2e bouton : rythme des autres dossiers (10 min minimum)."""
@@ -43803,7 +43813,7 @@ if (typeof module === 'object') {
             QMenu::item:checked { color: #ffcc00; }
             QMenu::item:disabled { color: #aaaaaa; font-weight: bold; }
         """)
-        titre = QAction("Dossiers", self)
+        titre = QAction(_T('Dossiers'), self)
         titre.setEnabled(False)
         menu.addAction(titre)
         menu.addSeparator()
@@ -44251,7 +44261,7 @@ if (typeof module === 'object') {
     def _label_intervalle(minutes):
         """Retourne un libellé court pour l'intervalle : À dem. / 10mn / 1h..."""
         if minutes == 0:
-            return "À dem."
+            return _T('À dem.')
         if minutes < 60:
             return f"{minutes}mn"
         return f"{minutes // 60}h"
@@ -44277,7 +44287,7 @@ if (typeof module === 'object') {
         que le relevé ait trouvé 0 ou plusieurs nouveaux mails, pour que le
         clic ne reste jamais silencieux."""
         nom = self._nom_compte_affiche(adresse) if hasattr(self, '_nom_compte_affiche') else adresse
-        self._lbl_resultat_releve.setText(f"  Relève {nom} : {nb} nouveau(x) mail(s)")
+        self._lbl_resultat_releve.setText(_TF('  Relève {0} : {1} nouveau(x) mail(s)', (nom), (nb)))
         self._lbl_resultat_releve.setVisible(True)
         QTimer.singleShot(4000, lambda: self._lbl_resultat_releve.setVisible(False))
 
@@ -44323,7 +44333,7 @@ if (typeof module === 'object') {
             def run(self):
                 import time as _time_releve
                 _adr = self.compte.get("adresse", "?")
-                moteur_activite(_adr, "releve", "Relève des nouveaux mails en cours…")
+                moteur_activite(_adr, "releve", _T('Relève des nouveaux mails en cours…'))
                 import email as _email
                 conn = None
                 try:
@@ -44451,7 +44461,7 @@ if (typeof module === 'object') {
                                         **meta_cache.get(uid_str, {}),
                                         "de": decoder_entete(msg.get("From", "")),
                                         "a": decoder_entete(msg.get("To", "")),
-                                        "sujet": decoder_entete(msg.get("Subject", "(sans sujet)")),
+                                        "sujet": decoder_entete(msg.get("Subject", _T('(sans sujet)'))),
                                         "date": msg.get("Date", ""),
                                         "a_pj": a_pj,
                                         "lu": False,
@@ -44480,7 +44490,7 @@ if (typeof module === 'object') {
                     self.verifie.emit(_adr, nb_non_spam)
                 except Exception as e:
                     print(f"[RELEVE-ARRIERE-PLAN] {_adr} : échec ({type(e).__name__}: {e})")
-                    moteur_erreur(_adr, f"Relève impossible ({type(e).__name__})")
+                    moteur_erreur(_adr, _TF('Relève impossible ({0})', (type(e).__name__)))
                 finally:
                     fermer_connexion_imap(conn)
                     moteur_fin(_adr, "releve")
@@ -44490,7 +44500,7 @@ if (typeof module === 'object') {
         t.compteurs.connect(lambda _adr: self._maj_compteurs_non_lus())
         # Console : résultat de chaque relève, et fin d'une éventuelle erreur
         t.verifie.connect(lambda adr, nb: (moteur_erreur(adr, None), moteur_evenement(
-            adr, f"Relève : {nb} nouveau(x) mail(s)" if nb else "Relève : rien de nouveau")))
+            adr, _TF('Relève : {0} nouveau(x) mail(s)', (nb)) if nb else _T('Relève : rien de nouveau'))))
         if afficher_puce:
             t.verifie.connect(self._afficher_resultat_releve)
         t.start()
@@ -44915,7 +44925,7 @@ if (typeof module === 'object') {
         (ChargeurNonLus) lit exclusivement le cache local, donc sans ce
         rapatriement le badge (n) restait à son ancienne valeur jusqu'à ce
         qu'on clique sur le compte (ce qui déclenche un vrai relevé)."""
-        moteur_evenement(adresse, "Réception instantanée : le serveur signale un nouveau mail")
+        moteur_evenement(adresse, _T('Réception instantanée : le serveur signale un nouveau mail'))
         # 27/11/2026 : l'IDLE permanent garde désormais sa connexion après un
         # événement, on le laisse tourner. Avant, il était retiré de la liste
         # SANS stop() puis remplacé : l'ancien continuait à tourner et à se
@@ -45089,7 +45099,7 @@ if (typeof module === 'object') {
         dossier_idle = self.idle_thread.dossier if self.idle_thread else "INBOX"
         if self.compte_actif:
             moteur_evenement(self.compte_actif["adresse"],
-                             "Réception instantanée : le serveur signale un nouveau mail")
+                             _T('Réception instantanée : le serveur signale un nouveau mail'))
         if self._deplacement_en_cours:
             self._relancer_idle_si_arrete(dossier_idle)
             return
@@ -45124,7 +45134,7 @@ if (typeof module === 'object') {
                 import email as _email
                 conn = None
                 _adr_ctl = self.compte.get("adresse", "?")
-                moteur_activite(_adr_ctl, "reception", "Réception des nouveaux mails : vérification…")
+                moteur_activite(_adr_ctl, "reception", _T('Réception des nouveaux mails : vérification…'))
                 try:
                     conn = connexion_imap(self.compte)
                     conn = _authentifier_connexion_imap(conn, self.compte)
@@ -45148,11 +45158,11 @@ if (typeof module === 'object') {
                                 if (u.decode() if isinstance(u, bytes) else str(u)) in _restants]
                     nb_total = len(nouveaux)
                     if nb_total > 0:
-                        self.statut.emit(f"  ⟳ Pré-lecture : 0/{nb_total} nouveaux mails...")
+                        self.statut.emit(_TF('  ⟳ Pré-lecture : 0/{0} nouveaux mails...', (nb_total)))
 
                     for i, uid in enumerate(nouveaux, 1):
                         uid_str = uid.decode() if isinstance(uid, bytes) else str(uid)
-                        moteur_activite(_adr_ctl, "reception", "Réception des nouveaux mails", i, nb_total)
+                        moteur_activite(_adr_ctl, "reception", _T('Réception des nouveaux mails'), i, nb_total)
                         try:
                             st2, d2 = conn.uid('fetch', uid, "(FLAGS BODY.PEEK[])")
                             if st2 == "OK" and d2 and d2[0] and isinstance(d2[0], tuple):
@@ -45210,18 +45220,18 @@ if (typeof module === 'object') {
                                     pass
                                 if nb_total > 1:
                                     self.statut.emit(
-                                        f"  ⟳ Pré-lecture : {i}/{nb_total} nouveaux mails...")
+                                        _TF('  ⟳ Pré-lecture : {0}/{1} nouveaux mails...', (i), (nb_total)))
                             else:
                                 signaler_echec_telechargement(self.compte, self.dossier, uid_str)
                         except Exception:
                             signaler_echec_telechargement(self.compte, self.dossier, uid_str)
                     if nb_total > 0:
                         self.statut.emit(
-                            f"  ✓ {nb_total} nouveau(x) mail(s) prêt(s)")
-                    moteur_evenement(_adr_ctl, f"Réception : {nb_total} nouveau(x) mail(s)"
-                                     if nb_total else "Réception : rien de nouveau")
+                            _TF('  ✓ {0} nouveau(x) mail(s) prêt(s)', (nb_total)))
+                    moteur_evenement(_adr_ctl, _TF('Réception : {0} nouveau(x) mail(s)', (nb_total))
+                                     if nb_total else _T('Réception : rien de nouveau'))
                 except Exception as e:
-                    moteur_erreur(_adr_ctl, f"Réception impossible ({type(e).__name__})")
+                    moteur_erreur(_adr_ctl, _TF('Réception impossible ({0})', (type(e).__name__)))
                 finally:
                     fermer_connexion_imap(conn)
                     moteur_fin(_adr_ctl, "reception")
@@ -45447,7 +45457,7 @@ if (typeof module === 'object') {
     def _on_synchro_progression(self, message, fait, total):
         # Affichage temporaire de la progression, sans effacer durablement
         # le compteur de messages du dossier actif
-        self.label_statut.setText(f"⟳ Cache : {message}")
+        self.label_statut.setText(_TF('⟳ Cache : {0}', (message)))
         QTimer.singleShot(2000, self._maj_statut)
 
     def _on_synchro_terminee(self):
@@ -45497,10 +45507,10 @@ if (typeof module === 'object') {
                 chemin_log = None
             from PySide6.QtWidgets import QMessageBox
             QMessageBox.critical(
-                self, "Erreur — Gestionnaire de macros",
-                "Une erreur est survenue à l'ouverture du gestionnaire de macros :\n\n"
-                f"{trace}\n\n"
-                + (f"(enregistrée aussi dans {chemin_log})" if chemin_log else "")
+                self, _T('Erreur — Gestionnaire de macros'),
+                _TF("Une erreur est survenue à l'ouverture du gestionnaire de macros :\n\n{0}\n\n", (trace)
+)
+                + (_TF('(enregistrée aussi dans {0})', (chemin_log)) if chemin_log else "")
             )
 
     def _regenerer_boutons_macros(self, style_btn_bas=None):
@@ -45557,7 +45567,7 @@ if (typeof module === 'object') {
             return
         if declencheur != "nouveau" and not self.liste_messages.currentItem():
             from PySide6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "Macro", "Sélectionnez d'abord un mail dans la liste.")
+            QMessageBox.information(self, "Macro", _T("Sélectionnez d'abord un mail dans la liste."))
             return
         self._derniere_fenetre_redaction = None
         action()
@@ -45630,8 +45640,8 @@ if (typeof module === 'object') {
             QApplication.clipboard().setMimeData(mime)
             QMessageBox.information(
                 self, "Macro",
-                "Aucun mail en cours de rédaction : le texte est copié dans le "
-                "presse-papiers (Ctrl+V pour le coller).")
+                _T('Aucun mail en cours de rédaction : le texte est copié dans le presse-papiers (Ctrl+V pour le coller).'
+))
             return
         fenetre = ouvertes[-1]
         if fenetre.isMinimized():
@@ -45768,7 +45778,7 @@ if (typeof module === 'object') {
         except Exception as e:
             from PySide6.QtWidgets import QMessageBox
             print(f"[AGENDA-COMPLET] module indisponible : {e}")
-            QMessageBox.warning(self, "AGENDA", f"Agenda indisponible : {e}")
+            QMessageBox.warning(self, _T('AGENDA'), _TF('Agenda indisponible : {0}', (e)))
             return
         f = agenda_complet.FenetreAgenda(
             DOSSIER_APP,
@@ -45980,7 +45990,7 @@ if (typeof module === 'object') {
         # 18/12/2026 (demandé) : nom du bouton selon ce que MODE laisse affiché
         b = getattr(self, "_btn_agenda_complet", None)
         if b is not None:
-            b.setText("-".join(["AGENDA"] + [n for k, n in (("taches", "TÂCHES"), ("notes", "NOTES"))
+            b.setText("-".join([_T('AGENDA')] + [n for k, n in (("taches", _T('TÂCHES')), ("notes", "NOTES"))
                                                if k not in caches]))
         f = getattr(self, "_fenetre_agenda_complet", None)
         if f is not None and hasattr(f, "appliquer_mode"):
@@ -46089,21 +46099,49 @@ if (typeof module === 'object') {
             enregistrer_client_mail_windows()
         except Exception as exc:
             _boite_message(
-                QMessageBox.Warning, "Application de messagerie par défaut",
-                f"Impossible d'enregistrer COURRIER auprès de Windows :\n{exc}")
+                QMessageBox.Warning, _T('Application de messagerie par défaut'),
+                _TF("Impossible d'enregistrer COURRIER auprès de Windows :\n{0}", (exc)))
             return
         _boite_message(
-            QMessageBox.Information, "Application de messagerie par défaut",
-            "COURRIER est maintenant proposé par Windows comme application "
-            "de messagerie possible.\n\nLa page des réglages va s'ouvrir : "
-            "clique sur « Application de messagerie », puis choisis "
-            "« COURRIER » dans la liste (si un autre client mail impose déjà "
-            "son propre choix protégé pour les liens mailto:, un message "
-            "l'indiquera dans la console/le journal).")
+            QMessageBox.Information, _T('Application de messagerie par défaut'),
+            _T("COURRIER est maintenant proposé par Windows comme application de messagerie possible.\n\nLa page des réglages va s'ouvrir : clique sur « Application de messagerie », puis choisis « COURRIER » dans la liste (si un autre client mail impose déjà son propre choix protégé pour les liens mailto:, un message l'indiquera dans la console/le journal)."
+
+
+
+
+))
         try:
             os.startfile("ms-settings:defaultapps")
         except Exception:
             pass
+
+    def _changer_langue(self):
+        """[LANGUE] Bouton EN / FR : l'autre langue au prochain demarrage."""
+        import langue as _module_langue
+        from PySide6.QtWidgets import QMessageBox
+        vers = "en" if _LANGUE == "fr" else "fr"
+        boite = QMessageBox(self)
+        boite.setIcon(QMessageBox.Icon.Question)
+        if vers == "en":
+            boite.setWindowTitle("ENGLISH")
+            boite.setText("Use COURRIER in English?\n\nThe change takes effect the next time COURRIER starts. "
+                          "Your emails, accounts and settings do not change.")
+            oui = boite.addButton("Switch to English", QMessageBox.ButtonRole.AcceptRole)
+            boite.addButton(_T('Annuler'), QMessageBox.ButtonRole.RejectRole)
+            fait = "COURRIER will be in English the next time it starts."
+        else:
+            boite.setWindowTitle("FRANÇAIS")
+            boite.setText("Utiliser COURRIER en français ?\n\nLe changement prendra effet au prochain démarrage de "
+                          "COURRIER. Vos mails, vos comptes et vos réglages ne changent pas.")
+            oui = boite.addButton("Passer en français", QMessageBox.ButtonRole.AcceptRole)
+            boite.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+            fait = "COURRIER sera en français à son prochain démarrage."
+        boite.exec()
+        if boite.clickedButton() is not oui:
+            return
+        if not _module_langue.enregistrer(vers):
+            fait = ("The choice could not be saved." if vers == "en" else "Le choix n'a pas pu être enregistré.")
+        QMessageBox.information(self, "COURRIER", fait)
 
     def ouvrir_mode_emploi(self):
         """Bouton AIDE (13/10/2026) — ouvre le mode d'emploi dans le
@@ -46114,9 +46152,9 @@ if (typeof module === 'object') {
         remis à jour à chaque nouvelle version."""
         from PySide6.QtGui import QDesktopServices
         from PySide6.QtWidgets import QMessageBox
-        chemin = os.path.join(DOSSIER_APP, "MODE D'EMPLOI COURRIER ADRIEN.html")
+        chemin = os.path.join(DOSSIER_APP, "USER GUIDE COURRIER ADRIEN.html" if _LANGUE == "en" else "MODE D'EMPLOI COURRIER ADRIEN.html")
         if not os.path.isfile(chemin):
-            QMessageBox.warning(self, "AIDE", f"Mode d'emploi introuvable :\n{chemin}")
+            QMessageBox.warning(self, _T('AIDE'), _TF("Mode d'emploi introuvable :\n{0}", (chemin)))
             return
         QDesktopServices.openUrl(QUrl.fromLocalFile(chemin))
 
@@ -46144,7 +46182,7 @@ if (typeof module === 'object') {
         aucune boîte de dialogue Windows possible."""
         from PySide6.QtWidgets import QVBoxLayout, QLabel, QHBoxLayout, QTextEdit
         boite = QDialog(self)
-        boite.setWindowTitle("À PROPOS")
+        boite.setWindowTitle(_T('À PROPOS'))
         boite.setMinimumWidth(560)
         boite.setStyleSheet("""
             QWidget { background-color: #2a2a2a; color: white; font-family: Verdana; font-size: 14px; }
@@ -46157,11 +46195,11 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel("Version 1.113 du 18/12/2026 à 21h36")
+        lbl_version = QLabel(_T('Version 1.114 du 19/12/2026 à 10h45'))
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
-        lbl_sous_titre = QLabel("Client mail multi-comptes IMAP et POP")
+        lbl_sous_titre = QLabel(_T('Client mail multi-comptes IMAP et POP'))
         lbl_sous_titre.setStyleSheet("color: #bbbbbb; font-size: 13px;")
         layout.addWidget(lbl_sous_titre)
 
@@ -46172,25 +46210,25 @@ if (typeof module === 'object') {
             "border-radius: 3px; font-family: Consolas, monospace; font-size: 13px; padding: 10px;"
         )
         zone_licence.setPlainText(
-            "Copyright Adrien.\n"
-            "adrienmel@gmail.com\n\n"
-            "Distribué sous PolyForm Noncommercial License 1.0.0.\n"
-            "Texte complet : https://polyformproject.org/licenses/noncommercial/1.0.0\n\n"
-            "Vous pouvez consulter, utiliser, modifier et redistribuer ce logiciel "
-            "librement pour tout usage NON commercial (personnel, éducatif, associatif, "
-            "gouvernemental...). Toute exploitation commerciale est réservée à l'auteur.\n\n"
-            "Required Notice: Copyright Adrien (COURRIER ADRIEN)\n\n"
-            "Logiciels tiers : le bouton TÉL utilise scrcpy (Apache 2.0), FFmpeg et "
-            "libusb (LGPL 2.1), SDL (zlib) et adb (Android), redistribués sans "
-            "modification sous leurs propres licences, non couvertes par la licence "
-            "de COURRIER. Détails : fichier LICENCES_TIERS.txt du dossier scrcpy."
+            _T("Copyright Adrien.\nadrienmel@gmail.com\n\nDistribué sous PolyForm Noncommercial License 1.0.0.\nTexte complet : https://polyformproject.org/licenses/noncommercial/1.0.0\n\nVous pouvez consulter, utiliser, modifier et redistribuer ce logiciel librement pour tout usage NON commercial (personnel, éducatif, associatif, gouvernemental...). Toute exploitation commerciale est réservée à l'auteur.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nLogiciels tiers : le bouton TÉL utilise scrcpy (Apache 2.0), FFmpeg et libusb (LGPL 2.1), SDL (zlib) et adb (Android), redistribués sans modification sous leurs propres licences, non couvertes par la licence de COURRIER. Détails : fichier LICENCES_TIERS.txt du dossier scrcpy."
+
+
+
+
+
+
+
+
+
+
+)
         )
         zone_licence.setMinimumHeight(200)
         layout.addWidget(zone_licence)
 
         ligne_btn = QHBoxLayout()
         ligne_btn.addStretch(1)
-        btn_licence_complete = QPushButton("  Voir la licence complète  ")
+        btn_licence_complete = QPushButton(_T('  Voir la licence complète  '))
         btn_licence_complete.setStyleSheet(STYLE_BOUTON)
         def _voir_licence_complete():
             sous_boite = QDialog(boite)
@@ -46211,7 +46249,7 @@ if (typeof module === 'object') {
             sous_layout.addWidget(zone_complete)
             ligne_fermer = QHBoxLayout()
             ligne_fermer.addStretch(1)
-            btn_fermer_2 = QPushButton("  Fermer  ")
+            btn_fermer_2 = QPushButton(_T('  Fermer  '))
             btn_fermer_2.setStyleSheet(STYLE_BOUTON)
             btn_fermer_2.clicked.connect(sous_boite.close)
             ligne_fermer.addWidget(btn_fermer_2)
@@ -46219,7 +46257,7 @@ if (typeof module === 'object') {
             sous_boite.exec()
         btn_licence_complete.clicked.connect(_voir_licence_complete)
         ligne_btn.addWidget(btn_licence_complete)
-        btn_fermer = QPushButton("  Fermer  ")
+        btn_fermer = QPushButton(_T('  Fermer  '))
         btn_fermer.setStyleSheet(STYLE_BOUTON)
         btn_fermer.clicked.connect(boite.close)
         ligne_btn.addWidget(btn_fermer)
@@ -46296,23 +46334,23 @@ if (typeof module === 'object') {
         # même présentation que les rappels de TÂCHES et de NOTES (_afficher_popup_rappels)
         jouer_premier_son([ev.get("son") for _m, _a, ev in arrivees])     # [AGENDA-SON-PAR-RAPPEL]
         boite = QWidget(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
-        boite.setWindowTitle("AGENDA — Rappel")
+        boite.setWindowTitle(_T('AGENDA — Rappel'))
         boite.setMinimumWidth(360)
         boite.setStyleSheet("QWidget { background-color: #2a2a2a; color: white; font-family: Verdana; font-size: 12px; }"
                             + STYLE_BOUTON)
         lay = QVBoxLayout(boite)
         lay.setContentsMargins(18, 14, 18, 14)
         lay.setSpacing(10)
-        t = QLabel("🔔  Rappel AGENDA")
+        t = QLabel(_T('🔔  Rappel AGENDA'))
         t.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 14px;")
         lay.addWidget(t)
-        jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+        jours = [_T('lundi', 'Monday'), _T('mardi', 'Tuesday'), _T('mercredi', 'Wednesday'), _T('jeudi', 'Thursday'), _T('vendredi', 'Friday'), _T('samedi', 'Saturday'), _T('dimanche', 'Sunday')]
         for _moment, agenda, ev in arrivees:
             d = ev["debut"]
             quand = f"{jours[d.weekday()]} {d.strftime('%d/%m/%Y')}" + (f"  {ev['heure']}" if ev["heure"] else "")
             texte = f"<b>{html.escape(ev['titre'])}</b>" + (f"  —  {html.escape(ev['lieu'])}" if ev["lieu"] else "")
             texte += f"<br><span style='color:#F5DEB3'>{html.escape(quand)}</span>"
-            if agenda.upper() != "AGENDA":
+            if agenda.upper() != _TE('AGENDA'):
                 texte += f"  <span style='color:#999'>({html.escape(agenda)})</span>"
             if ev.get("desc"):
                 texte += "<br><span style='color:#bbb'>" + html.escape(ev["desc"][:300]).replace("\n", "<br>") + "</span>"
@@ -46502,9 +46540,9 @@ if (typeof module === 'object') {
     def _afficher_popup_rappels(self, rappels, notes_ag=None):
         """notes_ag (le module) : rappels de NOTES ; None : rappels de TÂCHES."""
         from PySide6.QtWidgets import QVBoxLayout, QLabel, QHBoxLayout, QComboBox, QCheckBox
-        nom_module = "TÂCHES" if notes_ag is None else "NOTES"
+        nom_module = _T('TÂCHES') if notes_ag is None else "NOTES"
         boite = QWidget(None, Qt.WindowType.Window | Qt.WindowType.WindowStaysOnTopHint)
-        boite.setWindowTitle(f"{nom_module} — Rappel")
+        boite.setWindowTitle(_TF('{0} — Rappel', (nom_module)))
         # Taille adaptée au contenu (14/08/2026, demandé par l'utilisateur —
         # avant, une taille fixe 480x520 laissait un grand vide pour un
         # rappel court). Largeur minimale conservée pour ne pas tomber dans
@@ -46517,13 +46555,13 @@ if (typeof module === 'object') {
         layout = QVBoxLayout(boite)
         layout.setContentsMargins(18, 14, 18, 14)
         layout.setSpacing(10)
-        lbl_titre = QLabel(f"🔔  Rappel {nom_module}")
+        lbl_titre = QLabel(_TF('🔔  Rappel {0}', (nom_module)))
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 14px;")
         layout.addWidget(lbl_titre)
         def _fmt(r):
             try:
                 dt = datetime.datetime.fromisoformat(r["date_heure"])
-                horod = dt.strftime("%d/%m/%Y à %H.%M")
+                horod = dt.strftime(_T('%d/%m/%Y à %H.%M'))
             except Exception:
                 horod = r.get("date_heure", "")
             return f"{horod}  —  {r.get('texte', '')}"
@@ -46551,7 +46589,7 @@ if (typeof module === 'object') {
         # décaler) à partir de MAINTENANT (pas de l'heure d'origine du
         # rappel). Options figées pour l'instant, ajustables si besoin.
         ligne_report = QHBoxLayout()
-        lbl_report = QLabel("Reporter de :")
+        lbl_report = QLabel(_T('Reporter de :'))
         lbl_report.setStyleSheet("color: white;")
         combo_report = QComboBox()
         combo_report.setStyleSheet("""
@@ -46563,9 +46601,9 @@ if (typeof module === 'object') {
         for libelle, minutes in [
             ("10 minutes", 10),
             ("30 minutes", 30),
-            ("1 heure", 60),
-            ("Demain à la même heure", 24 * 60),
-            ("Dans une semaine", 7 * 24 * 60),
+            (_T('1 heure'), 60),
+            (_T('Demain à la même heure'), 24 * 60),
+            (_T('Dans une semaine'), 7 * 24 * 60),
         ]:
             combo_report.addItem(libelle, minutes)
         # "Heure précise" (13/10/2026, demandé par l'utilisateur) : même
@@ -46574,7 +46612,7 @@ if (typeof module === 'object') {
         # aujourd'hui, c'est le lendemain à cette heure-là.
         # Devenu « Date et heure précises » (11/11/2026, demandé) : date au
         # calendrier et heure libre, comme dans la fenêtre TODO.
-        combo_report.addItem("Date et heure précises", None)
+        combo_report.addItem(_T('Date et heure précises'), None)
         ligne_report.addWidget(lbl_report)
         ligne_report.addWidget(combo_report, 1)
         layout.addLayout(ligne_report)
@@ -46598,12 +46636,12 @@ if (typeof module === 'object') {
         champ_heure.setFixedWidth(60)
         champ_heure.setStyleSheet(STYLE_CHAMP_HEURE)
         saisie_heure_auto(champ_heure)
-        champ_heure.setToolTip("Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)")
+        champ_heure.setToolTip(_T('Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)'))
         lbl_fmt = QLabel("(HH:MM)")
         lbl_fmt.setStyleSheet("color:#aaa; font-size:10px;")
         ligne_heure.addSpacing(lbl_report.sizeHint().width() + ligne_report.spacing())
         ligne_heure.addWidget(champ_date)
-        ligne_heure.addWidget(QLabel("à"))
+        ligne_heure.addWidget(QLabel(_T('à', 'at')))
         ligne_heure.addWidget(champ_heure)
         ligne_heure.addWidget(lbl_fmt)
         ligne_heure.addStretch(1)
@@ -46643,14 +46681,14 @@ if (typeof module === 'object') {
                 cible = None
             if cible is None or cible <= maintenant:
                 champ_heure.setStyleSheet(STYLE_CHAMP_HEURE.replace("#555", "#ff4040"))
-                champ_heure.setToolTip("Heure non valide, ou date et heure déjà passées")
+                champ_heure.setToolTip(_T('Heure non valide, ou date et heure déjà passées'))
                 champ_heure.setFocus()
                 champ_heure.selectAll()
                 return None
             return cible
         def _heure_normale(*_):
             champ_heure.setStyleSheet(STYLE_CHAMP_HEURE)
-            champ_heure.setToolTip("Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)")
+            champ_heure.setToolTip(_T('Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)'))
         champ_heure.textEdited.connect(_heure_normale)
         champ_date.dateChanged.connect(_heure_normale)
 
@@ -46710,7 +46748,7 @@ if (typeof module === 'object') {
             sauvegarder_rappels(tous)
             _fermer_popup()
 
-        btn_reporter = QPushButton("  Reporter  ")
+        btn_reporter = QPushButton(_T('  Reporter  '))
         btn_reporter.setStyleSheet(STYLE_BOUTON)
         btn_reporter.clicked.connect(_reporter)
         ligne_btn.addWidget(btn_reporter)
@@ -46902,7 +46940,7 @@ if (typeof module === 'object') {
     # dans la liste, lu, jusqu'à ce qu'on quitte la boîte.
 
     def _creer_ligne_non_lus(self):
-        item = QListWidgetItem(QIcon(self._pixmap_rond("#666666")), "  NON LUS")
+        item = QListWidgetItem(QIcon(self._pixmap_rond("#666666")), _T('  NON LUS'))
         item.setData(ROLE_LIGNE_NON_LUS, True)
         item.setHidden(not charger_afficher_boite_non_lus())
         return item
@@ -46930,10 +46968,10 @@ if (typeof module === 'object') {
         font.setBold(True)
         item.setFont(font)
         if total > 0:
-            item.setText(f"  NON LUS  ({total})")
+            item.setText(_TF('  NON LUS  ({0})', (total)))
             item.setForeground(QColor("#ff4444"))
         else:
-            item.setText("  NON LUS")
+            item.setText(_T('  NON LUS'))
             item.setForeground(QColor("white"))
         self._maj_btn_non_lus_compte()   # [NON-LUS-COMPTE]
 
@@ -47102,7 +47140,7 @@ if (typeof module === 'object') {
             nb = sum(par_dossier.values())
         else:
             nb = getattr(self, '_derniers_compteurs_non_lus', {}).get(adresse, 0) if adresse else 0
-        btn.setText(f"  NON LUS  ({nb})" if nb > 0 else "  NON LUS")
+        btn.setText(_TF('  NON LUS  ({0})', (nb)) if nb > 0 else _T('  NON LUS'))
         actif = bool(adresse) and self._non_lus_un_compte() == adresse
         self._style_btn_non_lus_compte(actif, nb > 0)
 
@@ -47150,20 +47188,20 @@ if (typeof module === 'object') {
                  and it.data(Qt.ItemDataRole.UserRole) and it.data(Qt.ItemDataRole.UserRole + 4)]
 
         def _boite(icone, texte, boutons):
-            b = QMessageBox(icone, "TOUT LU", texte, boutons, self)
+            b = QMessageBox(icone, _T('TOUT LU'), texte, boutons, self)
             b.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
                             "QLabel { color: white; }" + STYLE_BOUTON)
             return b
 
         if not items:
-            _boite(QMessageBox.Information, "Aucun mail non lu dans cette liste.", QMessageBox.Ok).exec()
+            _boite(QMessageBox.Information, _T('Aucun mail non lu dans cette liste.'), QMessageBox.Ok).exec()
             return
-        quoi = "sélectionnés" if len(selection) > 1 else "de cette liste"
+        quoi = _T('sélectionnés') if len(selection) > 1 else _T('de cette liste')
         boite = _boite(QMessageBox.Question,
-                       f"Marquer comme lus les {len(items)} mail(s) non lu(s) {quoi} ?",
+                       _TF('Marquer comme lus les {0} mail(s) non lu(s) {1} ?', (len(items)), (quoi)),
                        QMessageBox.NoButton)
-        b_oui = boite.addButton("Marquer lus", QMessageBox.AcceptRole)
-        boite.addButton("Annuler", QMessageBox.RejectRole)
+        b_oui = boite.addButton(_T('Marquer lus'), QMessageBox.AcceptRole)
+        boite.addButton(_T('Annuler'), QMessageBox.RejectRole)
         boite.exec()
         if boite.clickedButton() is not b_oui:
             return
@@ -47203,7 +47241,7 @@ if (typeof module === 'object') {
                 m["lu"] = True
         lm.viewport().update()
         print(f"[TOUT-LU] {total} mail(s) marqué(s) lu(s) dans {len(groupes)} dossier(s)")
-        self.label_statut.setText(f"  ✓ {len(items)} mail(s) marqué(s) lu(s)")
+        self.label_statut.setText(_TF('  ✓ {0} mail(s) marqué(s) lu(s)', (len(items))))
         if getattr(self, '_vue_non_lus', False):
             self._non_lus_gardes = set()
             self._rafraichir_non_lus()
@@ -47243,7 +47281,7 @@ if (typeof module === 'object') {
         self._vider_cef()
         self._maj_label_dossier()
         self._effacer_selection_arbre()
-        self.label_statut.setText("  Chargement...")
+        self.label_statut.setText(_T('  Chargement...'))
         self._arreter_idle()
         self._demarrer_idle_permanents()
         print("[NON-LUS-UNIFIE] boîte NON LUS ouverte")
@@ -47310,9 +47348,9 @@ if (typeof module === 'object') {
 
     def _avertir_non_lus_plusieurs_comptes(self):
         from PySide6.QtWidgets import QMessageBox
-        boite = QMessageBox(QMessageBox.Information, "NON LUS",
-                            "Ces mails viennent de plusieurs comptes.\n\n"
-                            "Chaque compte a ses propres dossiers : déplacez-les compte par compte.",
+        boite = QMessageBox(QMessageBox.Information, _T('NON LUS'),
+                            _T('Ces mails viennent de plusieurs comptes.\n\nChaque compte a ses propres dossiers : déplacez-les compte par compte.'
+),
                             QMessageBox.Ok, self)
         boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
                             "QLabel { color: white; }" + STYLE_BOUTON)
@@ -47461,7 +47499,7 @@ if (typeof module === 'object') {
             # Dossier compris : NON LUS d'un compte = tous ses dossiers [NON-LUS-COMPTE]
             return (m.get("adresse"), m.get("nom_safe"), _u(m["uid"]))
 
-        voulu = {_cle_msg(m): (m.get("sujet") or "(sans sujet)", m.get("de"),
+        voulu = {_cle_msg(m): (m.get("sujet") or _T('(sans sujet)'), m.get("de"),
                                not m.get("lu", False), bool(m.get("epingle")),
                                bool(m.get("repondu")), bool(m.get("a_pj")))
                  for m in messages}
@@ -47503,7 +47541,7 @@ if (typeof module === 'object') {
                 item.setData(Qt.ItemDataRole.UserRole, msg["uid"])
                 item.setData(Qt.ItemDataRole.UserRole + 1, expediteur)
                 item.setData(ROLE_EXPEDITEUR_BRUT, msg["de"])
-                item.setData(Qt.ItemDataRole.UserRole + 2, msg["sujet"] or "(sans sujet)")
+                item.setData(Qt.ItemDataRole.UserRole + 2, msg["sujet"] or _T('(sans sujet)'))
                 item.setData(Qt.ItemDataRole.UserRole + 3, self._formater_date(msg.get("date", "")))
                 item.setData(Qt.ItemDataRole.UserRole + 4, not msg.get("lu", False))
                 item.setData(Qt.ItemDataRole.UserRole + 5, msg.get("epingle", False))
@@ -47635,7 +47673,7 @@ if (typeof module === 'object') {
         self._vider_cef()
         if hasattr(self, 'btn_tri'):
             self._maj_bouton_tri()
-        self.label_statut.setText("  Chargement...")
+        self.label_statut.setText(_T('  Chargement...'))
         # Plus de chargeur_messages.wait(500) ici (03/10/2026, lenteur des
         # changements de compte remontée par l'utilisateur) : [GEL-PILE] a
         # montré CHAQUE changement de compte figé ~0,6 s sur cette attente du
@@ -47688,7 +47726,7 @@ if (typeof module === 'object') {
         from PySide6.QtWidgets import QInputDialog
         nom_actuel = self.btn_compte.text()
         nouveau_nom, ok = QInputDialog.getText(
-            self, "Renommer le compte", "Nom du compte :", text=nom_actuel
+            self, _T('Renommer le compte'), _T('Nom du compte :'), text=nom_actuel
         )
         if ok and nouveau_nom.strip():
             self.btn_compte.setText(nouveau_nom.strip().upper())
@@ -47707,9 +47745,9 @@ if (typeof module === 'object') {
         # Boîte NON LUS [NON-LUS-UNIFIE]
         if getattr(self, '_vue_non_lus', False):
             if self._non_lus_un_compte():   # [NON-LUS-COMPTE]
-                self.lbl_messages.setText(f"  {self._nom_court_compte_non_lus()}  –  NON LUS")
+                self.lbl_messages.setText(_TF('  {0}  –  NON LUS', (self._nom_court_compte_non_lus())))
             else:
-                self.lbl_messages.setText("  NON LUS  –  tous les comptes")
+                self.lbl_messages.setText(_T('  NON LUS  –  tous les comptes'))
             self._maj_visibilite_bouton_non_spam()
             if hasattr(self, "barre_garder"):
                 self.barre_garder.setVisible(False)
@@ -47722,11 +47760,11 @@ if (typeof module === 'object') {
         ) if self.compte_actif else ""
         # Nom du dossier (ou "Recherche" si un filtre de recherche est actif)
         if getattr(self, '_filtre_actif', None):
-            nom_dossier = "Recherche"
+            nom_dossier = _T('Recherche')
         else:
             d = self.dossier_actif or ""
             if d == "INBOX":
-                nom_dossier = "Boîte de réception"
+                nom_dossier = _T('Boîte de réception')
             else:
                 segment = d.split(".")[-1]
                 nom_dossier = nom_affichage_dossier(segment)
@@ -47794,9 +47832,9 @@ if (typeof module === 'object') {
             valeur = -1
         if not LIMITE_DOSSIER_MIN <= valeur <= LIMITE_DOSSIER_MAX:
             self._limite_en_cours = True
-            boite = QMessageBox(QMessageBox.Warning, "Garder",
-                                f"Le nombre doit être compris entre {LIMITE_DOSSIER_MIN} et "
-                                f"{LIMITE_DOSSIER_MAX}. Le réglage précédent est conservé.",
+            boite = QMessageBox(QMessageBox.Warning, _T('Garder'),
+                                _TF('Le nombre doit être compris entre {0} et {1}. Le réglage précédent est conservé.', (LIMITE_DOSSIER_MIN), (LIMITE_DOSSIER_MAX)
+),
                                 QMessageBox.Ok, self)
             boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
                                 "QLabel { color: white; }" + STYLE_BOUTON)
@@ -47818,15 +47856,15 @@ if (typeof module === 'object') {
         nb = len(getattr(self, "messages", None) or [])
         if valeur and nb > valeur:
             self._limite_en_cours = True
-            boite = QMessageBox(QMessageBox.Question, "Garder",
-                                f"Garder seulement les {valeur} derniers mails de ce dossier ?\n\n"
-                                f"Les {nb - valeur} mails les plus anciens seront supprimés "
-                                f"définitivement, aussi sur le serveur.",
+            boite = QMessageBox(QMessageBox.Question, _T('Garder'),
+                                _TF('Garder seulement les {0} derniers mails de ce dossier ?\n\nLes {1} mails les plus anciens seront supprimés définitivement, aussi sur le serveur.', (valeur), (nb - valeur)
+
+),
                                 QMessageBox.NoButton, self)
             boite.setStyleSheet("QMessageBox { background-color: #2a2a2a; } "
                                 "QLabel { color: white; }" + STYLE_BOUTON)
-            b_oui = boite.addButton("Supprimer les plus anciens", QMessageBox.AcceptRole)
-            boite.addButton("Annuler", QMessageBox.RejectRole)
+            b_oui = boite.addButton(_T('Supprimer les plus anciens'), QMessageBox.AcceptRole)
+            boite.addButton(_T('Annuler'), QMessageBox.RejectRole)
             boite.exec()
             self._limite_en_cours = False
             if boite.clickedButton() is not b_oui:
@@ -47867,7 +47905,7 @@ if (typeof module === 'object') {
         self._maj_label_dossier()
         self.liste_messages.clear()
         self._vider_cef()
-        self.label_statut.setText("  Chargement...")
+        self.label_statut.setText(_T('  Chargement...'))
         self._lancer_chargeur_messages(self.compte_actif, self._nom_imap(self.dossier_actif))
         self._demarrer_idle(self.dossier_actif)
 
@@ -47965,11 +48003,11 @@ if (typeof module === 'object') {
                 m["epingle"] = epingle
         self._epingle_modifiee_en_recherche = True
 
-    NOMS_JOURS_SEMAINE = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
-    NOMS_MOIS = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet",
-                 "août", "septembre", "octobre", "novembre", "décembre"]
-    NOMS_MOIS_ABREGES = ["janv", "févr", "mars", "avr", "mai", "juin", "juil",
-                          "août", "sept", "oct", "nov", "déc"]
+    NOMS_JOURS_SEMAINE = [_T('Lundi', 'Monday'), _T('Mardi', 'Tuesday'), _T('Mercredi', 'Wednesday'), _T('Jeudi', 'Thursday'), _T('Vendredi', 'Friday'), _T('Samedi', 'Saturday'), _T('Dimanche', 'Sunday')]
+    NOMS_MOIS = [_T('janvier', 'January'), _T('février', 'February'), _T('mars', 'March'), _T('avril', 'April'), _T('mai', 'May'), _T('juin', 'June'), _T('juillet', 'July'),
+                 _T('août', 'August'), _T('septembre', 'September'), _T('octobre', 'October'), _T('novembre', 'November'), _T('décembre', 'December')]
+    NOMS_MOIS_ABREGES = [_T('janv', 'Jan'), _T('févr', 'Feb'), _T('mars', 'Mar'), _T('avr', 'Apr'), _T('mai', 'May'), _T('juin', 'Jun'), _T('juil', 'Jul'),
+                          _T('août', 'Aug'), _T('sept', 'Sep'), _T('oct', 'Oct'), _T('nov', 'Nov'), _T('déc', 'Dec')]
 
     def _fmt_jour_mois(self, d):
         return f"{d.day} {self.NOMS_MOIS[d.month - 1]}"
@@ -48026,10 +48064,10 @@ if (typeof module === 'object') {
                 # "du 13 au 19 juillet" plutôt que "du 13 juil au 19 juillet".
                 # Nom complet ici (pas l'abréviation) : il n'apparaît plus
                 # qu'une fois, la place n'est plus un souci.
-                return (f"Il y a {n} semaine{pluriel} (du {lundi_bloc.day} "
-                        f"au {self._fmt_jour_mois(dimanche_bloc)})")
-            return (f"Il y a {n} semaine{pluriel} (du {self._fmt_jour_mois_abrege(lundi_bloc)} "
-                    f"au {self._fmt_jour_mois_abrege(dimanche_bloc)})")
+                return (_TF('Il y a {0} semaine{1} (du {2} au {3})', (n), (pluriel), (lundi_bloc.day), (self._fmt_jour_mois(dimanche_bloc))
+))
+            return (_TF('Il y a {0} semaine{1} (du {2} au {3})', (n), (pluriel), (self._fmt_jour_mois_abrege(lundi_bloc)), (self._fmt_jour_mois_abrege(dimanche_bloc))
+))
 
         return f"{self.NOMS_MOIS[jour_message.month - 1].capitalize()} {jour_message.year}"
 
@@ -48157,7 +48195,7 @@ if (typeof module === 'object') {
                 expediteur_courant = ((it.data(Qt.ItemDataRole.UserRole + 1) or "").strip()
                                       .lstrip("\"'<«( ").rstrip("\"'>») "))
                 groupe_actuel = ("expediteur", cle_tri_alpha(expediteur_courant)[0])
-                texte_separateur = expediteur_courant or "(expéditeur inconnu)"
+                texte_separateur = expediteur_courant or _T('(expéditeur inconnu)')
             elif afficher_separateurs_age and not ep:
                 libelle_age = self._palier_age_message(date_ts, maintenant_ts)
                 if libelle_age:
@@ -48242,13 +48280,13 @@ if (typeof module === 'object') {
         if len(affiches) != len(messages) or set(affiches) != uids_recus:
             en_plus = sorted(uids_recus - set(affiches))[:5]
             en_moins = sorted(set(affiches) - uids_recus)[:5]
-            return (f"{len(affiches)} affiché(s) vs {len(messages)} reçu(s) ; "
-                    f"nouveaux UID={en_plus} ; UID disparus={en_moins}")
+            return (_TF('{0} affiché(s) vs {1} reçu(s) ; nouveaux UID={2} ; UID disparus={3}', (len(affiches)), (len(messages)), (en_plus), (en_moins)
+))
         noms = ("sujet", "date", "non_lu", "epingle", "repondu", "a_pj",
                 "expediteur", "dossier_reel", "date_suppression")
         for msg in messages:
             attendu = (
-                msg["sujet"] or "(sans sujet)",
+                msg["sujet"] or _T('(sans sujet)'),
                 self._formater_date(msg.get("date", "")),
                 not msg.get("lu", False),
                 bool(msg.get("epingle", False)),
@@ -48261,7 +48299,7 @@ if (typeof module === 'object') {
             actuel = affiches.get(_txt(msg["uid"]))
             if actuel != attendu:
                 champs = [n for n, a, b in zip(noms, actuel, attendu) if a != b]
-                return f"UID={_txt(msg['uid'])} champ(s) différent(s) : {champs}"
+                return _TF('UID={0} champ(s) différent(s) : {1}', (_txt(msg['uid'])), (champs))
         return None
 
     def on_messages_charges(self, messages, confirmation_silencieuse=False):
@@ -48553,7 +48591,7 @@ if (typeof module === 'object') {
                     expediteur = dest_brut.split("<")[0].strip() or dest_brut or msg["de"]
                 else:
                     expediteur = msg["de"].split("<")[0].strip() or msg["de"]
-                sujet = msg["sujet"] or "(sans sujet)"
+                sujet = msg["sujet"] or _T('(sans sujet)')
                 date_affichee = self._formater_date(msg.get("date", ""))
                 non_lu = not msg.get("lu", False)
                 epingle = msg.get("epingle", False)
@@ -48948,8 +48986,8 @@ if (typeof module === 'object') {
                     # Bilan visible (16/10/2026, demandé par l'auteur)
                     garde = f"{p.limite:,}".replace(",", " ")
                     fait = f"{len(p.uids_a_supprimer):,}".replace(",", " ")
-                    bilan = (f"  ✓ Ménage automatique terminé : {fait} anciens mails supprimés, "
-                             f"les {garde} plus récents sont gardés.")
+                    bilan = (_TF('  ✓ Ménage automatique terminé : {0} anciens mails supprimés, les {1} plus récents sont gardés.', (fait), (garde)
+))
         if bilan:
             self._statut_temporaire(bilan, 15000)
         elif self.compte_actif and self.dossier_actif:
@@ -48967,11 +49005,11 @@ if (typeof module === 'object') {
             dt = parsedate_to_datetime(date_str).astimezone()
             maintenant = datetime.datetime.now().astimezone()
             if dt.date() == maintenant.date():
-                return dt.strftime("Aujourd'hui %H:%M")
+                return dt.strftime(_T("Aujourd'hui %H:%M"))
             elif (maintenant.date() - dt.date()).days == 1:
-                return dt.strftime("Hier %H:%M")
+                return dt.strftime(_T('Hier %H:%M'))
             elif (maintenant.date() - dt.date()).days < 7:
-                jours = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"]
+                jours = [_T('Lun', 'Mon'), _T('Mar', 'Tue'), _T('Mer', 'Wed'), _T('Jeu', 'Thu'), _T('Ven', 'Fri'), _T('Sam', 'Sat'), _T('Dim', 'Sun')]
                 return f"{jours[dt.weekday()]} {dt.strftime('%H:%M')}"
             else:
                 return dt.strftime("%d/%m/%y %H:%M")
@@ -49601,11 +49639,11 @@ if (typeof module === 'object') {
             return
         tri = self._tri_dossiers.get(self.dossier_actif, "chrono")
         if tri == "expediteur":
-            self.btn_tri.setText(" EXPÉDITEUR ")
+            self.btn_tri.setText(_T(' EXPÉDITEUR '))
         elif tri == "suppression":
-            self.btn_tri.setText(" SUPPRESSION ")
+            self.btn_tri.setText(_T(' SUPPRESSION '))
         else:
-            self.btn_tri.setText(" CHRONO ")
+            self.btn_tri.setText(_T(' CHRONO '))
 
     def _mettre_en_cache_html(self, cle, payload):
         """Stocke un payload parsé dans le cache HTML en mémoire."""
@@ -49640,16 +49678,16 @@ if (typeof module === 'object') {
         config = charger_delai_envoi()
         mode = config.get("mode", "1mn")
         if mode in ("1mn", "15mn", "30mn"):
-            self._btn_delai.setText(f"DÉLAI {mode}")
+            self._btn_delai.setText(_TF('DÉLAI {0}', (mode)))
         else:
-            self._btn_delai.setText(f"DÉLAI {config.get('heure','')}")
+            self._btn_delai.setText(_TF('DÉLAI {0}', (config.get('heure',''))))
 
     def _ouvrir_dialogue_delai(self):
         """Dialogue de configuration du délai d'envoi."""
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QRadioButton, QLineEdit, QButtonGroup, QLabel
         config = charger_delai_envoi()
         dlg = QDialog(self)
-        dlg.setWindowTitle("Délai d'envoi")
+        dlg.setWindowTitle(_T("Délai d'envoi"))
         dlg.setFixedSize(320, 230)
         dlg.setStyleSheet("QDialog, QWidget { background-color: #2a2a2a; color: white; font-family: Verdana; font-size: 12px; }" + STYLE_BOUTON)
         layout = QVBoxLayout(dlg)
@@ -49660,7 +49698,7 @@ if (typeof module === 'object') {
         rb_1mn   = QRadioButton("1 minute")
         rb_15mn  = QRadioButton("15 minutes")
         rb_30mn  = QRadioButton("30 minutes")
-        rb_heure = QRadioButton("Heure précise :")
+        rb_heure = QRadioButton(_T('Heure précise :'))
         for rb in (rb_1mn, rb_15mn, rb_30mn, rb_heure):
             rb.setStyleSheet("color: white;")
             grp.addButton(rb)
@@ -49673,7 +49711,7 @@ if (typeof module === 'object') {
         champ_heure.setStyleSheet(STYLE_CHAMP_DELAI)
         # Deux-points automatiques (12/11/2026, demandé), comme TODO et REPORT
         saisie_heure_auto(champ_heure)
-        champ_heure.setToolTip("Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)")
+        champ_heure.setToolTip(_T('Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)'))
         champ_heure.textEdited.connect(lambda _t: champ_heure.setStyleSheet(STYLE_CHAMP_DELAI))
         lbl_fmt = QLabel("(HH:MM)")
         lbl_fmt.setStyleSheet("color:#aaa; font-size:10px;")
@@ -49693,7 +49731,7 @@ if (typeof module === 'object') {
         ligne_btn.addStretch(1)
         btn_ok = QPushButton("  OK  ")
         btn_ok.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_annuler = QPushButton(_T('  Annuler  '))
         btn_annuler.setStyleSheet(STYLE_BOUTON)
         ligne_btn.addWidget(btn_ok)
         ligne_btn.addWidget(btn_annuler)
@@ -49819,15 +49857,15 @@ if (typeof module === 'object') {
         """Bouton flèche : choix du dossier des téléchargements du navigateur
         intégré, mémorisé (usage "telechargements")."""
         dossier = self._boite_choix_dossier(
-            "Enregistrer le téléchargement", "", [],
-            "Chemin où les téléchargements seront enregistrés :",
+            _T('Enregistrer le téléchargement'), "", [],
+            _T('Chemin où les téléchargements seront enregistrés :'),
             dossier_enregistrement("telechargements"),
         )
         if not dossier:
             return
         sauvegarder_dossier_enregistrement("telechargements", dossier)
-        self._btn_dl_dossier.setToolTip(f"Dossier des téléchargements : {dossier}")
-        self._statut_temporaire(f"  Téléchargements enregistrés dans : {dossier}")
+        self._btn_dl_dossier.setToolTip(_TF('Dossier des téléchargements : {0}', (dossier)))
+        self._statut_temporaire(_TF('  Téléchargements enregistrés dans : {0}', (dossier)))
 
     def _dl_stop(self):
         """Bouton stop (carré) : arrête le téléchargement en cours."""
@@ -49872,14 +49910,14 @@ if (typeof module === 'object') {
                     if e.get("echec"):
                         # Envoi déjà raté (PC hors ligne...) : on le dit,
                         # le motif exact est dans l'info-bulle.
-                        nouvel_essai = f"nouvel essai dans {restant}s" if restant > 0 else "nouvel essai..."
-                        msgs.append(f"(⚠ non parti, {nouvel_essai}) {e.get('sujet','(sans sujet)')[:40]}")
+                        nouvel_essai = _TF('nouvel essai dans {0}s', (restant)) if restant > 0 else _T('nouvel essai...')
+                        msgs.append(_TF('(⚠ non parti, {0}) {1}', (nouvel_essai), (e.get('sujet',_T('(sans sujet)'))[:40])))
                         continue
                     if restant > 0:
                         decompte = f"{restant}s"
                     else:
                         decompte = "..."
-                    msgs.append(f"({decompte}) {e.get('sujet','(sans sujet)')[:40]} → {he.strftime('%H.%M')}")
+                    msgs.append(f"({decompte}) {e.get('sujet',_T('(sans sujet)'))[:40]} → {he.strftime('%H.%M')}")
                 except Exception:
                     msgs.append(e.get("sujet", "")[:20])
             texte_complet = "  ✉ " + "   |   ".join(msgs) + "  "
@@ -49888,9 +49926,9 @@ if (typeof module === 'object') {
             # barre de statut aux côtés d'autres éléments) — la troncature
             # reste nécessaire pour éviter un texte démesuré avec de
             # nombreux envois en attente, mais peut être bien plus généreuse.
-            echecs = [f"« {e.get('sujet', '')} » : {e['echec']}" for e in file if e.get("echec")]
+            echecs = [_TF('« {0} » : {1}', (e.get('sujet', '')), (e['echec'])) for e in file if e.get("echec")]
             self._lbl_file_envoi.setToolTip(texte_sans_html(      # [SECURITE-TEXTE-QT]
-                texte_complet.strip() + ("\n\nDernière erreur :\n" + "\n".join(echecs) if echecs else "")))
+                texte_complet.strip() + (_T('\n\nDernière erreur :\n') + "\n".join(echecs) if echecs else "")))
             self._lbl_file_envoi.setText(texte_complet[:160] + ("…" if len(texte_complet) > 160 else ""))
             self._barre_envoi_differe.show()
 
@@ -49919,7 +49957,7 @@ if (typeof module === 'object') {
             try:
                 compte = next((c for c in COMPTES if c["adresse"] == entree["compte_adresse"]), None)
                 if not compte:
-                    self._reporter_envoi_differe(entree.get("id"), "Compte introuvable : "
+                    self._reporter_envoi_differe(entree.get("id"), _T('Compte introuvable : ')
                                                  + str(entree.get("compte_adresse", "")))
                     continue
                 def decouper(t):
@@ -50080,7 +50118,7 @@ if (typeof module === 'object') {
             if e.get("id") == mail_id:
                 e["heure_envoi"] = (_dt6.datetime.now()
                                     + _dt6.timedelta(minutes=minutes)).isoformat()
-                e["echec"] = (motif or "erreur inconnue").strip()
+                e["echec"] = (motif or _T('erreur inconnue')).strip()
                 e["tentatives"] = int(e.get("tentatives", 0)) + 1
                 sauvegarder_file_envoi(file)
                 print(f"[ENVOI-DIFFERE] échec n°{e['tentatives']} pour "
@@ -50119,7 +50157,7 @@ if (typeof module === 'object') {
                 he = _dt5.datetime.fromisoformat(e["heure_envoi"]).strftime("%H:%M")
             except Exception:
                 he = "?"
-            libelle = f"{e.get('sujet', '(sans sujet)')[:50]}  ({he})"
+            libelle = f"{e.get('sujet', _T('(sans sujet)'))[:50]}  ({he})"
             action = menu.addAction(libelle)
             action.triggered.connect(lambda checked=False, mid=e["id"]: self._modifier_mail_en_attente(mid))
         menu.exec(self._lbl_file_envoi.mapToGlobal(self._lbl_file_envoi.rect().bottomLeft()))
@@ -50135,8 +50173,8 @@ if (typeof module === 'object') {
         rien faire suffit à le supprimer définitivement."""
         if mail_id in getattr(self, '_ids_envoi_en_cours', set()):
             from PySide6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "Envoi en cours",
-                                    "Ce mail est en train de partir, il ne peut plus être modifié.")
+            QMessageBox.information(self, _T('Envoi en cours'),
+                                    _T('Ce mail est en train de partir, il ne peut plus être modifié.'))
             return
         file = charger_file_envoi()
         entree = next((e for e in file if e.get("id") == mail_id), None)
@@ -50149,8 +50187,8 @@ if (typeof module === 'object') {
         compte = next((c for c in COMPTES if c["adresse"] == entree.get("compte_adresse")), None)
         if not compte:
             from PySide6.QtWidgets import QMessageBox
-            QMessageBox.warning(self, "Compte introuvable",
-                                 "Le compte associé à ce mail en attente n'existe plus.")
+            QMessageBox.warning(self, _T('Compte introuvable'),
+                                 _T("Le compte associé à ce mail en attente n'existe plus."))
             return
 
         uid_original = entree.get("uid_original")
@@ -50193,7 +50231,7 @@ if (typeof module === 'object') {
             fenetre.reponse_envoyee.connect(self._on_reponse_envoyee)
 
         fenetre.lbl_statut_envoi.setStyleSheet("color: #ffcc44; font-family: Verdana; font-size: 11px;")
-        fenetre.lbl_statut_envoi.setText("Repris depuis la file d'attente — son envoi différé a été annulé.")
+        fenetre.lbl_statut_envoi.setText(_T("Repris depuis la file d'attente — son envoi différé a été annulé."))
         # [BROUILLONS] Plus dans la file : proposer de le garder à la fermeture
         fenetre._toujours_proposer_brouillon = True
         if not est_une_reponse:
@@ -50225,7 +50263,7 @@ if (typeof module === 'object') {
         nb = sum(1 for it in self.liste_messages.selectedItems()
                  if it.data(Qt.ItemDataRole.UserRole))
         if nb >= 2:
-            self.lbl_messages.setText(f"  {nb} mails sélectionnés")
+            self.lbl_messages.setText(_TF('  {0} mails sélectionnés', (nb)))
             self.lbl_messages.setStyleSheet(
                 "background-color: #A52A2A; color: white; font-family: Verdana; "
                 "font-size: 11px; font-weight: bold;")
@@ -50264,30 +50302,30 @@ if (typeof module === 'object') {
         # anglais/nom du serveur sinon).
         dossier = self.dossier_actif
         if dossier == "INBOX":
-            nom_court = "Boîte de réception"
+            nom_court = _T('Boîte de réception')
         else:
             nom_court = nom_affichage_dossier(dossier.split(".")[-1])
-        texte = f"Connecté — {self.compte_actif['adresse']}   |   {nom_court}  :  {nb} message(s)"
+        texte = _TF('Connecté — {0}   |   {1}  :  {2} message(s)', (self.compte_actif['adresse']), (nom_court), (nb))
         if getattr(self, '_vue_non_lus', False):
-            texte = f"NON LUS — tous les comptes  :  {nb} message(s)"   # [NON-LUS-UNIFIE]
+            texte = _TF('NON LUS — tous les comptes  :  {0} message(s)', (nb))   # [NON-LUS-UNIFIE]
             if self._non_lus_un_compte():   # [NON-LUS-COMPTE]
-                texte = f"NON LUS — {self._nom_court_compte_non_lus()}  :  {nb} message(s)"
+                texte = _TF('NON LUS — {0}  :  {1} message(s)', (self._nom_court_compte_non_lus()), (nb))
         # Ménage automatique en cours sur ce dossier (tous comptes,
         # 16/10/2026) : en TÊTE de la barre — ajouté en fin de ligne, il
         # était coupé par la largeur de la barre et restait invisible
         en_cours = None if getattr(self, '_vue_non_lus', False) else getattr(self, "_etat_purges", {}).get(
             (self.compte_actif.get("adresse", ""), self._nom_imap(dossier)))
         if en_cours:
-            texte = (f"⟳ Ménage automatique : {en_cours[0]:,} / {en_cours[1]:,} anciens mails "
-                     f"supprimés…".replace(",", " ") + f"   |   {nom_court}  :  {nb} message(s)")
+            texte = (_TF('⟳ Ménage automatique : {0} / {1} anciens mails supprimés…', f"""{en_cours[0]:,}""", f"""{en_cours[1]:,}"""
+).replace(",", " ") + _TF('   |   {0}  :  {1} message(s)', (nom_court), (nb)))
         self.label_statut.setText(texte)
         tri = self._tri_dossiers.get(self.dossier_actif, "chrono")
         if tri == "expediteur":
-            self.btn_tri.setText(" EXPÉDITEUR ")
+            self.btn_tri.setText(_T(' EXPÉDITEUR '))
         elif tri == "suppression":
-            self.btn_tri.setText(" SUPPRESSION ")
+            self.btn_tri.setText(_T(' SUPPRESSION '))
         else:
-            self.btn_tri.setText(" CHRONO ")
+            self.btn_tri.setText(_T(' CHRONO '))
 
     def filtrer_par_expediteur(self, item):
         """Recherche tous les mails de cet expéditeur dans le cache local (_meta.json)."""
@@ -50329,15 +50367,15 @@ if (typeof module === 'object') {
             self._effacer_filtre()
             return
 
-        self.label_statut.setText(f"  Recherche de : {exp_brut}...")
+        self.label_statut.setText(_TF('  Recherche de : {0}...', (exp_brut)))
         QApplication.processEvents()
 
         resultats = self._recherche_cache_globale(filtre, dans_expediteur=True, dans_sujet=False,
                                                   dans_destinataire=par_destinataire)
         print(f"[👤] {len(resultats)} résultat(s) trouvé(s)")
         self._afficher_resultats_recherche(resultats, filtre)
-        self.label_statut.setText(f"  {len(resultats)} message(s) {'avec' if par_destinataire else 'de'} : "
-                                  f"{exp_brut}  — cliquez à nouveau sur 👤 pour effacer")
+        self.label_statut.setText(_TF('  {0} message(s) {1} : {2}  — cliquez à nouveau sur 👤 pour effacer', (len(resultats)), (_T('avec', 'with') if par_destinataire else _T('de', 'from')), (exp_brut)
+))
         self._filtre_actif = filtre
         self.btn_effacer_filtre.setVisible(True)
 
@@ -50384,7 +50422,7 @@ if (typeof module === 'object') {
     def ouvrir_recherche(self):
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLineEdit, QCheckBox, QLabel, QRadioButton, QButtonGroup
         dlg = QDialog(None)  # pas de parent Qt → fenêtre indépendante + bouton taskbar auto
-        dlg.setWindowTitle("Rechercher")
+        dlg.setWindowTitle(_T('Rechercher'))
         dlg.setWindowFlags(
             Qt.WindowType.Window |
             Qt.WindowType.WindowTitleHint |
@@ -50406,23 +50444,23 @@ if (typeof module === 'object') {
         layout.setContentsMargins(15, 15, 15, 15)
         layout.setSpacing(10)
 
-        lbl = QLabel("Rechercher :")
+        lbl = QLabel(_T('Rechercher :'))
         lbl.setStyleSheet("color: #aaaaaa;")
         layout.addWidget(lbl)
 
         champ = QLineEdit()
-        champ.setPlaceholderText("Mots à rechercher...")
+        champ.setPlaceholderText(_T('Mots à rechercher...'))
         layout.addWidget(champ)
 
         # Champs de recherche
-        cb_expediteur = QCheckBox("Dans l'expéditeur")
+        cb_expediteur = QCheckBox(_T("Dans l'expéditeur"))
         # Destinataires (01/12/2026, oubliés) : colonne « a » de l'index (À et Cc)
-        cb_destinataire = QCheckBox("Dans les destinataires")
-        cb_sujet = QCheckBox("Dans le sujet")
+        cb_destinataire = QCheckBox(_T('Dans les destinataires'))
+        cb_sujet = QCheckBox(_T('Dans le sujet'))
         # Corps et pièces jointes (24/11/2026) : passent par l'index de la
         # recherche globale (ServiceIndexRecherche)
-        cb_corps = QCheckBox("Dans le corps du mail")
-        cb_pj = QCheckBox("Dans les pièces jointes (PDF, Word, Excel, LibreOffice…)")
+        cb_corps = QCheckBox(_T('Dans le corps du mail'))
+        cb_pj = QCheckBox(_T('Dans les pièces jointes (PDF, Word, Excel, LibreOffice…)'))
         layout.addWidget(cb_expediteur)
         layout.addWidget(cb_destinataire)
         layout.addWidget(cb_sujet)
@@ -50430,12 +50468,12 @@ if (typeof module === 'object') {
         layout.addWidget(cb_pj)
 
         # Périmètre
-        lbl2 = QLabel("Périmètre :")
+        lbl2 = QLabel(_T('Périmètre :'))
         lbl2.setStyleSheet("color: #aaaaaa; margin-top: 6px;")
         layout.addWidget(lbl2)
-        rb_actuel = QRadioButton("Dossier actuel uniquement")
-        rb_tous = QRadioButton("Tous les dossiers du compte")
-        rb_comptes = QRadioButton("Tous les comptes")
+        rb_actuel = QRadioButton(_T('Dossier actuel uniquement'))
+        rb_tous = QRadioButton(_T('Tous les dossiers du compte'))
+        rb_comptes = QRadioButton(_T('Tous les comptes'))
         layout.addWidget(rb_actuel)
         layout.addWidget(rb_tous)
         layout.addWidget(rb_comptes)
@@ -50537,8 +50575,8 @@ if (typeof module === 'object') {
 
         layout_btn = QHBoxLayout()
         layout_btn.addStretch(1)
-        btn_ok = QPushButton("  Rechercher  ")
-        btn_annuler = QPushButton("  Annuler  ")
+        btn_ok = QPushButton(_T('  Rechercher  '))
+        btn_annuler = QPushButton(_T('  Annuler  '))
         for b in [btn_ok, btn_annuler]:
             b.setStyleSheet(STYLE_BOUTON)
         btn_ok.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
@@ -50556,10 +50594,10 @@ if (typeof module === 'object') {
             champs = [ch for ch, cb in (("de", cb_expediteur), ("a", cb_destinataire), ("sujet", cb_sujet),
                                         ("corps", cb_corps), ("pj", cb_pj)) if cb.isChecked()]
             if not champs:
-                self._lbl_recherche_progress.setText("Cochez au moins un endroit où chercher.")
+                self._lbl_recherche_progress.setText(_T('Cochez au moins un endroit où chercher.'))
                 return
             if not termes_recherche(terme):
-                self._lbl_recherche_progress.setText("Tapez au moins un mot (lettres ou chiffres).")
+                self._lbl_recherche_progress.setText(_T('Tapez au moins un mot (lettres ou chiffres).'))
                 return
 
             # Toutes les recherches passent par l'index et s'affichent dans la
@@ -50572,19 +50610,19 @@ if (typeof module === 'object') {
             if choisis:
                 dossier = None
                 if len(choisis) == len(cases_comptes):
-                    adresses, titre = None, "tous les comptes"
+                    adresses, titre = None, _T('tous les comptes')
                 else:
                     adresses = [a for _n, a in choisis]
-                    titre = ("le compte " if len(choisis) == 1 else "les comptes ") + \
+                    titre = (_T('le compte ') if len(choisis) == 1 else _T('les comptes ')) + \
                         ", ".join(n for n, _a in choisis)
             elif rb_actuel.isChecked():
                 dossier = self._nom_imap(self.dossier_actif).replace("/", "_").replace("\\", "_").replace('"', '')
                 adresses = [compte["adresse"]]
-                titre = f"le dossier {self._libelle_dossier_recherche(self.dossier_actif or '')}"
+                titre = _TF('le dossier {0}', (self._libelle_dossier_recherche(self.dossier_actif or '')))
             else:
                 adresses, dossier = [compte["adresse"]], None
-                titre = f"le compte {self._nom_compte_recherche(compte['adresse'])}"
-            self._lbl_recherche_progress.setText("Recherche en cours...")
+                titre = _TF('le compte {0}', (self._nom_compte_recherche(compte['adresse'])))
+            self._lbl_recherche_progress.setText(_T('Recherche en cours...'))
             QApplication.processEvents()
             par_index = bool(etat_index_recherche() or cb_corps.isChecked() or cb_pj.isChecked())
 
@@ -50624,17 +50662,17 @@ if (typeof module === 'object') {
         if idx and idx.isRunning() and idx.en_cours[1]:
             fait, total = idx.en_cours
             reste = f"{total - fait:,}".replace(",", " ")
-            return (f"Corps et pièces jointes : {nb_txt} mail(s) indexé(s), {reste} en cours "
-                    f"d'indexation — résultats partiels en attendant.")
+            return (_TF("Corps et pièces jointes : {0} mail(s) indexé(s), {1} en cours d'indexation — résultats partiels en attendant.", (nb_txt), (reste)
+))
         if not nb:
-            return "Corps et pièces jointes : index en préparation…"
-        return f"Corps et pièces jointes : {nb_txt} mail(s) indexé(s)."
+            return _T('Corps et pièces jointes : index en préparation…')
+        return _TF('Corps et pièces jointes : {0} mail(s) indexé(s).', (nb_txt))
 
     @staticmethod
     def _libelle_dossier_recherche(nom_affiche):
         """Nom de dossier lisible (mêmes règles que la liste des résultats)."""
         if nom_affiche == "INBOX":
-            return "Boîte de réception"
+            return _T('Boîte de réception')
         parties = [p for p in re.split(r"[./]", nom_affiche) if p not in ("INBOX", "DOSSIERS", "")]
         return " › ".join(nom_affichage_dossier(p) for p in parties) if parties else nom_affiche
 
@@ -50674,7 +50712,7 @@ if (typeof module === 'object') {
                 "nom_safe": r["nom_safe"],
                 "uid": r["uid"].encode(),
                 "de": r["de"], "a": r["a"],
-                "sujet": r["sujet"] or "(sans sujet)",
+                "sujet": r["sujet"] or _T('(sans sujet)'),
                 "date": r["date"],
                 "lu": True,
                 "repondu": info.get("repondu", False),
@@ -50707,7 +50745,7 @@ if (typeof module === 'object') {
             if not ({"de", "a", "sujet"} & set(r["trouve_dans"])):
                 ex = extrait_resultat_recherche(r["id"], saisie, r["trouve_dans"])
                 if ex:
-                    r["trouve_libelle"] = "texte" if ex[0] == "Texte du mail" else ex[0]
+                    r["trouve_libelle"] = _T('texte', 'text') if ex[0] == _TE('Texte du mail') else ex[0]
         return uniques
 
     def mails_du_jour(self, jour):
@@ -50739,7 +50777,7 @@ if (typeof module === 'object') {
         self.aller_au_mail(compte, r["nom_safe"], r["uid"])
         return True
 
-    def _ouvrir_resultats_recherche(self, saisie, champs, resultats, titre="tous les comptes",
+    def _ouvrir_resultats_recherche(self, saisie, champs, resultats, titre=_T('tous les comptes'),
                                     relancer=None, geometrie=None):
         """Fenêtre des résultats, pour tous les périmètres (dossier, compte,
         tous les comptes — titre le précise) : une ligne par mail, le
@@ -50750,7 +50788,7 @@ if (typeof module === 'object') {
         from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                                        QTreeWidget, QTreeWidgetItem, QHeaderView, QLineEdit)
         fen = QDialog(None)
-        fen.setWindowTitle(f"Recherche dans {titre} : {saisie}")
+        fen.setWindowTitle(_TF('Recherche dans {0} : {1}', (titre), (saisie)))
         fen.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.WindowTitleHint |
                            Qt.WindowType.WindowCloseButtonHint |
                            Qt.WindowType.WindowMinimizeButtonHint |
@@ -50773,13 +50811,13 @@ if (typeof module === 'object') {
         # La nouvelle fenêtre prend la place de celle-ci.
         if relancer is not None:
             ligne_recherche = QHBoxLayout()
-            lbl_nouvelle = QLabel("Nouvelle recherche :")
+            lbl_nouvelle = QLabel(_T('Nouvelle recherche :'))
             champ_nouveau = QLineEdit(saisie)
             champ_nouveau.setStyleSheet("QLineEdit { background-color: white; color: black; "
                                         "border: 1px solid #5a5a5a; padding: 3px; font-size: 12px; }")
             champ_nouveau.setMinimumHeight(champ_nouveau.sizeHint().height())
             champ_nouveau.setMinimumWidth(260)
-            btn_chercher = QPushButton("  Rechercher  ")
+            btn_chercher = QPushButton(_T('  Rechercher  '))
             btn_chercher.setStyleSheet(STYLE_BOUTON_JAUNE)
             btn_chercher.setAutoDefault(False)
             ligne_recherche.addWidget(lbl_nouvelle)
@@ -50793,9 +50831,9 @@ if (typeof module === 'object') {
                 if not t:
                     return
                 if not termes_recherche(t):
-                    en_tete.setText("Tapez au moins un mot (lettres ou chiffres).")
+                    en_tete.setText(_T('Tapez au moins un mot (lettres ou chiffres).'))
                     return
-                en_tete.setText("Recherche en cours…")
+                en_tete.setText(_T('Recherche en cours…'))
                 QApplication.processEvents()
                 nouveaux = relancer(t)
                 geo = fen.geometry()
@@ -50806,8 +50844,8 @@ if (typeof module === 'object') {
             btn_chercher.clicked.connect(lambda *_a: _nouvelle_recherche())
             champ_nouveau.returnPressed.connect(_nouvelle_recherche)
 
-        en_tete = QLabel(f"{len(resultats)} résultat(s) pour « {_html.escape(saisie)} » — "
-                         f"{_html.escape(self._texte_etat_index_recherche())}")
+        en_tete = QLabel(_TF('{0} résultat(s) pour « {1} » — {2}', (len(resultats)), (_html.escape(saisie)), (_html.escape(self._texte_etat_index_recherche()))
+))
         en_tete.setWordWrap(True)
         en_tete.setStyleSheet("color: #aaaaaa;")
         lay.addWidget(en_tete)
@@ -50815,7 +50853,7 @@ if (typeof module === 'object') {
         arbre = QTreeWidget()
         arbre.setRootIsDecorated(False)
         arbre.setUniformRowHeights(True)
-        arbre.setHeaderLabels(["Date", "Compte", "Dossier", "De", "Sujet", "Trouvé dans"])
+        arbre.setHeaderLabels(["Date", _T('Compte'), _T('Dossier'), _T('De', 'From'), _T('Sujet'), _T('Trouvé dans')])
         noms_comptes = {}
         # Plusieurs mots cherchés : un bandeau rouge devant chaque groupe
         # (25/11/2026, comme COURRIER ADRIEN ANDROID)
@@ -50969,10 +51007,10 @@ if (typeof module === 'object') {
         bas = QHBoxLayout()
         bas.addStretch(1)
         # Mot trouvé dans une PJ : l'ouvrir directement à cet endroit (24/11/2026)
-        btn_pj = QPushButton("  Ouvrir la PJ à cet endroit  ")
-        btn_pj.setToolTip("Ouvre le mail, puis la pièce jointe, et y cherche le passage trouvé")
-        btn_ouvrir = QPushButton("  Ouvrir le mail  ")
-        btn_fermer = QPushButton("  Fermer  ")
+        btn_pj = QPushButton(_T('  Ouvrir la PJ à cet endroit  '))
+        btn_pj.setToolTip(_T('Ouvre le mail, puis la pièce jointe, et y cherche le passage trouvé'))
+        btn_ouvrir = QPushButton(_T('  Ouvrir le mail  '))
+        btn_fermer = QPushButton(_T('  Fermer  '))
         for b in (btn_pj, btn_ouvrir, btn_fermer):
             b.setStyleSheet(STYLE_BOUTON)
             # Entrée dans le champ « Nouvelle recherche » ne doit pas aussi
@@ -50997,7 +51035,7 @@ if (typeof module === 'object') {
             ex = (extrait_resultat_recherche(r["id"], saisie, r["trouve_dans"] or champs)
                   if r.get("id") is not None else None)
             etat_extrait["ex"] = ex
-            btn_pj.setVisible(bool(ex and ex[0].startswith("PJ ")))
+            btn_pj.setVisible(bool(ex and ex[0].startswith(("PJ ", "Attachment "))))
             if not ex:
                 extrait.setText(f"<span style='color:#aaaaaa'>{_html.escape(r['sujet'])}</span>")
                 return
@@ -51006,8 +51044,8 @@ if (typeof module === 'object') {
             corps_extrait = "".join(
                 f"<span style='background-color:#DAA520; color:black;'>{_html.escape(t)}</span>"
                 if surligne else _html.escape(t) for t, surligne in morceaux)
-            extrait.setText(f"<span style='color:#aaaaaa'>{_html.escape(libelle)} :</span><br>"
-                            f"{corps_extrait}")
+            extrait.setText(_TF("<span style='color:#aaaaaa'>{0} :</span><br>{1}", (_html.escape(libelle)), (corps_extrait)
+))
 
         etat_extrait = {"ex": None}
 
@@ -51020,7 +51058,7 @@ if (typeof module === 'object') {
                 return
             compte = next((c for c in COMPTES if c.get("adresse") == r["adresse"]), None)
             if compte is None:
-                extrait.setText("Ce compte n'existe plus dans COURRIER.")
+                extrait.setText(_T("Ce compte n'existe plus dans COURRIER."))
                 return
             # Une liste de résultats affichée dans la fenêtre principale est
             # d'abord refermée, comme avec le bouton qui efface le filtre.
@@ -51030,10 +51068,10 @@ if (typeof module === 'object') {
                 except Exception:
                     pass
             ex = etat_extrait["ex"]
-            if pj and ex and ex[0].startswith("PJ "):
+            if pj and ex and ex[0].startswith(("PJ ", "Attachment ")):
                 # ex = ("PJ nom.pdf", morceaux, cible) ; cible = l'expression
                 # exacte telle qu'écrite si elle y est, sinon le mot le plus long
-                self.ouvrir_pj_a_l_endroit(compte, r["nom_safe"], r["uid"], ex[0][3:], ex[2])
+                self.ouvrir_pj_a_l_endroit(compte, r["nom_safe"], r["uid"], ex[0].partition(" ")[2], ex[2])
             else:
                 self.aller_au_mail(compte, r["nom_safe"], r["uid"])
 
@@ -51048,7 +51086,7 @@ if (typeof module === 'object') {
             arbre.setCurrentItem(next(arbre.topLevelItem(i) for i in range(arbre.topLevelItemCount())
                                       if arbre.topLevelItem(i).data(0, Qt.ItemDataRole.UserRole) is not None))
         else:
-            extrait.setText("Aucun mail trouvé. Si l'indexation est en cours, réessayez dans quelques minutes.")
+            extrait.setText(_T("Aucun mail trouvé. Si l'indexation est en cours, réessayez dans quelques minutes."))
         # Largeur voulue = toutes les colonnes en entier (marges, cadre et
         # barre de défilement de 32 px comprises) ; centrer_fenetre_ecran la
         # ramène à la zone utile de l'écran si elle est trop large.
@@ -51199,7 +51237,7 @@ if (typeof module === 'object') {
                         "uid":  uid_str.encode() if isinstance(uid_str, str) else uid_str,
                         "de":   de,
                         "a":    info.get("a", ""),
-                        "sujet": sujet or "(sans sujet)",
+                        "sujet": sujet or _T('(sans sujet)'),
                         "date": date,
                         "lu":   True,
                         "repondu": info.get("repondu", False),
@@ -51285,10 +51323,10 @@ if (typeof module === 'object') {
 
             for nom_brut, nom_affiche in dossiers:
                 if lbl_progress:
-                    lbl_progress.setText(f"Recherche dans {nom_affiche}...")
+                    lbl_progress.setText(_TF('Recherche dans {0}...', (nom_affiche)))
                     QApplication.processEvents()
                 else:
-                    self.label_statut.setText(f"  Recherche dans {nom_affiche}...")
+                    self.label_statut.setText(_TF('  Recherche dans {0}...', (nom_affiche)))
                     QApplication.processEvents()
                 try:
                     conn.select(f'"{nom_brut}"', readonly=True)
@@ -51330,7 +51368,7 @@ if (typeof module === 'object') {
                                 "dossier": nom_affiche,
                                 "uid": uid,
                                 "de": decoder_entete(msg.get("From", "")),
-                                "sujet": decoder_entete(msg.get("Subject", "(sans sujet)")),
+                                "sujet": decoder_entete(msg.get("Subject", _T('(sans sujet)'))),
                                 "date": msg.get("Date", ""),
                                 "lu": True,
                                 "repondu": b"\\Answered" in raw_meta,
@@ -51414,7 +51452,7 @@ if (typeof module === 'object') {
                 expediteur = dest_brut.split("<")[0].strip() or dest_brut or msg["de"]
             else:
                 expediteur = msg["de"].split("<")[0].strip() or msg["de"]
-            sujet = msg["sujet"] or "(sans sujet)"
+            sujet = msg["sujet"] or _T('(sans sujet)')
             date_affichee = self._formater_date(msg.get("date", ""))
 
             item = QListWidgetItem()
@@ -51424,7 +51462,7 @@ if (typeof module === 'object') {
             parties_filtrees = [p for p in parties if p not in ("INBOX", "DOSSIERS")]
             nom_court_dossier = " › ".join(parties_filtrees) if parties_filtrees else dossier
             if dossier == "INBOX":
-                nom_court_dossier = "Boîte de réception"
+                nom_court_dossier = _T('Boîte de réception')
             if msg.get("trouve_libelle"):   # recherche dans le corps / les PJ (24/11/2026)
                 nom_court_dossier += f" · {msg['trouve_libelle']}"
             item.setData(Qt.ItemDataRole.UserRole + 1, f"{expediteur} [{nom_court_dossier}]")
@@ -51446,7 +51484,7 @@ if (typeof module === 'object') {
             self.liste_messages.addItem(item)
 
         self._inserer_separateurs_age_recherche()
-        self.label_statut.setText(f"  {len(resultats)} résultat(s) pour : {terme}")
+        self.label_statut.setText(_TF('  {0} résultat(s) pour : {1}', (len(resultats)), (terme)))
         self._dossier_avant_recherche = self.dossier_actif
         self._maj_label_dossier()
 
@@ -51543,7 +51581,7 @@ if (typeof module === 'object') {
         if not est_entete_seul(compte, dossier, uid):
             return False
         demander_corps_prioritaire(compte, dossier, uid)
-        self.label_statut.setText("  Téléchargement du mail en cours, la fenêtre de rédaction va s'ouvrir…")
+        self.label_statut.setText(_T("  Téléchargement du mail en cours, la fenêtre de rédaction va s'ouvrir…"))
         debut = _t.time()
 
         def _verifier():
@@ -51553,7 +51591,7 @@ if (typeof module === 'object') {
                 self.label_statut.setText("")
                 relancer()
             elif _t.time() - debut > 60:
-                self.label_statut.setText("  Ce mail n'a pas encore pu être téléchargé — réessayez dans un instant.")
+                self.label_statut.setText(_T("  Ce mail n'a pas encore pu être téléchargé — réessayez dans un instant."))
             else:
                 QTimer.singleShot(500, _verifier)
         QTimer.singleShot(500, _verifier)
@@ -51704,7 +51742,7 @@ if (typeof module === 'object') {
             print(f"[BROUILLONS] lecture : {e}")
             msg = None
         if msg is None:
-            self.label_statut.setText("  Ce brouillon n'est pas encore téléchargé — réessayez dans un instant.")
+            self.label_statut.setText(_T("  Ce brouillon n'est pas encore téléchargé — réessayez dans un instant."))
             return
         import tempfile
         corps, pjs, images = lire_parties_brouillon(msg)
@@ -51727,8 +51765,8 @@ if (typeof module === 'object') {
                     images_cid[_ecrire(f"img{i}", nom, donnees)] = (cid, mime)
             except OSError as e:
                 from PySide6.QtWidgets import QMessageBox
-                QMessageBox.warning(self, "Brouillon",
-                                    f"Les pièces jointes n'ont pas pu être préparées :\n{e}")
+                QMessageBox.warning(self, _T('Brouillon'),
+                                    _TF("Les pièces jointes n'ont pas pu être préparées :\n{0}", (e)))
                 return
             corps = cid_vers_data_uri_pour_editeur(corps, images_cid)
 
@@ -51757,7 +51795,7 @@ if (typeof module === 'object') {
                 lambda u, date_rep, dos, c=compte, m=mid_original:
                     self._marquer_repondu(c, dos, u, date_rep, message_id_connu=m or None))
         fenetre._action_barre = "brouillon"
-        fenetre.setWindowTitle("Rédiger - BROUILLON")
+        fenetre.setWindowTitle(_T('Rédiger - BROUILLON'))
         fenetre.show()
         self._fenetres_redaction = getattr(self, "_fenetres_redaction", []) + [fenetre]
 
@@ -51848,7 +51886,7 @@ if (typeof module === 'object') {
             return
         sujet = msg_info["sujet"]
         if not sujet.lower().startswith("tr:") and not sujet.lower().startswith("fwd:"):
-            sujet = f"Tr: {sujet}"
+            sujet = _TF('Tr: {0}', (sujet))
         self._ouvrir_redaction(sujet=sujet, msg_info=msg_info, type_modele="transferer")
 
     def _extraire_corps_html_original(self, msg_info):
@@ -52110,10 +52148,10 @@ if (typeof module === 'object') {
         # Titre selon le bouton (25/10/2026, demandé) : RENVOYER seul, sans
         # « Rédiger » (rien à rédiger), RÉPONDRE suivi du nom de l'expéditeur
         # tel qu'écrit dans le carnet d'adresses, à défaut celui du mail
-        titre = {"nouveau": "Rédiger - NOUVEAU", "repondre": "Rédiger - RÉPONDRE",
-                 "repondre_tous": "Rédiger - RÉP. À TOUS",
-                 "transferer": "Rédiger - TRANSFERT",
-                 "renvoyer": "RENVOYER"}.get(fenetre._action_barre)
+        titre = {"nouveau": _T('Rédiger - NOUVEAU'), "repondre": _T('Rédiger - RÉPONDRE'),
+                 "repondre_tous": _T('Rédiger - RÉP. À TOUS'),
+                 "transferer": _T('Rédiger - TRANSFERT'),
+                 "renvoyer": _T('RENVOYER')}.get(fenetre._action_barre)
         if titre:
             if fenetre._action_barre == "repondre" and msg_info:
                 from email.utils import parseaddr
@@ -52125,7 +52163,7 @@ if (typeof module === 'object') {
                                    and c.get("nom", "").strip()), "")
                 nom = nom_carnet or nom.strip().strip('"') or adresse
                 if nom:
-                    titre += f" à {nom}"
+                    titre += _TF(' à {0}', (nom))
             fenetre.setWindowTitle(titre)
         self._fenetres_redaction = getattr(self, "_fenetres_redaction", []) + [fenetre]
         self._maj_boutons_actifs_rapides()
@@ -52695,7 +52733,7 @@ if (typeof module === 'object') {
         if deja_en_cours:
             self._file_attente_suppression.setdefault(compte_suppression.get("adresse"), []).append(suppresseur)
             self.label_statut.setText(
-                f"{len(uids)} mail(s) en file d'attente — suppression déjà en cours pour ce compte…")
+                _TF("{0} mail(s) en file d'attente — suppression déjà en cours pour ce compte…", (len(uids))))
         else:
             self._suppresseurs_en_cours.append(suppresseur)
             suppresseur.start()
@@ -52741,8 +52779,8 @@ if (typeof module === 'object') {
             print(f"[SUPPR-HORS-LISTE] {compte.get('adresse', '?')} {dossier_imap} : "
                   f"{len(uids)} mail(s) supprimé(s) depuis « Photos introuvables »"
                   + (" (définitif)" if dans_corbeille else ""))
-            moteur_evenement(compte["adresse"], f"{len(uids)} mail(s) supprimé(s) depuis "
-                             f"« Photos introuvables »")
+            moteur_evenement(compte["adresse"], _TF('{0} mail(s) supprimé(s) depuis « Photos introuvables »', (len(uids))
+))
             if compte.get("protocole") == "graph":
                 suppresseur = SupprimeurMessagesGraph(compte, list(uids), dans_corbeille)
             else:
@@ -52860,8 +52898,8 @@ if (typeof module === 'object') {
                 print(f"[SPAM] {len(ignorees)} expéditeur(s) ignoré(s), pas une "
                       f"adresse email valide : {', '.join(sorted(ignorees))}")
                 self._lbl_resultat_releve.setText(
-                    "  Mail déplacé vers spam — expéditeur non mémorisé "
-                    "(adresse illisible dans l'en-tête From)")
+                    _T("  Mail déplacé vers spam — expéditeur non mémorisé (adresse illisible dans l'en-tête From)"
+))
                 self._lbl_resultat_releve.setVisible(True)
                 QTimer.singleShot(5000, lambda: self._lbl_resultat_releve.setVisible(False))
 
@@ -53164,7 +53202,7 @@ if (typeof module === 'object') {
         from PySide6.QtWidgets import QMessageBox
         item = self.liste_messages.currentItem()
         if not item or item.data(ROLE_SEPARATEUR):
-            QMessageBox.information(self, "Recharger", "Aucun mail sélectionné.")
+            QMessageBox.information(self, _T('Recharger'), _T('Aucun mail sélectionné.'))
             return
         uid = item.data(Qt.ItemDataRole.UserRole)
         dossier_item = item.data(Qt.ItemDataRole.UserRole + 6) or self.dossier_actif
@@ -53246,21 +53284,21 @@ if (typeof module === 'object') {
         # (ACCEPTÉ, REFUSÉ...) une fois l'envoi confirmé par le serveur —
         # c'est la preuve visible que la réponse est partie.
         for code, libelle, libelle_envoye in (
-                ("ACCEPTED", "✓ ACCEPTER", "✓ ACCEPTÉ"),
-                ("TENTATIVE", "? PEUT-ÊTRE", "? RÉPONDU PEUT-ÊTRE"),
-                ("DECLINED", "✗ REFUSER", "✗ REFUSÉ")):
+                ("ACCEPTED", _T('✓ ACCEPTER'), _T('✓ ACCEPTÉ')),
+                ("TENTATIVE", _T('? PEUT-ÊTRE'), _T('? RÉPONDU PEUT-ÊTRE')),
+                ("DECLINED", _T('✗ REFUSER'), _T('✗ REFUSÉ'))):
             style = style_bouton
-            titre = "Répondre à l'organisateur de la réunion"
+            titre = _T("Répondre à l'organisateur de la réunion")
             if code == deja:
                 libelle = libelle_envoye
                 style = (style.replace("background:#A52A2A", "background:#DAA520")
                               .replace("color:white", "color:black")) + "font-weight:bold;"
                 if date_deja:
-                    titre = f"Réponse envoyée le {date_deja}"
+                    titre = _TF('Réponse envoyée le {0}', (date_deja))
             boutons.append(f'<button data-courrier-action="rsvp" data-reponse="{code}" '
                            f'style="{style}" title="{_h.escape(titre)}">{libelle}</button>')
-        etiquette = ('<span style="font-family:Verdana;font-size:11px;font-weight:bold;'
-                     'color:#8B6914;margin-right:8px;white-space:nowrap;">RÉUNION :</span>')
+        etiquette = (_T('<span style="font-family:Verdana;font-size:11px;font-weight:bold;color:#8B6914;margin-right:8px;white-space:nowrap;">RÉUNION :</span>'
+))
         # Groupe insécable (01/12/2026) : « RÉUNION : » ne reste plus seul en
         # fin de rangée quand la fenêtre est étroite.
         return ('<span style="display:inline-flex;align-items:center;flex-wrap:nowrap;">'
@@ -53272,14 +53310,14 @@ if (typeof module === 'object') {
         from datetime import datetime as _dt
         chemin, raw = self._eml_mail_courant()
         if not raw:
-            QMessageBox.information(self, "Invitation", "Mail introuvable sur le disque.")
+            QMessageBox.information(self, "Invitation", _T('Mail introuvable sur le disque.'))
             return
         compte = self.compte_actif
         try:
             msg, adresse_orga = construire_reponse_invitation(
                 raw, compte["adresse"], "", partstat)
         except Exception as e:
-            QMessageBox.warning(self, "Invitation", f"Réponse impossible : {e}")
+            QMessageBox.warning(self, "Invitation", _TF('Réponse impossible : {0}', (e)))
             return
         libelle = _PARTSTAT_LIBELLES[partstat][0]
         print(f"[INVITATION] {partstat} demandé pour {chemin} → {adresse_orga}")
@@ -53287,8 +53325,8 @@ if (typeof module === 'object') {
         # sur OUI ; NON, la croix ou Échap annulent l'action et l'éteignent
         # (demandé le 30/11/2026). Pour Qt, croix et Échap valent NON.
         choix = QMessageBox.question(
-                self, "Répondre à l'invitation",
-                f"Envoyer « {libelle} » à l'organisateur ?\n\n{adresse_orga}",
+                self, _T("Répondre à l'invitation"),
+                _TF("Envoyer « {0} » à l'organisateur ?\n\n{1}", (libelle), (adresse_orga)),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.Yes)
         print(f"[INVITATION] choix : "
@@ -53308,7 +53346,7 @@ if (typeof module === 'object') {
             print(f"[INVITATION] envoi {code} : {'OK' if succes else 'ÉCHEC ' + str(erreur)}")
             if not succes:
                 QMessageBox.warning(self, "Invitation",
-                                    f"La réponse « {lib} » n'est pas partie :\n{erreur}")
+                                    _TF("La réponse « {0} » n'est pas partie :\n{1}", (lib), (erreur)))
                 return
             try:
                 with open(ch.replace(".eml", ".rsvp"), "w", encoding="utf-8") as f:
@@ -53349,8 +53387,8 @@ if (typeof module === 'object') {
             if not os.path.isdir(dossier):
                 dossier = os.path.expanduser("~")
         chemin, _ = QFileDialog.getSaveFileName(
-            self, "Enregistrer le mail en PDF",
-            os.path.join(dossier, nom + ".pdf"), "Fichiers PDF (*.pdf)"
+            self, _T('Enregistrer le mail en PDF'),
+            os.path.join(dossier, nom + ".pdf"), _T('Fichiers PDF (*.pdf)')
         )
         if not chemin:
             return
@@ -53369,13 +53407,13 @@ if (typeof module === 'object') {
             # Même retour visuel que COPIER : le bouton affiche "✓ Enregistré"
             # pendant 2 s (pas de barre d'état dans la fenêtre principale).
             self.webview.page().runJavaScript(
-                "var b=document.getElementById('__btn_pdf__');"
-                "if(b){b.innerText='✓ Enregistré';"
-                "setTimeout(function(){b.innerText='PDF';},2000);}"
+                _T("var b=document.getElementById('__btn_pdf__');if(b){b.innerText='✓ Enregistré';setTimeout(function(){b.innerText='PDF';},2000);}"
+
+)
             )
         else:
             QMessageBox.warning(self, "PDF",
-                                f"Échec de l'impression en PDF :\n{chemin}")
+                                _TF("Échec de l'impression en PDF :\n{0}", (chemin)))
 
     def on_message_change(self, item, ancien=None):
         if not item:
@@ -53737,9 +53775,9 @@ if (typeof module === 'object') {
         réessai automatique de son affichage toutes les 2 s tant qu'il reste
         sélectionné (voir le commentaire dans _afficher_message_selectionne_differe)."""
         self._afficher_dans_cef(
-            "<p style='color:#888;font-family:Verdana'>Ce mail est en cours de "
-            "préparation (téléchargement et génération complète).<br>"
-            "Il s'affichera automatiquement dès qu'il sera prêt.</p>")
+            _T("<p style='color:#888;font-family:Verdana'>Ce mail est en cours de préparation (téléchargement et génération complète).<br>Il s'affichera automatiquement dès qu'il sera prêt.</p>"
+
+))
         self.barre_pj.hide()
         self._pieces_jointes_courantes = []
         self._liberer_pdfxchange()
@@ -53942,51 +53980,51 @@ if (typeof module === 'object') {
             nom    = _html.escape(pj["nom"])
             taille = _html.escape(pj["taille"])
             emoji  = _emoji(pj["nom"])
-            items_html += f"""<span style="
-    display:inline-flex; align-items:center; gap:0;
-    background:#f5f5f5; border:1px solid #ccc; border-radius:3px;
-    margin:2px 4px 2px 0; overflow:hidden;
-    font-family:Verdana; font-size:11px; color:#333;
-    vertical-align:middle;">
-<span data-courrier-action="ouvrirPJ" data-index="{i}" style="
-    display:inline-flex; align-items:center; gap:5px;
-    padding:3px 6px 3px 8px; cursor:pointer;"
-    title="{nom} ({taille}) — aperçu dans le panneau">{emoji} <b>{nom}</b> <span style="color:#888;">({taille})</span></span>
-<span data-courrier-action="ouvrirPJExterne" data-index="{i}" class="cpj-ext" style="
-    display:inline-flex; align-items:center; justify-content:center;
-    padding:3px 8px; cursor:pointer; border-left:1px solid #ccc;
-    color:#555; font-weight:bold;"
-    title="Ouvrir avec l'application par défaut">↗</span>
-</span>"""
+            items_html += _TF('<span style="\n    display:inline-flex; align-items:center; gap:0;\n    background:#f5f5f5; border:1px solid #ccc; border-radius:3px;\n    margin:2px 4px 2px 0; overflow:hidden;\n    font-family:Verdana; font-size:11px; color:#333;\n    vertical-align:middle;">\n<span data-courrier-action="ouvrirPJ" data-index="{0}" style="\n    display:inline-flex; align-items:center; gap:5px;\n    padding:3px 6px 3px 8px; cursor:pointer;"\n    title="{1} ({2}) — aperçu dans le panneau">{3} <b>{4}</b> <span style="color:#888;">({5})</span></span>\n<span data-courrier-action="ouvrirPJExterne" data-index="{6}" class="cpj-ext" style="\n    display:inline-flex; align-items:center; justify-content:center;\n    padding:3px 8px; cursor:pointer; border-left:1px solid #ccc;\n    color:#555; font-weight:bold;"\n    title="Ouvrir avec l\'application par défaut">↗</span>\n</span>', (i), (nom), (taille), (emoji), (nom), (taille), (i)
 
-        btn_enregistrer = """<span data-courrier-action="enregistrerPJ" class="cpj-btn" style="
-    display:inline-flex; align-items:center;
-    background:#A52A2A; border:1px solid #8a1a1a; border-radius:3px;
-    padding:3px 10px; margin:2px 4px; cursor:pointer;
-    font-family:Verdana; font-size:11px; color:white; font-weight:bold;
-    vertical-align:middle;"
-    title="Enregistrer les pièces jointes"> Enregistrer</span>"""
+
+
+
+
+
+
+
+
+
+
+
+
+
+)
+
+        btn_enregistrer = _T('<span data-courrier-action="enregistrerPJ" class="cpj-btn" style="\n    display:inline-flex; align-items:center;\n    background:#A52A2A; border:1px solid #8a1a1a; border-radius:3px;\n    padding:3px 10px; margin:2px 4px; cursor:pointer;\n    font-family:Verdana; font-size:11px; color:white; font-weight:bold;\n    vertical-align:middle;"\n    title="Enregistrer les pièces jointes"> Enregistrer</span>'
+
+
+
+
+
+)
 
         # Enregistrer (avec dialogue) + Enregistrer tout (direct) : toujours les deux,
         # même quand il n'y a qu'une seule PJ
-        btn_tout = """<span data-courrier-action="enregistrerTout" class="cpj-btn" style="
-    display:inline-flex; align-items:center;
-    background:#A52A2A; border:1px solid #8a1a1a; border-radius:3px;
-    padding:3px 10px; margin:2px 4px; cursor:pointer;
-    font-family:Verdana; font-size:11px; color:white; font-weight:bold;
-    vertical-align:middle;"
-    title="Enregistrer toutes les pièces jointes directement"> Enregistrer tout</span>"""
+        btn_tout = _T('<span data-courrier-action="enregistrerTout" class="cpj-btn" style="\n    display:inline-flex; align-items:center;\n    background:#A52A2A; border:1px solid #8a1a1a; border-radius:3px;\n    padding:3px 10px; margin:2px 4px; cursor:pointer;\n    font-family:Verdana; font-size:11px; color:white; font-weight:bold;\n    vertical-align:middle;"\n    title="Enregistrer toutes les pièces jointes directement"> Enregistrer tout</span>'
+
+
+
+
+
+)
 
         # Bouton CORPS : caché par défaut, révélé en JS quand une PJ est
         # ouverte et remplace le corps du mail (cf. _afficher_page_pdf,
         # _recalculer_hauteur_doc_viewer et le viewer image)
-        btn_corps = """<span id="__btn_corps_pj__" data-courrier-action="revenirCorps" class="cpj-corps" style="
-    display:none; align-items:center;
-    background:#555; border:1px solid #333; border-radius:3px;
-    padding:3px 10px; margin:2px 4px; cursor:pointer;
-    font-family:Verdana; font-size:11px; color:white; font-weight:bold;
-    vertical-align:middle;"
-    title="Revenir au corps du mail"> ◀ Corps</span>"""
+        btn_corps = _T('<span id="__btn_corps_pj__" data-courrier-action="revenirCorps" class="cpj-corps" style="\n    display:none; align-items:center;\n    background:#555; border:1px solid #333; border-radius:3px;\n    padding:3px 10px; margin:2px 4px; cursor:pointer;\n    font-family:Verdana; font-size:11px; color:white; font-weight:bold;\n    vertical-align:middle;"\n    title="Revenir au corps du mail"> ◀ Corps</span>'
+
+
+
+
+
+)
 
         if len(pjs) == 1:
             # Une seule PJ : les boutons à gauche sur la même ligne
@@ -54037,129 +54075,129 @@ if (typeof module === 'object') {
         # d'aperçu propre à chaque mail) et finie de charger ; sinon il
         # renvoie false et on réessaie.
         fichier_apercu = os.path.basename(getattr(self, '_temp_html', '') or '')
-        js = f"""
-(function() {{
-    if (document.readyState === 'loading'
-        || location.href.indexOf({json.dumps(fichier_apercu)}) < 0
-        || !document.getElementById('__corps_mail__')) return false;
-    // Définir les fonctions d'abord (sans passer par innerHTML/script)
-    window.ouvrirPJ = function(index) {{ try {{ if (pyBridge) pyBridge.ouvrirPieceJointe(index); }} catch(e) {{}} }};
-    window.enregistrerPJ = function() {{ try {{ if (pyBridge) pyBridge.enregistrerPiecesJointes(); }} catch(e) {{}} }};
-    window.revenirCorps = function() {{ try {{ if (pyBridge) pyBridge.revenirCorpsPJ(); }} catch(e) {{}} }};
-    window.ouvrirPJExterne = function(index) {{ try {{ if (pyBridge) pyBridge.ouvrirPJExterneBinding(index); }} catch(e) {{}} }};
-    window.enregistrerTout = function() {{ try {{ if (pyBridge) pyBridge.enregistrerTout(); }} catch(e) {{}} }};
-    // Factorise l'insertion d'un viewer de PJ (PDF/doc/image) : ancrage
-    // après le bloc PJ, bandeau+bloc PJ sticky, masquage du corps du mail,
-    // révélation du bouton CORPS. Un seul endroit à maintenir plutôt que
-    // ce même code dupliqué dans chacune des 4 fonctions Python qui
-    // génèrent un viewer.
-    window.__pjAfficherViewer = function(el) {{
-        var blocPj  = document.getElementById('__bloc_pj__');
-        var bandeau = document.body.querySelector('div');
-        var anchor = blocPj || bandeau;
-        if (anchor && anchor.nextSibling) anchor.parentNode.insertBefore(el, anchor.nextSibling);
-        else if (anchor) anchor.parentNode.appendChild(el);
-        else document.body.appendChild(el);
-        if (bandeau) {{ bandeau.style.position='sticky'; bandeau.style.top='0'; bandeau.style.zIndex='100'; }}
-        if (blocPj)  {{ blocPj.style.position='sticky';  blocPj.style.top=(bandeau ? bandeau.offsetHeight : 0)+'px'; blocPj.style.zIndex='99'; }}
-        var corpsMail = document.getElementById('__corps_mail__');
-        if (corpsMail) corpsMail.style.display = 'none';
-        var btnCorps = document.getElementById('__btn_corps_pj__');
-        if (btnCorps) btnCorps.style.display = 'inline-flex';
-        if (window.__pjAjusterViewer) window.__pjAjusterViewer();
-    }};
-    // Bloc PJ déplié + viewer de PJ ouvert (14/10/2026, bug remonté par
-    // l'utilisateur avec 40 PJ) : le bloc PJ est sticky dès qu'un viewer est
-    // affiché ; déplié, il occupait tout l'écran et masquait le viewer, et
-    // la hauteur du __doc_viewer__ (figée à sa création) ne suivait pas le
-    // dépliage/repliage — texte coupé sous le bloc, ou grand vide en bas.
-    // Ici : liste dépliée plafonnée à 40 % de la fenêtre (avec son propre
-    // ascenseur) tant qu'un viewer est ouvert, hauteur du __doc_viewer__
-    // recalculée, et retour en haut de page.
-    window.__pjAjusterViewer = function() {{
-        var viewer = document.getElementById('__doc_viewer__')
-                  || document.getElementById('__pdf_viewer__')
-                  || document.getElementById('__img_viewer__');
-        var conteneurPj = document.getElementById('__pj_items__');
-        if (conteneurPj && conteneurPj.dataset.deplie === '1') {{
-            conteneurPj.style.maxHeight = viewer
-                ? Math.round(window.innerHeight * 0.4) + 'px' : 'none';
-            conteneurPj.style.overflowY = viewer ? 'auto' : 'hidden';
-        }}
-        if (!viewer) return;
-        var blocPj  = document.getElementById('__bloc_pj__');
-        var bandeau = document.body.querySelector('div');
-        var docViewer = document.getElementById('__doc_viewer__');
-        if (docViewer) {{
-            var h = 0;
-            if (bandeau) h += bandeau.offsetHeight;
-            if (blocPj)  h += blocPj.offsetHeight;
-            docViewer.style.height = Math.max(200, window.innerHeight - h - 10) + 'px';
-        }}
-        window.scrollTo(0, 0);
-    }};
-    var existing = document.getElementById('__bloc_pj__');
-    if (existing) existing.remove();
-    var div = document.createElement('div');
-    div.innerHTML = {json.dumps(bloc_pj)};
-    var bloc = div.firstElementChild;
-    if (!bloc) return;
-    if (window.__courrierRacine) window.__courrierRacine(bloc);
-    // Insérer après le premier div (bandeau De/Date)
-    var body = document.body;
-    if (!body) return;
-    var premier = body.querySelector('div');
-    if (premier && premier.nextSibling) {{
-        body.insertBefore(bloc, premier.nextSibling);
-    }} else if (premier) {{
-        premier.parentNode.appendChild(bloc);
-    }} else {{
-        body.insertBefore(bloc, body.firstChild);
-    }}
-    // Repli à 3 lignes (11/08/2026, demandé — inspiré de Foxmail) : mesure
-    // réelle des offsetTop après rendu, puisque le nombre de PJ par ligne
-    // dépend de la largeur du panneau (flux normal, pas une grille figée).
-    // On regroupe les puces par ligne (même offsetTop, à 2px près pour
-    // encaisser les arrondis de sous-pixel), et si plus de 3 lignes
-    // existent, on réduit le conteneur à la hauteur des 3 premières et on
-    // affiche le bouton pour tout dérouler / replier.
-    var conteneurPj = document.getElementById('__pj_items__');
-    var repli       = document.getElementById('__pj_repli__');
-    var repliTexte  = document.getElementById('__pj_repli_texte__');
-    if (conteneurPj && repli && repliTexte) {{
-        var puces = Array.prototype.slice.call(conteneurPj.children);
-        var lignes = [];
-        puces.forEach(function(puce) {{
-            var top = puce.offsetTop;
-            var derniere = lignes[lignes.length - 1];
-            if (!derniere || Math.abs(top - derniere.top) > 2) {{
-                lignes.push({{top: top, items: [puce]}});
-            }} else {{
-                derniere.items.push(puce);
-            }}
-        }});
-        if (lignes.length > 3) {{
-            var hauteurRepliee = lignes[3].top - lignes[0].top;
-            var deplie = false;
-            window.__pjBasculerRepli = function() {{
-                deplie = !deplie;
-                conteneurPj.dataset.deplie = deplie ? '1' : '0';
-                conteneurPj.style.maxHeight = deplie ? 'none' : (hauteurRepliee + 'px');
-                conteneurPj.style.overflowY = 'hidden';
-                if (!deplie) conteneurPj.scrollTop = 0;
-                repliTexte.textContent = deplie
-                    ? 'Réduire'
-                    : 'Afficher les {len(pjs)} pièces jointes';
-                if (window.__pjAjusterViewer) window.__pjAjusterViewer();
-            }};
-            conteneurPj.style.overflow = 'hidden';
-            conteneurPj.style.maxHeight = hauteurRepliee + 'px';
-            repliTexte.textContent = 'Afficher les {len(pjs)} pièces jointes';
-            repli.style.display = 'block';
-        }}
-    }}
-    return true;
-}})();"""
+        js = _TF("\n(function() {{\n    if (document.readyState === 'loading'\n        || location.href.indexOf({0}) < 0\n        || !document.getElementById('__corps_mail__')) return false;\n    // Définir les fonctions d'abord (sans passer par innerHTML/script)\n    window.ouvrirPJ = function(index) {{ try {{ if (pyBridge) pyBridge.ouvrirPieceJointe(index); }} catch(e) {{}} }};\n    window.enregistrerPJ = function() {{ try {{ if (pyBridge) pyBridge.enregistrerPiecesJointes(); }} catch(e) {{}} }};\n    window.revenirCorps = function() {{ try {{ if (pyBridge) pyBridge.revenirCorpsPJ(); }} catch(e) {{}} }};\n    window.ouvrirPJExterne = function(index) {{ try {{ if (pyBridge) pyBridge.ouvrirPJExterneBinding(index); }} catch(e) {{}} }};\n    window.enregistrerTout = function() {{ try {{ if (pyBridge) pyBridge.enregistrerTout(); }} catch(e) {{}} }};\n    // Factorise l'insertion d'un viewer de PJ (PDF/doc/image) : ancrage\n    // après le bloc PJ, bandeau+bloc PJ sticky, masquage du corps du mail,\n    // révélation du bouton CORPS. Un seul endroit à maintenir plutôt que\n    // ce même code dupliqué dans chacune des 4 fonctions Python qui\n    // génèrent un viewer.\n    window.__pjAfficherViewer = function(el) {{\n        var blocPj  = document.getElementById('__bloc_pj__');\n        var bandeau = document.body.querySelector('div');\n        var anchor = blocPj || bandeau;\n        if (anchor && anchor.nextSibling) anchor.parentNode.insertBefore(el, anchor.nextSibling);\n        else if (anchor) anchor.parentNode.appendChild(el);\n        else document.body.appendChild(el);\n        if (bandeau) {{ bandeau.style.position='sticky'; bandeau.style.top='0'; bandeau.style.zIndex='100'; }}\n        if (blocPj)  {{ blocPj.style.position='sticky';  blocPj.style.top=(bandeau ? bandeau.offsetHeight : 0)+'px'; blocPj.style.zIndex='99'; }}\n        var corpsMail = document.getElementById('__corps_mail__');\n        if (corpsMail) corpsMail.style.display = 'none';\n        var btnCorps = document.getElementById('__btn_corps_pj__');\n        if (btnCorps) btnCorps.style.display = 'inline-flex';\n        if (window.__pjAjusterViewer) window.__pjAjusterViewer();\n    }};\n    // Bloc PJ déplié + viewer de PJ ouvert (14/10/2026, bug remonté par\n    // l'utilisateur avec 40 PJ) : le bloc PJ est sticky dès qu'un viewer est\n    // affiché ; déplié, il occupait tout l'écran et masquait le viewer, et\n    // la hauteur du __doc_viewer__ (figée à sa création) ne suivait pas le\n    // dépliage/repliage — texte coupé sous le bloc, ou grand vide en bas.\n    // Ici : liste dépliée plafonnée à 40 % de la fenêtre (avec son propre\n    // ascenseur) tant qu'un viewer est ouvert, hauteur du __doc_viewer__\n    // recalculée, et retour en haut de page.\n    window.__pjAjusterViewer = function() {{\n        var viewer = document.getElementById('__doc_viewer__')\n                  || document.getElementById('__pdf_viewer__')\n                  || document.getElementById('__img_viewer__');\n        var conteneurPj = document.getElementById('__pj_items__');\n        if (conteneurPj && conteneurPj.dataset.deplie === '1') {{\n            conteneurPj.style.maxHeight = viewer\n                ? Math.round(window.innerHeight * 0.4) + 'px' : 'none';\n            conteneurPj.style.overflowY = viewer ? 'auto' : 'hidden';\n        }}\n        if (!viewer) return;\n        var blocPj  = document.getElementById('__bloc_pj__');\n        var bandeau = document.body.querySelector('div');\n        var docViewer = document.getElementById('__doc_viewer__');\n        if (docViewer) {{\n            var h = 0;\n            if (bandeau) h += bandeau.offsetHeight;\n            if (blocPj)  h += blocPj.offsetHeight;\n            docViewer.style.height = Math.max(200, window.innerHeight - h - 10) + 'px';\n        }}\n        window.scrollTo(0, 0);\n    }};\n    var existing = document.getElementById('__bloc_pj__');\n    if (existing) existing.remove();\n    var div = document.createElement('div');\n    div.innerHTML = {1};\n    var bloc = div.firstElementChild;\n    if (!bloc) return;\n    if (window.__courrierRacine) window.__courrierRacine(bloc);\n    // Insérer après le premier div (bandeau De/Date)\n    var body = document.body;\n    if (!body) return;\n    var premier = body.querySelector('div');\n    if (premier && premier.nextSibling) {{\n        body.insertBefore(bloc, premier.nextSibling);\n    }} else if (premier) {{\n        premier.parentNode.appendChild(bloc);\n    }} else {{\n        body.insertBefore(bloc, body.firstChild);\n    }}\n    // Repli à 3 lignes (11/08/2026, demandé — inspiré de Foxmail) : mesure\n    // réelle des offsetTop après rendu, puisque le nombre de PJ par ligne\n    // dépend de la largeur du panneau (flux normal, pas une grille figée).\n    // On regroupe les puces par ligne (même offsetTop, à 2px près pour\n    // encaisser les arrondis de sous-pixel), et si plus de 3 lignes\n    // existent, on réduit le conteneur à la hauteur des 3 premières et on\n    // affiche le bouton pour tout dérouler / replier.\n    var conteneurPj = document.getElementById('__pj_items__');\n    var repli       = document.getElementById('__pj_repli__');\n    var repliTexte  = document.getElementById('__pj_repli_texte__');\n    if (conteneurPj && repli && repliTexte) {{\n        var puces = Array.prototype.slice.call(conteneurPj.children);\n        var lignes = [];\n        puces.forEach(function(puce) {{\n            var top = puce.offsetTop;\n            var derniere = lignes[lignes.length - 1];\n            if (!derniere || Math.abs(top - derniere.top) > 2) {{\n                lignes.push({{top: top, items: [puce]}});\n            }} else {{\n                derniere.items.push(puce);\n            }}\n        }});\n        if (lignes.length > 3) {{\n            var hauteurRepliee = lignes[3].top - lignes[0].top;\n            var deplie = false;\n            window.__pjBasculerRepli = function() {{\n                deplie = !deplie;\n                conteneurPj.dataset.deplie = deplie ? '1' : '0';\n                conteneurPj.style.maxHeight = deplie ? 'none' : (hauteurRepliee + 'px');\n                conteneurPj.style.overflowY = 'hidden';\n                if (!deplie) conteneurPj.scrollTop = 0;\n                repliTexte.textContent = deplie\n                    ? 'Réduire'\n                    : 'Afficher les {2} pièces jointes';\n                if (window.__pjAjusterViewer) window.__pjAjusterViewer();\n            }};\n            conteneurPj.style.overflow = 'hidden';\n            conteneurPj.style.maxHeight = hauteurRepliee + 'px';\n            repliTexte.textContent = 'Afficher les {3} pièces jointes';\n            repli.style.display = 'block';\n        }}\n    }}\n    return true;\n}})();", (json.dumps(fichier_apercu)), (json.dumps(bloc_pj)), (len(pjs)), (len(pjs))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+)
         uid_att = self._item_selectionne
 
         def _injecter(tentative=0):
@@ -54211,7 +54249,7 @@ if (typeof module === 'object') {
             index = next((i for i, p in enumerate(pjs)
                           if (p.get("nom") or "").strip().lower() == attendue["nom"].strip().lower()), None)
         if index is None:
-            self.label_statut.setText(f"  Pièce jointe introuvable dans ce mail : {attendue['nom']}")
+            self.label_statut.setText(_TF('  Pièce jointe introuvable dans ce mail : {0}', (attendue['nom'])))
             return
         self._ouvrir_pj_depuis_js(index)
         if attendue["texte"]:
@@ -54347,11 +54385,11 @@ if (typeof module === 'object') {
         ext = os.path.splitext(chemin)[1].lower()
         if ext in EXTENSIONS_PJ_DANGEREUSES:
             rep = QMessageBox.warning(
-                self, "Pièce jointe dangereuse",
-                f"« {nom_affiche} » est un programme ou un script ({ext}).\n\n"
-                "L'ouvrir l'exécute sur cet ordinateur. Ne continuez que si "
-                "vous attendiez ce fichier d'un expéditeur de confiance.\n\n"
-                "Ouvrir quand même ?",
+                self, _T('Pièce jointe dangereuse'),
+                _TF("« {0} » est un programme ou un script ({1}).\n\nL'ouvrir l'exécute sur cet ordinateur. Ne continuez que si vous attendiez ce fichier d'un expéditeur de confiance.\n\nOuvrir quand même ?", (nom_affiche), (ext)
+
+
+),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No)
             if rep != QMessageBox.StandardButton.Yes:
@@ -54389,13 +54427,13 @@ if (typeof module === 'object') {
             rel = ".."
         morceaux = rel.split(os.sep)
         if rel.startswith("..") or len(morceaux) != 3 or not morceaux[2].lower().endswith(".eml"):
-            self.label_statut.setText("  Ce mail ne fait pas partie de vos comptes COURRIER.")
+            self.label_statut.setText(_T('  Ce mail ne fait pas partie de vos comptes COURRIER.'))
             return
         adresse_safe, dossier_safe, fichier = morceaux
         compte = next((c for c in COMPTES
                        if c.get("adresse", "").replace("@", "_at_").lower() == adresse_safe.lower()), None)
         if compte is None:
-            self.label_statut.setText("  Le compte de ce mail n'existe plus dans COURRIER.")
+            self.label_statut.setText(_T("  Le compte de ce mail n'existe plus dans COURRIER."))
             return
         self.aller_au_mail(compte, dossier_safe, uid_depuis_nom_fichier(fichier[:-4]))
 
@@ -54416,7 +54454,7 @@ if (typeof module === 'object') {
         def _quand_compte_pret():
             if self.compte_actif is not compte:
                 if time.time() - debut > 15:
-                    self.label_statut.setText("  Impossible d'ouvrir ce compte pour le moment.")
+                    self.label_statut.setText(_T("  Impossible d'ouvrir ce compte pour le moment."))
                     return
                 QTimer.singleShot(200, _quand_compte_pret)
                 return
@@ -54449,7 +54487,7 @@ if (typeof module === 'object') {
             self._maj_label_dossier()
             self.liste_messages.clear()
             self._vider_cef()
-            self.label_statut.setText("  Chargement...")
+            self.label_statut.setText(_T('  Chargement...'))
             self._item_selectionne = None
             etat = {"trouve": False}
 
@@ -54469,7 +54507,7 @@ if (typeof module === 'object') {
                         self._item_a_afficher = cible
                         QTimer.singleShot(0, self._afficher_message_selectionne_differe)
                         return
-                self.label_statut.setText("  Ce mail n'est plus dans ce dossier (déplacé ou supprimé).")
+                self.label_statut.setText(_T("  Ce mail n'est plus dans ce dossier (déplacé ou supprimé)."))
             self._lancer_chargeur_messages(compte, brut, apres_affichage=_selectionner)
 
         if self.compte_actif is not compte:
@@ -54519,7 +54557,7 @@ if (typeof module === 'object') {
         if not info or not info.get("dossier_reponse"):
             dossier_env = self._dossier_envoyes_brut(compte)
             if not dossier_env:
-                self.label_statut.setText("  Dossier Envoyés introuvable pour ce compte.")
+                self.label_statut.setText(_T('  Dossier Envoyés introuvable pour ce compte.'))
                 return
             info = {"dossier_reponse": dossier_env, "uid_reponse": "", "message_id_reponse": ""}
 
@@ -54577,7 +54615,7 @@ if (typeof module === 'object') {
         self._maj_label_dossier()
         self.liste_messages.clear()
         self._vider_cef()
-        self.label_statut.setText("  Chargement...")
+        self.label_statut.setText(_T('  Chargement...'))
         self._item_selectionne = None
 
         def _item_par_uid(uid_cherche):
@@ -54614,9 +54652,9 @@ if (typeof module === 'object') {
                     compte, dossier_reponse, etat["mid_reponse"]))
             if cible is None:
                 if apres_synchro or etat["synchro_finie"]:
-                    self.label_statut.setText("  Mail de réponse introuvable dans Envoyés (déplacé ou supprimé).")
+                    self.label_statut.setText(_T('  Mail de réponse introuvable dans Envoyés (déplacé ou supprimé).'))
                 else:
-                    self.label_statut.setText("  Recherche du mail de réponse dans Envoyés...")
+                    self.label_statut.setText(_T('  Recherche du mail de réponse dans Envoyés...'))
                 return
             etat["trouve"] = True
             row = self.liste_messages.row(cible)
@@ -54781,7 +54819,7 @@ if (typeof module === 'object') {
         self._maj_label_dossier()
         self.liste_messages.clear()
         self._vider_cef()
-        self.label_statut.setText("  Chargement...")
+        self.label_statut.setText(_T('  Chargement...'))
         self._item_selectionne = None
         self._retour_apres_ouverture_reponse = None
 
@@ -54809,7 +54847,7 @@ if (typeof module === 'object') {
                             cible = it2
                             break
             if cible is None:
-                self.label_statut.setText("  Message d'origine introuvable (déplacé ou supprimé).")
+                self.label_statut.setText(_T("  Message d'origine introuvable (déplacé ou supprimé)."))
                 return
             row = self.liste_messages.row(cible)
             self.liste_messages.blockSignals(True)
@@ -55344,16 +55382,16 @@ if (typeof module === 'object') {
         icone_pause   = self._creer_icone_dl("pause")
         btn_lecture = QPushButton()
         btn_lecture.setIcon(icone_pause)
-        btn_lecture.setToolTip("Lecture / pause (Espace)")
+        btn_lecture.setToolTip(_T('Lecture / pause (Espace)'))
         btn_stop    = QPushButton()
         btn_stop.setIcon(self._creer_icone_dl("stop"))
-        btn_stop.setToolTip("Stop (retour au début)")
+        btn_stop.setToolTip(_T('Stop (retour au début)'))
         for b in (btn_lecture, btn_stop):
             b.setStyleSheet(STYLE_BTN_VIDEO)
             b.setFixedSize(largeur_btn, 22)
             b.setIconSize(QSize(14, 14))
-        btn_plein   = QPushButton("  Plein écran  ")
-        btn_externe = QPushButton("  Retour à la page  " if source_web else "  Ouvrir  ")
+        btn_plein   = QPushButton(_T('  Plein écran  '))
+        btn_externe = QPushButton(_T('  Retour à la page  ') if source_web else _T('  Ouvrir  '))
         for b in (btn_plein, btn_externe):
             b.setStyleSheet(STYLE_BOUTON)
             b.setFixedHeight(22)
@@ -55429,8 +55467,8 @@ if (typeof module === 'object') {
         def _sur_erreur(err, msg=""):
             if err != QMediaPlayer.Error.NoError:
                 print(f"[VIDEO] Erreur lecture : {msg}")
-                lbl_temps.setText("Vidéo non lisible" if source_web
-                                  else "Format non lisible — bouton Ouvrir")
+                lbl_temps.setText(_T('Vidéo non lisible') if source_web
+                                  else _T('Format non lisible — bouton Ouvrir'))
 
         lecteur.positionChanged.connect(_sur_position)
         lecteur.durationChanged.connect(_sur_duree)
@@ -55514,7 +55552,7 @@ if (typeof module === 'object') {
         self._video_herite_plein_ecran = False
         self._video_tailles_splitter = None
         if self._video_plein_ecran:
-            btn_plein.setText("  Quitter plein écran  ")
+            btn_plein.setText(_T('  Quitter plein écran  '))
         # Réajuste la hauteur de l'en-tête quand la largeur change (le bloc
         # PJ peut passer sur plus ou moins de lignes)
         if source_web:
@@ -55600,7 +55638,7 @@ if (typeof module === 'object') {
                 frame_corps.setMinimumWidth(0)
                 frame_corps.setMaximumWidth(16777215)
             QTimer.singleShot(200, _liberer_largeur)
-            texte = "  Quitter plein écran  "
+            texte = _T('  Quitter plein écran  ')
         else:
             self._afficher_barre_haut(True)
             self.splitter.widget(0).show()
@@ -55609,7 +55647,7 @@ if (typeof module === 'object') {
             frame_corps.setMaximumWidth(16777215)
             tailles = getattr(self, '_video_tailles_splitter', None) or [200, 280, 870]
             QTimer.singleShot(50, lambda: self.splitter.setSizes(tailles))
-            texte = "  Plein écran  "
+            texte = _T('  Plein écran  ')
         btn = getattr(self, '_video_btn_plein', None)
         if btn is not None:
             try:
@@ -55760,7 +55798,7 @@ if (typeof module === 'object') {
             b.setStyleSheet(STYLE_BOUTON)
             b.setFixedHeight(22)
 
-        self._pdf_btn_plein  = QPushButton("  Plein écran  ")
+        self._pdf_btn_plein  = QPushButton(_T('  Plein écran  '))
         h.addWidget(self._pdf_btn_prec)
         h.addWidget(self._pdf_btn_suiv)
         h.addSpacing(6)
@@ -55774,7 +55812,7 @@ if (typeof module === 'object') {
         # Excel. Entrée = suivant, ▲ ▼ = précédent / suivant.
         from PySide6.QtWidgets import QLineEdit as _LE
         self._rech_pj_champ = _LE()
-        self._rech_pj_champ.setPlaceholderText("Rechercher dans la pièce jointe")
+        self._rech_pj_champ.setPlaceholderText(_T('Rechercher dans la pièce jointe'))
         self._rech_pj_champ.setClearButtonEnabled(True)
         # Plus visible (13/11/2026, demandé) : texte plus gros et invite
         # « Rechercher… » en blanc (grise par défaut, peu lisible).
@@ -55792,8 +55830,8 @@ if (typeof module === 'object') {
         for b in (self._rech_pj_btn_prec, self._rech_pj_btn_suiv):
             b.setStyleSheet(STYLE_BOUTON)
             b.setFixedHeight(22)
-        self._rech_pj_btn_prec.setToolTip("Résultat précédent")
-        self._rech_pj_btn_suiv.setToolTip("Résultat suivant (Entrée)")
+        self._rech_pj_btn_prec.setToolTip(_T('Résultat précédent'))
+        self._rech_pj_btn_suiv.setToolTip(_T('Résultat suivant (Entrée)'))
         self._rech_pj_lbl = _L("")
         self._rech_pj_lbl.setStyleSheet("color:#e0a050; font-family:Verdana; font-size:10px;")
         self._rech_pj_lbl.setMinimumWidth(70)
@@ -55994,7 +56032,7 @@ if (typeof module === 'object') {
             n, k = resultat.numberOfMatches(), resultat.activeMatch()
         except Exception:
             return
-        self._rech_web_lbl.setText(f"{k} / {n}" if n else "Introuvable")
+        self._rech_web_lbl.setText(f"{k} / {n}" if n else _T('Introuvable'))
 
     def _rech_web_reinitialiser(self, *_):
         """Champ vidé (croix) ou nouvelle page : surlignage et compteur effacés."""
@@ -56027,7 +56065,7 @@ if (typeof module === 'object') {
             n, k = resultat.numberOfMatches(), resultat.activeMatch()
         except Exception:
             return
-        self._rech_pj_lbl.setText(f"{k} / {n}" if n else "Introuvable")
+        self._rech_pj_lbl.setText(f"{k} / {n}" if n else _T('Introuvable'))
 
     def _pdf_rechercher(self, texte):
         """Cherche le texte (sans tenir compte des majuscules) dans toutes
@@ -56042,7 +56080,7 @@ if (typeof module === 'object') {
     def _pdf_surligner(self, defiler=False):
         import json as _json
         if not self._pdf_rech:
-            self._rech_pj_lbl.setText("Introuvable" if self._rech_pj_texte else "")
+            self._rech_pj_lbl.setText(_T('Introuvable') if self._rech_pj_texte else "")
         else:
             self._rech_pj_lbl.setText(f"{self._pdf_rech_idx + 1} / {len(self._pdf_rech)}")
         js = self._JS_SURLIGNER_PDF.format(
@@ -56291,7 +56329,7 @@ if (typeof module === 'object') {
             QApplication.processEvents()
             self._log_largeur_debug("pdf_plein_ecran:entree")
 
-            self._pdf_btn_plein.setText("  Quitter plein écran  ")
+            self._pdf_btn_plein.setText(_T('  Quitter plein écran  '))
             self.splitter.widget(2).setMaximumWidth(16777215)
             QTimer.singleShot(50, lambda: self.splitter.setSizes([0, 0, self.splitter.width()]))
 
@@ -56350,7 +56388,7 @@ if (typeof module === 'object') {
             self.splitter.widget(1).show()
             if getattr(self, '_barre_pj_visible_avant', False):
                 self.barre_pj.show()
-            self._pdf_btn_plein.setText("  Plein écran  ")
+            self._pdf_btn_plein.setText(_T('  Plein écran  '))
             # Libérer les contraintes de largeur sur frame_corps
             frame_corps = self.splitter.widget(2)
             frame_corps.setMinimumWidth(0)
@@ -56814,7 +56852,7 @@ if (typeof module === 'object') {
                     elif self.ext in (".ppt", ".pptx"):
                         html = self.cm._pptx_vers_html(self.chemin)
                     else:
-                        self.termine.emit("", "type non supporté")
+                        self.termine.emit("", _T('type non supporté'))
                         return
                     self.termine.emit(html or "", "")
                 except Exception as e:
@@ -57043,7 +57081,7 @@ if (typeof module === 'object') {
         contenu = " ".join(mots)
         if contenu:
             return f"<p>{html_mod.escape(contenu[:50000])}</p>"
-        raise Exception("Aucun texte extractible")
+        raise Exception(_T('Aucun texte extractible'))
 
     def _odt_vers_html(self, chemin):
         """Convertit un .odt en HTML via odfpy."""
@@ -57140,7 +57178,7 @@ if (typeof module === 'object') {
             nb_lignes = 0
             for i, ligne in enumerate(iterateur_par_feuille[nom_feuille]):
                 if i >= MAX_LIGNES:
-                    parties.append(f'<tr><td><i>… aperçu limité à {MAX_LIGNES} lignes</i></td></tr>')
+                    parties.append(_TF('<tr><td><i>… aperçu limité à {0} lignes</i></td></tr>', (MAX_LIGNES)))
                     break
                 cellules = list(ligne)[:MAX_COLONNES]
                 if not any(c not in (None, "") for c in cellules):
@@ -57153,7 +57191,7 @@ if (typeof module === 'object') {
                 parties.append(f"<tr>{contenu_lignes}</tr>")
                 nb_lignes += 1
             if nb_lignes == 0:
-                parties.append('<tr><td><i>(feuille vide)</i></td></tr>')
+                parties.append(_T('<tr><td><i>(feuille vide)</i></td></tr>'))
             parties.append('</table>')
 
         if ext == ".xlsx":
@@ -57236,7 +57274,7 @@ if (typeof module === 'object') {
                         elif getattr(shape, "has_text_frame", False):
                             est_titre = (shape == titre_shape)
                             parties.extend(_paragraphes_en_html(shape.text_frame, est_titre))
-                    parties.append(f'<div class="num-slide">Diapositive {i}</div></div>')
+                    parties.append(_TF('<div class="num-slide">Diapositive {0}</div></div>', (i)))
                 if len(parties) > 1:
                     return '\n'.join(parties)
             except Exception:
@@ -57263,7 +57301,7 @@ if (typeof module === 'object') {
                             l = ligne.strip()
                             if l:
                                 parties.append(f'<p>{html_mod.escape(l)}</p>')
-                parties.append(f'<div class="num-slide">Diapositive {i}</div></div>')
+                parties.append(_TF('<div class="num-slide">Diapositive {0}</div></div>', (i)))
             presentation.Close()
             powerpoint.Quit()
             return '\n'.join(parties)
@@ -57274,7 +57312,7 @@ if (typeof module === 'object') {
         # diapositives d'un seul tenant (sans le découpage par diapositive).
         texte = texte_ppt_ancien(open(chemin, "rb").read())
         if not texte.strip():
-            raise ValueError("aucun texte dans la présentation")
+            raise ValueError(_T('aucun texte dans la présentation'))
         lignes = "".join(f"<p>{html_mod.escape(l)}</p>" for l in texte.split("\n") if l.strip())
         return f'{STYLE}<div class="slide">{lignes}</div>'
 
@@ -57311,7 +57349,7 @@ if (typeof module === 'object') {
         # blocage Akamai sur CETTE page précise, une fois son chargement
         # terminé (pas de scan possible dès urlChanged, la page est encore vide).
         self.btn_page_bloquee_url.hide()
-        self._bouton_traduction_web(None, "TRADUIRE", None, "")
+        self._bouton_traduction_web(None, _T('TRADUIRE'), None, "")
         self.btn_traduire_url.setVisible(url.startswith(("http://", "https://")))
         self.btn_partager_url.setVisible(url.startswith(("http://", "https://")))
         if url and not url.startswith("file:///") and url != "about:blank":
@@ -57494,7 +57532,7 @@ if (typeof module === 'object') {
         if not urls or self.webview.url().toString() != url_page:
             return
         entetes = {"Referer": "https://www.facebook.com/", "User-Agent": UA_NAVIGATEUR_VIDEO}
-        videos = [{"titre": "Vidéo Facebook" if len(urls) == 1 else f"Vidéo Facebook {i + 1}",
+        videos = [{"titre": _T('Vidéo Facebook') if len(urls) == 1 else _TF('Vidéo Facebook {0}', (i + 1)),
                    "duree": 0, "url": u, "entetes": entetes} for i, u in enumerate(urls)]
         if hasattr(self, '_videos_web_cache'):
             self._videos_web_cache[url_page] = (_t_fb.time(), videos)
@@ -57510,33 +57548,33 @@ if (typeof module === 'object') {
         libelles = []
         for v in videos:
             titre = v["titre"] if len(v["titre"]) <= 60 else v["titre"][:60] + "…"
-            libelles.append(("▶ Lire la vidéo" if len(videos) == 1 else "▶ " + titre) + _duree(v["duree"]))
-        js = """
-(function(libelles) {
-    var ancien = document.getElementById('__courrier_video_web__');
-    if (ancien) ancien.remove();
-    var boite = document.createElement('div');
-    boite.id = '__courrier_video_web__';
-    boite.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;'
-        + 'display:flex;flex-direction:column;gap:4px;max-width:420px;';
-    libelles.forEach(function(texte, i) {
-        var b = document.createElement('div');
-        b.textContent = texte;
-        b.title = 'Lire cette vidéo avec le lecteur de COURRIER';
-        b.style.cssText = 'background:#A52A2A;color:white;font:bold 13px Verdana,sans-serif;'
-            + 'padding:7px 12px;border:1px solid #6b1a1a;border-radius:4px;cursor:pointer;'
-            + 'box-shadow:0 2px 6px rgba(0,0,0,0.5);white-space:nowrap;overflow:hidden;'
-            + 'text-overflow:ellipsis;user-select:none;';
-        b.addEventListener('mouseenter', function() { b.style.background = '#c03a3a'; });
-        b.addEventListener('mouseleave', function() { b.style.background = '#A52A2A'; });
-        b.addEventListener('click', function(e) {
-            e.preventDefault(); e.stopPropagation();
-            if (window.__courrierPont) window.__courrierPont.lireVideoWeb(i);
-        });
-        boite.appendChild(b);
-    });
-    document.body.appendChild(boite);
-})(%s);""" % _json_vw.dumps(libelles)
+            libelles.append((_T('▶ Lire la vidéo') if len(videos) == 1 else "▶ " + titre) + _duree(v["duree"]))
+        js = _T("\n(function(libelles) {\n    var ancien = document.getElementById('__courrier_video_web__');\n    if (ancien) ancien.remove();\n    var boite = document.createElement('div');\n    boite.id = '__courrier_video_web__';\n    boite.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;'\n        + 'display:flex;flex-direction:column;gap:4px;max-width:420px;';\n    libelles.forEach(function(texte, i) {\n        var b = document.createElement('div');\n        b.textContent = texte;\n        b.title = 'Lire cette vidéo avec le lecteur de COURRIER';\n        b.style.cssText = 'background:#A52A2A;color:white;font:bold 13px Verdana,sans-serif;'\n            + 'padding:7px 12px;border:1px solid #6b1a1a;border-radius:4px;cursor:pointer;'\n            + 'box-shadow:0 2px 6px rgba(0,0,0,0.5);white-space:nowrap;overflow:hidden;'\n            + 'text-overflow:ellipsis;user-select:none;';\n        b.addEventListener('mouseenter', function() { b.style.background = '#c03a3a'; });\n        b.addEventListener('mouseleave', function() { b.style.background = '#A52A2A'; });\n        b.addEventListener('click', function(e) {\n            e.preventDefault(); e.stopPropagation();\n            if (window.__courrierPont) window.__courrierPont.lireVideoWeb(i);\n        });\n        boite.appendChild(b);\n    });\n    document.body.appendChild(boite);\n})(%s);"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+) % _json_vw.dumps(libelles)
         try:
             self.webview.page().runJavaScript(js)
         except Exception:
@@ -57604,7 +57642,7 @@ if (typeof module === 'object') {
             frame_corps.setMaximumWidth(w_splitter)
             QApplication.processEvents()
             self._log_largeur_debug("site_plein_ecran:entree")
-            self._btn_plein_url.setText("QUITTER PLEIN ÉCRAN")
+            self._btn_plein_url.setText(_T('QUITTER PLEIN ÉCRAN'))
             self.splitter.widget(2).setMaximumWidth(16777215)
             QTimer.singleShot(50, lambda: self.splitter.setSizes([0, 0, self.splitter.width()]))
 
@@ -57631,7 +57669,7 @@ if (typeof module === 'object') {
             self._afficher_barre_haut(True)
             self.splitter.widget(0).show()
             self.splitter.widget(1).show()
-            self._btn_plein_url.setText("PLEIN ÉCRAN")
+            self._btn_plein_url.setText(_T('PLEIN ÉCRAN'))
             frame_corps = self.splitter.widget(2)
             frame_corps.setMinimumWidth(0)
             frame_corps.setMaximumWidth(16777215)
@@ -57738,7 +57776,7 @@ if (typeof module === 'object') {
                     nb += 1
             except Exception as e:
                 print(f"[ENREG-TOUT] erreur {pj.get('nom')}: {e}")
-        self.label_statut.setText(f"  {nb} pièce(s) jointe(s) enregistrée(s) dans {chemin}")
+        self.label_statut.setText(_TF('  {0} pièce(s) jointe(s) enregistrée(s) dans {1}', (nb), (chemin)))
         if nb:
             jouer_son_telechargement()
 
@@ -57759,7 +57797,7 @@ if (typeof module === 'object') {
             QFileDialog, QLineEdit, QLabel as _QLabel, QScrollArea, QWidget
         )
         dlg = QDialog(self)
-        dlg.setWindowTitle("Enregistrer les pièces jointes")
+        dlg.setWindowTitle(_T('Enregistrer les pièces jointes'))
         dlg.setMinimumWidth(520)
         dlg.setStyleSheet("""
             QDialog { background-color: #2a2a2a; }
@@ -57791,7 +57829,7 @@ if (typeof module === 'object') {
         layout.setSpacing(6)
 
         # Titre section
-        lbl_titre = _QLabel("Pièces jointes à enregistrer :")
+        lbl_titre = _QLabel(_T('Pièces jointes à enregistrer :'))
         lbl_titre.setStyleSheet("color: #aaaaaa; font-weight: bold; padding-bottom: 4px;")
         layout.addWidget(lbl_titre)
 
@@ -57825,14 +57863,14 @@ if (typeof module === 'object') {
         layout.addSpacing(6)
 
         # Ligne chemin
-        lbl_chemin = _QLabel("Chemin où les pièces jointes seront enregistrées :")
+        lbl_chemin = _QLabel(_T('Chemin où les pièces jointes seront enregistrées :'))
         lbl_chemin.setStyleSheet("color: #aaaaaa;")
         layout.addWidget(lbl_chemin)
 
         h_chemin = QHBoxLayout()
         champ_chemin = QLineEdit(chemin_initial)
         champ_chemin.setFixedHeight(24)
-        btn_parcourir = QPushButton("  Parcourir  ")
+        btn_parcourir = QPushButton(_T('  Parcourir  '))
         btn_parcourir.setStyleSheet(STYLE_BOUTON)
         btn_parcourir.setFixedHeight(24)
         h_chemin.addWidget(champ_chemin, 1)
@@ -57841,7 +57879,7 @@ if (typeof module === 'object') {
 
         def parcourir():
             rep = QFileDialog.getExistingDirectory(
-                dlg, "Choisir un dossier", champ_chemin.text() or chemin_initial
+                dlg, _T('Choisir un dossier'), champ_chemin.text() or chemin_initial
             )
             if rep:
                 champ_chemin.setText(rep)
@@ -57851,10 +57889,10 @@ if (typeof module === 'object') {
 
         # Boutons action
         layout_btns = QHBoxLayout()
-        btn_tout    = QPushButton("  Tout sélectionner  ")
-        btn_rien    = QPushButton("  Tout désélectionner  ")
-        btn_ok      = QPushButton("  Enregistrer  ")
-        btn_ann     = QPushButton("  Annuler  ")
+        btn_tout    = QPushButton(_T('  Tout sélectionner  '))
+        btn_rien    = QPushButton(_T('  Tout désélectionner  '))
+        btn_ok      = QPushButton(_T('  Enregistrer  '))
+        btn_ann     = QPushButton(_T('  Annuler  '))
         for b in [btn_tout, btn_rien, btn_ok, btn_ann]:
             b.setStyleSheet(STYLE_BOUTON)
             layout_btns.addWidget(b)
@@ -57874,15 +57912,15 @@ if (typeof module === 'object') {
                 from PySide6.QtWidgets import QMessageBox
                 rep = QMessageBox.question(
                     dlg,
-                    "Dossier introuvable",
-                    f"Le dossier n'existe pas :\n{dossier}\n\nVoulez-vous le créer ?",
+                    _T('Dossier introuvable'),
+                    _TF("Le dossier n'existe pas :\n{0}\n\nVoulez-vous le créer ?", (dossier)),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
                 )
                 if rep == QMessageBox.StandardButton.Yes:
                     try:
                         os.makedirs(dossier, exist_ok=True)
                     except Exception as e:
-                        QMessageBox.warning(dlg, "Erreur", f"Impossible de créer le dossier :\n{e}")
+                        QMessageBox.warning(dlg, _T('Erreur'), _TF('Impossible de créer le dossier :\n{0}', (e)))
                         return
                 else:
                     return
@@ -57901,7 +57939,7 @@ if (typeof module === 'object') {
             if nb_ok:
                 jouer_son_telechargement()
                 self.label_statut.setText(
-                    f"  {nb_ok} pièce(s) jointe(s) enregistrée(s) dans {dossier}"
+                    _TF('  {0} pièce(s) jointe(s) enregistrée(s) dans {1}', (nb_ok), (dossier))
                 )
                 self.label_statut.setStyleSheet(
                     "color: #90EE90; font-family: Verdana; font-size: 11px; font-weight: bold;"
@@ -57978,17 +58016,17 @@ if (typeof module === 'object') {
         h_chemin = QHBoxLayout()
         champ_chemin = QLineEdit(chemin_initial)
         champ_chemin.setFixedHeight(24)
-        btn_parcourir = QPushButton("  Parcourir  ")
+        btn_parcourir = QPushButton(_T('  Parcourir  '))
         btn_parcourir.setStyleSheet(STYLE_BOUTON)
         btn_parcourir.setFixedHeight(24)
         h_chemin.addWidget(champ_chemin, 1)
         h_chemin.addWidget(btn_parcourir)
         # Ouvrir le dossier (18/10/2026, demandé) : voir dans l'Explorateur
         # ce que contient le dossier de destination, sans fermer la boîte
-        btn_ouvrir_dossier = QPushButton("  Ouvrir le dossier  ")
+        btn_ouvrir_dossier = QPushButton(_T('  Ouvrir le dossier  '))
         btn_ouvrir_dossier.setStyleSheet(STYLE_BOUTON)
         btn_ouvrir_dossier.setFixedHeight(24)
-        btn_ouvrir_dossier.setToolTip("Ouvrir ce dossier dans l'Explorateur Windows")
+        btn_ouvrir_dossier.setToolTip(_T("Ouvrir ce dossier dans l'Explorateur Windows"))
         h_chemin.addWidget(btn_ouvrir_dossier)
         layout.addLayout(h_chemin)
 
@@ -57997,13 +58035,13 @@ if (typeof module === 'object') {
             if dossier and os.path.isdir(dossier):
                 os.startfile(dossier)
             else:
-                QMessageBox.information(dlg, "Dossier introuvable",
-                                        f"Ce dossier n'existe pas (encore) :\n{dossier}")
+                QMessageBox.information(dlg, _T('Dossier introuvable'),
+                                        _TF("Ce dossier n'existe pas (encore) :\n{0}", (dossier)))
         btn_ouvrir_dossier.clicked.connect(ouvrir_dossier)
 
         def parcourir():
             rep = QFileDialog.getExistingDirectory(
-                dlg, "Choisir un dossier", champ_chemin.text() or chemin_initial
+                dlg, _T('Choisir un dossier'), champ_chemin.text() or chemin_initial
             )
             if rep:
                 champ_chemin.setText(os.path.normpath(rep))
@@ -58012,7 +58050,7 @@ if (typeof module === 'object') {
         champ_nom = None
         if nom_initial is not None:
             layout.addSpacing(6)
-            lbl_nom = _QLabel("Nom de la photo :")
+            lbl_nom = _QLabel(_T('Nom de la photo :'))
             lbl_nom.setStyleSheet("color: #aaaaaa;")
             layout.addWidget(lbl_nom)
             h_nom = QHBoxLayout()
@@ -58036,9 +58074,9 @@ if (typeof module === 'object') {
             # Redimensionner (10/11/2026, demandé) : petite boîte copiée sur
             # l'outil « Redimensionner » du logiciel photos ; la photo est
             # réduite à la largeur choisie juste après l'enregistrement.
-            btn_redim = QPushButton("  Redimensionner  ")
+            btn_redim = QPushButton(_T('  Redimensionner  '))
             btn_redim.setStyleSheet(STYLE_BOUTON)
-            btn_redim.setToolTip("Réduire la photo à une largeur choisie (ratio conservé)")
+            btn_redim.setToolTip(_T('Réduire la photo à une largeur choisie (ratio conservé)'))
             layout_btns.addWidget(btn_redim)
 
             def choisir_largeur():
@@ -58049,13 +58087,13 @@ if (typeof module === 'object') {
                 resultat["largeur"] = largeur
                 if largeur:
                     self._largeur_redim_photo = largeur
-                    btn_redim.setText(f"  Redimensionner : {largeur} px  ")
+                    btn_redim.setText(_TF('  Redimensionner : {0} px  ', (largeur)))
                 else:
-                    btn_redim.setText("  Redimensionner  ")
+                    btn_redim.setText(_T('  Redimensionner  '))
             btn_redim.clicked.connect(choisir_largeur)
         layout_btns.addStretch(1)
-        btn_ok  = QPushButton("  Enregistrer  ")
-        btn_ann = QPushButton("  Annuler  ")
+        btn_ok  = QPushButton(_T('  Enregistrer  '))
+        btn_ann = QPushButton(_T('  Annuler  '))
         for b in [btn_ok, btn_ann]:
             b.setStyleSheet(STYLE_BOUTON)
             layout_btns.addWidget(b)
@@ -58067,8 +58105,8 @@ if (typeof module === 'object') {
             if not dossier or not os.path.isdir(dossier):
                 rep = QMessageBox.question(
                     dlg,
-                    "Dossier introuvable",
-                    f"Le dossier n'existe pas :\n{dossier}\n\nVoulez-vous le créer ?",
+                    _T('Dossier introuvable'),
+                    _TF("Le dossier n'existe pas :\n{0}\n\nVoulez-vous le créer ?", (dossier)),
                     QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
                 )
                 if rep != QMessageBox.StandardButton.Yes:
@@ -58076,7 +58114,7 @@ if (typeof module === 'object') {
                 try:
                     os.makedirs(dossier, exist_ok=True)
                 except Exception as e:
-                    QMessageBox.warning(dlg, "Erreur", f"Impossible de créer le dossier :\n{e}")
+                    QMessageBox.warning(dlg, _T('Erreur'), _TF('Impossible de créer le dossier :\n{0}', (e)))
                     return
             resultat["dossier"] = dossier
             dlg.accept()
@@ -58098,20 +58136,20 @@ if (typeof module === 'object') {
         si annulé."""
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLineEdit, QLabel as _QLabel
         dialog = QDialog(parent)
-        dialog.setWindowTitle("Redimensionner")
+        dialog.setWindowTitle(_T('Redimensionner'))
         dialog.setMinimumWidth(350)
         dialog.setStyleSheet("QWidget { background-color: #2a2a2a; color: white; }")
         layout = QVBoxLayout(dialog)
         layout.setSpacing(10)
         layout.setContentsMargins(15, 15, 15, 15)
 
-        lbl_info = _QLabel("1 image à enregistrer\nRatio conservé — jamais agrandie\n"
-                           "Champ vide = pas de redimensionnement")
+        lbl_info = _QLabel(_T('1 image à enregistrer\nRatio conservé — jamais agrandie\nChamp vide = pas de redimensionnement'
+))
         lbl_info.setStyleSheet("color: #aaaaaa; font-family: Verdana; font-size: 11px; background-color: #1a1a1a; padding: 5px;")
         lbl_info.setWordWrap(True)
         layout.addWidget(lbl_info)
 
-        lbl_larg = _QLabel("Largeur cible (pixels) :")
+        lbl_larg = _QLabel(_T('Largeur cible (pixels) :'))
         lbl_larg.setStyleSheet("color: white; font-family: Verdana; font-size: 11px; font-weight: bold;")
         layout.addWidget(lbl_larg)
 
@@ -58136,7 +58174,7 @@ if (typeof module === 'object') {
         """
         btn_ok = QPushButton("OK")
         btn_ok.setStyleSheet(style_btn)
-        btn_annuler = QPushButton("Annuler")
+        btn_annuler = QPushButton(_T('Annuler'))
         btn_annuler.setStyleSheet(style_btn)
         btn_ok.clicked.connect(dialog.accept)
         btn_annuler.clicked.connect(dialog.reject)
@@ -58180,20 +58218,20 @@ if (typeof module === 'object') {
             return True
         except Exception as e:
             print(f"[REDIM] Échec du redimensionnement de {chemin} : {e}")
-            self._statut_temporaire(f"  Photo enregistrée mais NON redimensionnée : {e}")
+            self._statut_temporaire(_TF('  Photo enregistrée mais NON redimensionnée : {0}', (e)))
             return False
 
     def _formater_date_fr(self, date_str):
         """Formate une date d'email en français pour le bandeau."""
-        JOURS_FR   = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
-        MOIS_FR    = ["janvier", "février", "mars", "avril", "mai", "juin",
-                      "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+        JOURS_FR   = [_T('lundi', 'Monday'), _T('mardi', 'Tuesday'), _T('mercredi', 'Wednesday'), _T('jeudi', 'Thursday'), _T('vendredi', 'Friday'), _T('samedi', 'Saturday'), _T('dimanche', 'Sunday')]
+        MOIS_FR    = [_T('janvier', 'January'), _T('février', 'February'), _T('mars', 'March'), _T('avril', 'April'), _T('mai', 'May'), _T('juin', 'June'),
+                      _T('juillet', 'July'), _T('août', 'August'), _T('septembre', 'September'), _T('octobre', 'October'), _T('novembre', 'November'), _T('décembre', 'December')]
         try:
             from email.utils import parsedate_to_datetime
             # Conversion vers l'heure locale — voir _formater_date.
             dt = parsedate_to_datetime(date_str).astimezone()
             heure = dt.strftime("%H:%M")
-            return f"{JOURS_FR[dt.weekday()]} {dt.day} {MOIS_FR[dt.month - 1]} {dt.year} à {heure}"
+            return _TF('{0} {1} {2} {3} à {4}', (JOURS_FR[dt.weekday()]), (dt.day), (MOIS_FR[dt.month - 1]), (dt.year), (heure))
         except Exception:
             return date_str
 
@@ -58490,7 +58528,7 @@ if (typeof module === 'object') {
         date_affichee = self._formater_date_fr(date) if date else date
 
         if not corps or not corps.strip():
-            corps = "<p style='color:#888;font-family:Verdana;font-size:11px;padding:20px;'>(Mail sans contenu)</p>"
+            corps = _T("<p style='color:#888;font-family:Verdana;font-size:11px;padding:20px;'>(Mail sans contenu)</p>")
 
         import html as _html
         de_esc     = _rendre_adresses_cliquables(de)
@@ -58511,7 +58549,7 @@ if (typeof module === 'object') {
         # du bandeau (fermeture de __ligne_boutons_bandeau__ puis du
         # bandeau lui-même).
         sujet_mail = msg_info.get("sujet", "") if msg_info else ""
-        sujet_esc  = _html.escape(sujet_mail) if sujet_mail and sujet_mail != "(sans sujet)" else ""
+        sujet_esc  = _html.escape(sujet_mail) if sujet_mail and sujet_mail != _TE('(sans sujet)') else ""
 
         # À/Cc/Cci plafonnés à 4 lignes, avec leur propre ascenseur (28/10/2026,
         # bug remonté par l'utilisateur : un mail envoyé à ~300 personnes en Cc
@@ -58523,28 +58561,28 @@ if (typeof module === 'object') {
         # de SCRIPT_ASCENSEUR_WEB (noir, 32 px) faisait un pavé noir près du
         # sujet. Id triplé pour battre son *:not(#…):not(#…) (2 id).
         STYLE_DEST_BANDEAU = "max-height:5em;overflow-y:auto;"
-        bandeau = f"""
-<div id="__bandeau_entete__"style="font-family:Verdana;font-size:13px;background:#f0f0f0;border-bottom:1px solid #ccc;padding:8px 12px;margin-bottom:0;">
-  <style>@media print {{ #__ligne_boutons_bandeau__ {{ display:none !important; }} #__bandeau_entete__ {{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }} .__dest_bandeau__ {{ max-height:none !important; overflow:visible !important; }} }}
-  #__bandeau_entete__#__bandeau_entete__#__bandeau_entete__ .__dest_bandeau__::-webkit-scrollbar {{ width:12px !important; height:12px !important; }}
-  #__bandeau_entete__#__bandeau_entete__#__bandeau_entete__ .__dest_bandeau__::-webkit-scrollbar-track {{ background:#dcdcdc !important; }}
-  #__bandeau_entete__#__bandeau_entete__#__bandeau_entete__ .__dest_bandeau__::-webkit-scrollbar-thumb {{ background:#A52A2A !important; border:2px solid #dcdcdc !important; border-radius:4px !important; }}</style>
-  {"<div id='__bandeau_sujet__' style='float:right;max-width:55%;margin:2px 0 6px 16px;font-size:16px;font-weight:bold;color:#333;text-align:right;line-height:1.3;'>" + sujet_esc + "</div>" if sujet_esc else ""}
-  <div><b>De :</b> {de_esc}</div>
-  {"<div class='__dest_bandeau__' style='" + STYLE_DEST_BANDEAU + "'><b>À :</b> " + a_esc + "</div>" if a_esc else ""}
-  {"<div class='__dest_bandeau__' style='" + STYLE_DEST_BANDEAU + "'><b>Cc :</b> " + cc_esc + "</div>" if cc_esc else ""}
-  {"<div class='__dest_bandeau__' style='" + STYLE_DEST_BANDEAU + "'><b>Cci :</b> " + cci_esc + "</div>" if cci_esc else ""}
-  <div><b>Date :</b> {date_affichee}</div>
-  {"<div><b>Taille :</b> " + taille_esc + "</div>" if taille_esc else ""}
-  <div id="__ligne_boutons_bandeau__" style="clear:both;margin-top:4px;display:flex;align-items:center;flex-wrap:wrap;row-gap:6px;">
-    <button data-courrier-action="copier" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">COPIER</button>
-    <button data-courrier-action="recharger" title="Force le retéléchargement complet de ce mail (texte + images distantes) — utile si une image reste cassée suite à un échec réseau ponctuel" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">RECHARGER</button>
-    <button id="__btn_pdf__" data-courrier-action="pdf" title="Enregistrer ce mail en PDF" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">PDF</button>
-    <button id="__btn_traduire__" data-courrier-action="traduire" title="Traduire ce mail (français ↔ anglais), sur cet ordinateur" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">TRADUIRE</button>
-    <button id="__btn_partager__" data-courrier-action="partager" title="Partager ce mail (WhatsApp, Gmail, Outlook, Partage de proximité... selon ce qui est installé)" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;display:inline-flex;align-items:center;">{SVG_ICONE_PARTAGER}</button>
-  </div>
-</div>
-"""
+        bandeau = _TF('\n<div id="__bandeau_entete__"style="font-family:Verdana;font-size:13px;background:#f0f0f0;border-bottom:1px solid #ccc;padding:8px 12px;margin-bottom:0;">\n  <style>@media print {{ #__ligne_boutons_bandeau__ {{ display:none !important; }} #__bandeau_entete__ {{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }} .__dest_bandeau__ {{ max-height:none !important; overflow:visible !important; }} }}\n  #__bandeau_entete__#__bandeau_entete__#__bandeau_entete__ .__dest_bandeau__::-webkit-scrollbar {{ width:12px !important; height:12px !important; }}\n  #__bandeau_entete__#__bandeau_entete__#__bandeau_entete__ .__dest_bandeau__::-webkit-scrollbar-track {{ background:#dcdcdc !important; }}\n  #__bandeau_entete__#__bandeau_entete__#__bandeau_entete__ .__dest_bandeau__::-webkit-scrollbar-thumb {{ background:#A52A2A !important; border:2px solid #dcdcdc !important; border-radius:4px !important; }}</style>\n  {0}\n  <div><b>De :</b> {1}</div>\n  {2}\n  {3}\n  {4}\n  <div><b>Date :</b> {5}</div>\n  {6}\n  <div id="__ligne_boutons_bandeau__" style="clear:both;margin-top:4px;display:flex;align-items:center;flex-wrap:wrap;row-gap:6px;">\n    <button data-courrier-action="copier" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">COPIER</button>\n    <button data-courrier-action="recharger" title="Force le retéléchargement complet de ce mail (texte + images distantes) — utile si une image reste cassée suite à un échec réseau ponctuel" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">RECHARGER</button>\n    <button id="__btn_pdf__" data-courrier-action="pdf" title="Enregistrer ce mail en PDF" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">PDF</button>\n    <button id="__btn_traduire__" data-courrier-action="traduire" title="Traduire ce mail (français ↔ anglais), sur cet ordinateur" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;">TRADUIRE</button>\n    <button id="__btn_partager__" data-courrier-action="partager" title="Partager ce mail (WhatsApp, Gmail, Outlook, Partage de proximité... selon ce qui est installé)" style="font-family:Verdana;font-size:10px;background:#A52A2A;color:white;border:none;padding:3px 10px;border-radius:3px;cursor:pointer;height:22px;line-height:16px;box-sizing:border-box;margin-right:16px;display:inline-flex;align-items:center;">{7}</button>\n  </div>\n</div>\n', ("<div id='__bandeau_sujet__' style='float:right;max-width:55%;margin:2px 0 6px 16px;font-size:16px;font-weight:bold;color:#333;text-align:right;line-height:1.3;'>" + sujet_esc + "</div>" if sujet_esc else ""), (de_esc), ("<div class='__dest_bandeau__' style='" + STYLE_DEST_BANDEAU + _T("'><b>À :</b> ") + a_esc + "</div>" if a_esc else ""), ("<div class='__dest_bandeau__' style='" + STYLE_DEST_BANDEAU + _T("'><b>Cc :</b> ") + cc_esc + "</div>" if cc_esc else ""), ("<div class='__dest_bandeau__' style='" + STYLE_DEST_BANDEAU + _T("'><b>Cci :</b> ") + cci_esc + "</div>" if cci_esc else ""), (date_affichee), (_T('<div><b>Taille :</b> ') + taille_esc + "</div>" if taille_esc else ""), (SVG_ICONE_PARTAGER)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+)
         STYLE_BOUTON_BANDEAU = (
             "font-family:Verdana;font-size:10px;background:#A52A2A;color:white;"
             "border:none;padding:3px 10px;border-radius:3px;cursor:pointer;"
@@ -58553,7 +58591,7 @@ if (typeof module === 'object') {
 
         if repondu:
             date_rep_affichee = self._formater_date_fr(date_reponse) if date_reponse else ""
-            texte_rep = f"↩ Vous avez répondu le {date_rep_affichee}" if date_rep_affichee else "↩ Vous avez répondu à ce message"
+            texte_rep = _TF('↩ Vous avez répondu le {0}', (date_rep_affichee)) if date_rep_affichee else _T('↩ Vous avez répondu à ce message')
 
             # Chercher un pointeur vers le mail de réponse effectivement
             # envoyé (dossier Envoyés + UID), enregistré une fois l'APPEND
@@ -58582,8 +58620,8 @@ if (typeof module === 'object') {
             # Envoyés (chercher_reponse_locale) et mémorise le pointeur pour
             # les fois suivantes — voir _ouvrir_mail_reponse_depuis_js.
             bouton_repondu = (
-                f'<button data-courrier-action="ouvrirMailReponse" style="{STYLE_BOUTON_BANDEAU}" '
-                f'title="Ouvrir le mail de réponse">{texte_rep}</button>'
+                _TF('<button data-courrier-action="ouvrirMailReponse" style="{0}" title="Ouvrir le mail de réponse">{1}</button>', (STYLE_BOUTON_BANDEAU), (texte_rep)
+)
             )
             bandeau = bandeau.replace(
                 '</button>\n  </div>', f'</button>\n    {bouton_repondu}\n  </div>'
@@ -58603,9 +58641,9 @@ if (typeof module === 'object') {
             uid_str_courant = uid.decode() if isinstance(uid, bytes) else str(uid)
             if retour_info.get("uid_cible") == uid_str_courant:
                 bouton_retour = (
-                    f'<button data-courrier-action="retournerOrigine" style="{STYLE_BOUTON_BANDEAU}" '
-                    f'title="Revenir au message qui contenait la mention \'Vous avez répondu\'">'
-                    f'◀ Message d\'origine</button>'
+                    _TF('<button data-courrier-action="retournerOrigine" style="{0}" title="Revenir au message qui contenait la mention \'Vous avez répondu\'">◀ Message d\'origine</button>', (STYLE_BOUTON_BANDEAU)
+
+)
                 )
                 bandeau = bandeau.replace('</div>\n</div>\n', f'{bouton_retour}\n  </div>\n</div>\n')
             else:
@@ -58618,9 +58656,9 @@ if (typeof module === 'object') {
                 "background:#A52A2A;color:white;", "background:#F5DEB3;color:black;font-weight:bold;")
             bandeau = bandeau.replace(
                 repere,
-                f'<button data-courrier-action="reprendreBrouillon" style="{style_jaune}" '
-                f'title="Rouvrir ce brouillon pour le finir et l\'envoyer (ou double-clic dans la liste)">'
-                f'REPRENDRE LE BROUILLON</button>\n    ' + repere, 1)
+                _TF('<button data-courrier-action="reprendreBrouillon" style="{0}" title="Rouvrir ce brouillon pour le finir et l\'envoyer (ou double-clic dans la liste)">REPRENDRE LE BROUILLON</button>\n    ', (style_jaune)
+
+) + repere, 1)
 
         # [INVITATION] Boutons de réponse à une invitation de réunion
         # (30/11/2026) : ACCEPTER / PROVISOIRE / REFUSER, la réponse déjà
@@ -58669,61 +58707,61 @@ if (typeof module === 'object') {
         # les champs affichés (À/Cc/Cci/Taille optionnels, bouton "Message
         # d'origine" parfois présent), donc mesurée en JS (offsetHeight de
         # __bandeau_entete__) plutôt qu'un décalage fixe côté Python.
-        boutons_nav_scroll = """
-<div id="__nav_scroll__" style="position:fixed; right:14px; top:14px; z-index:9999; display:none; flex-direction:column; gap:6px;">
-  <button data-courrier-action="hautPage" title="Haut de la page" style="width:32px; height:32px; border-radius:50%; border:none; background:#A52A2A; color:white; font-size:14px; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,0.4);">▲</button>
-  <button data-courrier-action="basPage" title="Bas de la page" style="width:32px; height:32px; border-radius:50%; border:none; background:#A52A2A; color:white; font-size:14px; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,0.4);">▼</button>
-</div>
-<script>
-(function() {
-    function majPositionEtVisibiliteNavScroll() {
-        var nav = document.getElementById('__nav_scroll__');
-        if (!nav) return;
-        var bandeau = document.getElementById('__bandeau_entete__');
-        var hauteurBandeau = bandeau ? bandeau.offsetHeight : 0;
-        nav.style.top = (hauteurBandeau + 10) + 'px';
-        var visible = document.body.scrollHeight > window.innerHeight + 20;
-        nav.style.display = visible ? 'flex' : 'none';
-        // Log diagnostique temporaire (17/08/2026, remonté par l'utilisateur
-        // : un mail précis n'affiche jamais les flèches malgré le correctif
-        // ResizeObserver, alors que ses images sont déjà en cache local
-        // donc rapides à charger — hypothèse du chargement lent probablement
-        // fausse pour ce cas). console.log() ne remontait PAS dans la
-        // console de COURRIER (testé, aucune ligne visible même après
-        // plusieurs rechargements du mail concerné) — QtWebEngine ne
-        // relaie apparemment par défaut que les niveaux avertissement/
-        // erreur (toutes les lignes "js: ..." vues jusqu'ici dans les
-        // journaux étaient des erreurs/avertissements Chromium, jamais de
-        // simples console.log). Remplacé par console.warn(), qui devrait
-        // suivre le même chemin que ces messages déjà visibles.
-        console.warn('[NAV-SCROLL-DEBUG] scrollHeight=' + document.body.scrollHeight
-            + ' innerHeight=' + window.innerHeight + ' visible=' + visible);
-    }
-    window.addEventListener('resize', majPositionEtVisibiliteNavScroll);
-    // Délai court : laisser les images (surtout distantes) finir de se
-    // charger avant de mesurer, sinon scrollHeight sous-estimé au 1er passage.
-    setTimeout(majPositionEtVisibiliteNavScroll, 50);
-    setTimeout(majPositionEtVisibiliteNavScroll, 500);
-    // ResizeObserver sur le corps de la page (17/08/2026, bug remonté par
-    // l'utilisateur — un mail avec plusieurs grosses images (newsletter
-    // très illustrée) n'affichait jamais les flèches, alors que d'autres
-    // mails, avec moins/de plus petites images, les affichaient bien).
-    // Cause : les 2 délais fixes ci-dessus (50ms/500ms) ne sont pas reliés
-    // au chargement réel des images — si une ou plusieurs images mettent
-    // plus de 500ms à charger (page lourde, connexion lente), la hauteur
-    // réelle de la page est encore sous-estimée aux 2 seuls instants
-    // vérifiés, et les flèches restent cachées pour de bon, quelle que
-    // soit la hauteur finale. Le ResizeObserver corrige ça en réagissant
-    // à CHAQUE changement de hauteur du corps de page, à n'importe quel
-    // moment (chaque image qui finit de charger fait grandir la page et
-    // redéclenche donc la vérification) — plus de délai arbitraire à
-    // deviner, ça fonctionne quelle que soit la durée de chargement.
-    if (window.ResizeObserver) {
-        new ResizeObserver(majPositionEtVisibiliteNavScroll).observe(document.body);
-    }
-})();
-</script>
-"""
+        boutons_nav_scroll = _T('\n<div id="__nav_scroll__" style="position:fixed; right:14px; top:14px; z-index:9999; display:none; flex-direction:column; gap:6px;">\n  <button data-courrier-action="hautPage" title="Haut de la page" style="width:32px; height:32px; border-radius:50%; border:none; background:#A52A2A; color:white; font-size:14px; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,0.4);">▲</button>\n  <button data-courrier-action="basPage" title="Bas de la page" style="width:32px; height:32px; border-radius:50%; border:none; background:#A52A2A; color:white; font-size:14px; cursor:pointer; box-shadow:0 1px 4px rgba(0,0,0,0.4);">▼</button>\n</div>\n<script>\n(function() {\n    function majPositionEtVisibiliteNavScroll() {\n        var nav = document.getElementById(\'__nav_scroll__\');\n        if (!nav) return;\n        var bandeau = document.getElementById(\'__bandeau_entete__\');\n        var hauteurBandeau = bandeau ? bandeau.offsetHeight : 0;\n        nav.style.top = (hauteurBandeau + 10) + \'px\';\n        var visible = document.body.scrollHeight > window.innerHeight + 20;\n        nav.style.display = visible ? \'flex\' : \'none\';\n        // Log diagnostique temporaire (17/08/2026, remonté par l\'utilisateur\n        // : un mail précis n\'affiche jamais les flèches malgré le correctif\n        // ResizeObserver, alors que ses images sont déjà en cache local\n        // donc rapides à charger — hypothèse du chargement lent probablement\n        // fausse pour ce cas). console.log() ne remontait PAS dans la\n        // console de COURRIER (testé, aucune ligne visible même après\n        // plusieurs rechargements du mail concerné) — QtWebEngine ne\n        // relaie apparemment par défaut que les niveaux avertissement/\n        // erreur (toutes les lignes "js: ..." vues jusqu\'ici dans les\n        // journaux étaient des erreurs/avertissements Chromium, jamais de\n        // simples console.log). Remplacé par console.warn(), qui devrait\n        // suivre le même chemin que ces messages déjà visibles.\n        console.warn(\'[NAV-SCROLL-DEBUG] scrollHeight=\' + document.body.scrollHeight\n            + \' innerHeight=\' + window.innerHeight + \' visible=\' + visible);\n    }\n    window.addEventListener(\'resize\', majPositionEtVisibiliteNavScroll);\n    // Délai court : laisser les images (surtout distantes) finir de se\n    // charger avant de mesurer, sinon scrollHeight sous-estimé au 1er passage.\n    setTimeout(majPositionEtVisibiliteNavScroll, 50);\n    setTimeout(majPositionEtVisibiliteNavScroll, 500);\n    // ResizeObserver sur le corps de la page (17/08/2026, bug remonté par\n    // l\'utilisateur — un mail avec plusieurs grosses images (newsletter\n    // très illustrée) n\'affichait jamais les flèches, alors que d\'autres\n    // mails, avec moins/de plus petites images, les affichaient bien).\n    // Cause : les 2 délais fixes ci-dessus (50ms/500ms) ne sont pas reliés\n    // au chargement réel des images — si une ou plusieurs images mettent\n    // plus de 500ms à charger (page lourde, connexion lente), la hauteur\n    // réelle de la page est encore sous-estimée aux 2 seuls instants\n    // vérifiés, et les flèches restent cachées pour de bon, quelle que\n    // soit la hauteur finale. Le ResizeObserver corrige ça en réagissant\n    // à CHAQUE changement de hauteur du corps de page, à n\'importe quel\n    // moment (chaque image qui finit de charger fait grandir la page et\n    // redéclenche donc la vérification) — plus de délai arbitraire à\n    // deviner, ça fonctionne quelle que soit la durée de chargement.\n    if (window.ResizeObserver) {\n        new ResizeObserver(majPositionEtVisibiliteNavScroll).observe(document.body);\n    }\n})();\n</script>\n'
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+)
         boutons_nav_scroll = boutons_nav_scroll.replace(
             "<script>", '<script nonce="' + JETON_CSP + '">\nwindow.__courrierRacine && '
             'window.__courrierRacine(document.currentScript.previousElementSibling);', 1)
@@ -58740,7 +58778,7 @@ if (typeof module === 'object') {
         if not url.startswith(("http://", "https://")):
             return
         self._trad_web = {"url": url, "traduit": False, "en_cours": False, "jeton": 0}
-        self._bouton_traduction_web(None, "TRADUIRE", None, "")
+        self._bouton_traduction_web(None, _T('TRADUIRE'), None, "")
 
     def _bouton_traduction_web(self, page, texte, pourcentage=None, bilan=None):
         """Bouton TRADUIRE de la barre d'adresse : texte, progression (fond
@@ -58773,10 +58811,10 @@ if (typeof module === 'object') {
             print(f"[PARTAGER] refus de Windows : {e!r}")
             QApplication.clipboard().setText(lien or texte)
             QMessageBox.information(
-                self, "Partager",
-                "Le panneau Partager de Windows n'a pas pu s'ouvrir sur cet "
-                "ordinateur.\n\n" + ("Le lien" if lien else "Le texte") +
-                " a été copié : il suffit de le coller où vous voulez.")
+                self, _T('Partager'),
+                _T("Le panneau Partager de Windows n'a pas pu s'ouvrir sur cet ordinateur.\n\n"
+) + (_T('Le lien') if lien else _T('Le texte')) +
+                _T(' a été copié : il suffit de le coller où vous voulez.'))
 
     def _partager_whatsapp(self, texte):
         """[PARTAGER] WhatsApp par sa propre porte (whatsapp://send) : le
@@ -58797,7 +58835,7 @@ if (typeof module === 'object') {
             os.startfile(base + urllib.parse.quote(texte, safe=""))
         except OSError as e:
             print(f"[PARTAGER] WhatsApp injoignable : {e!r}")
-            self._ouvrir_partage_windows("Partager", texte, "")
+            self._ouvrir_partage_windows(_T('Partager'), texte, "")
 
     def _partager(self, titre, texte, defaut=False, bouton=None):
         """[PARTAGER] Clic : petit menu (WhatsApp avec aperçu en premier,
@@ -58816,15 +58854,15 @@ if (typeof module === 'object') {
             "QMenu::item:selected { background-color: #DAA520; color: black; }"
             "QMenu::separator { height: 1px; background: #6b1a1a; margin: 2px 6px; }"
         )
-        menu.addAction("WhatsApp (avec aperçu)").triggered.connect(
+        menu.addAction(_T('WhatsApp (avec aperçu)')).triggered.connect(
             lambda checked=False: self._partager_whatsapp(texte))
         # Lien ET texte pour le panneau de Windows : Facebook, Twitter, Gmail
         # (applis web) n'apparaissent que si on leur donne un lien.
         lien = texte if texte.startswith(("http://", "https://")) and "\n" not in texte else ""
-        menu.addAction("Autres applications…").triggered.connect(
+        menu.addAction(_T('Autres applications…')).triggered.connect(
             lambda checked=False: self._ouvrir_partage_windows(titre, texte, lien))
         menu.addSeparator()
-        menu.addAction("Copier").triggered.connect(
+        menu.addAction(_T('Copier')).triggered.connect(
             lambda checked=False: QApplication.clipboard().setText(texte))
         if bouton:
             menu.exec(bouton.mapToGlobal(bouton.rect().bottomLeft()))
@@ -58846,7 +58884,7 @@ if (typeof module === 'object') {
         l'utilisateur) : sans lien, pas d'aperçu WhatsApp à attendre, et
         COPIER est déjà dans le bandeau."""
         corps = (sujet + "\n\n" + texte) if sujet and texte else (texte or sujet)
-        self._ouvrir_partage_windows(sujet or "Mail", corps, "")
+        self._ouvrir_partage_windows(sujet or _T('Mail'), corps, "")
 
     def _traduire_page_web(self):
         """Clic sur TRADUIRE d'une page web : passages lus dans le monde
@@ -58866,7 +58904,7 @@ if (typeof module === 'object') {
         if etat["traduit"]:
             page.runJavaScript("typeof trRestaurer === 'function' && trRestaurer();", monde)
             etat["traduit"] = False
-            self._bouton_traduction_web(page, "TRADUIRE", None, "")
+            self._bouton_traduction_web(page, _T('TRADUIRE'), None, "")
             return
         etat["en_cours"] = True
         etat["jeton"] += 1
@@ -58891,7 +58929,7 @@ if (typeof module === 'object') {
         def abandon(message=""):
             etat["en_cours"] = False
             if actuel():
-                self._bouton_traduction_web(page, "TRADUIRE", None, message)
+                self._bouton_traduction_web(page, _T('TRADUIRE'), None, message)
 
         if not actuel():
             etat["en_cours"] = False
@@ -58902,11 +58940,11 @@ if (typeof module === 'object') {
             donnees = {}
         passages = donnees.get("passages") or []
         if not passages:
-            abandon("Rien à traduire sur cette page.")
+            abandon(_T('Rien à traduire sur cette page.'))
             return
         de = detecter_langue_fr_en(texte_depuis_html(passages))
         vers = "en" if de == "fr" else "fr"
-        precision = " (article principal)" if donnees.get("zone") == "article" else " (toute la page)"
+        precision = _T(' (article principal)') if donnees.get("zone") == "article" else _T(' (toute la page)')
         dialogue = DialogueTraductionLecture(passages, de, vers, self, page_web=True, precision=precision)
         if dialogue.exec() != QDialog.DialogCode.Accepted:
             abandon()
@@ -58918,18 +58956,18 @@ if (typeof module === 'object') {
                 return
             langue_claude = dialogue.choix["langue"]
         monde = QWebEngineScript.ScriptWorldId.ApplicationWorld
-        self._bouton_traduction_web(page, "TRADUCTION 0 %", 0, "")
+        self._bouton_traduction_web(page, _T('TRADUCTION 0 %'), 0, "")
 
         def progression(pourcentage):
             if actuel():
-                self._bouton_traduction_web(page, f"TRADUCTION {int(pourcentage)} %", int(pourcentage))
+                self._bouton_traduction_web(page, _TF('TRADUCTION {0} %', (int(pourcentage))), int(pourcentage))
 
         def appliquer(traductions, erreur, bilan):
             etat["en_cours"] = False
             if not actuel():
                 return
             if erreur:
-                self._bouton_traduction_web(page, "TRADUIRE", None, erreur)
+                self._bouton_traduction_web(page, _T('TRADUIRE'), None, erreur)
                 return
             page.runJavaScript(f"trAppliquer({int(jeton)}, {json.dumps(traductions)});", monde)
             etat["traduit"] = True
@@ -58937,10 +58975,10 @@ if (typeof module === 'object') {
 
         if langue_claude:
             lancer_appel_claude(CONSIGNE_TRADUCTION_CLAUDE.format(langue=langue_claude), passages, progression,
-                                lambda f, e, b: appliquer(f, e, f"Traduit en {langue_claude} par {b}"))
+                                lambda f, e, b: appliquer(f, e, _TF('Traduit en {0} par {1}', (langue_claude), (b))))
         else:
-            libelle = (f"Traduit {LANGUES_TRADUCTION[de][1]} {LANGUES_TRADUCTION[vers][2]} "
-                       f"(sur cet ordinateur)")
+            libelle = (_TF('Traduit {0} {1} (sur cet ordinateur)', (LANGUES_TRADUCTION[de][1]), (LANGUES_TRADUCTION[vers][2])
+))
             moteur_traduction().traduire(passages, de, vers, lambda t, e: appliquer(t, e, libelle), progression)
 
     def _traduire_mail_depuis_js(self, jeton, passages_json):
@@ -58952,7 +58990,7 @@ if (typeof module === 'object') {
             return
         de = detecter_langue_fr_en(texte_depuis_html(passages))
         vers = "en" if de == "fr" else "fr"
-        libelle = f"Traduit {LANGUES_TRADUCTION[de][1]} {LANGUES_TRADUCTION[vers][2]}"
+        libelle = _TF('Traduit {0} {1}', (LANGUES_TRADUCTION[de][1]), (LANGUES_TRADUCTION[vers][2]))
         page = self.webview.page()
 
         # Fenêtre de choix à chaque fois (cet ordinateur ou Claude), avec le
@@ -58988,7 +59026,7 @@ if (typeof module === 'object') {
         if langue_claude:
             def rappel_claude(fragments, erreur, bilan):
                 nonlocal libelle
-                libelle = f"Traduit en {langue_claude} par {bilan}"
+                libelle = _TF('Traduit en {0} par {1}', (langue_claude), (bilan))
                 rappel(fragments, erreur)
 
             lancer_appel_claude(CONSIGNE_TRADUCTION_CLAUDE.format(langue=langue_claude),
@@ -59070,218 +59108,218 @@ if (typeof module === 'object') {
         # que CEF interceptait auparavant nativement (flèches, Suppr,
         # Ctrl+A, Ctrl+R) — voir PontLecture et CefKeyboardHandler (déplacé
         # côté JS ici).
-        script_pont = """
-<script src="qrc:///qtwebchannel/qwebchannel.js" nonce="__JETON_CSP__"></script>
-<script nonce="__JETON_CSP__">
-  var pyBridge = null;
+        script_pont = _T('\n<script src="qrc:///qtwebchannel/qwebchannel.js" nonce="__JETON_CSP__"></script>\n<script nonce="__JETON_CSP__">\n  var pyBridge = null;\n\n  // Boutons de COURRIER (bandeau, bloc PJ, Haut/Bas) sans onclick="..."\n  // (bloqué par la CSP, voir CSP_PAGES_MAIL) : un écouteur unique lit\n  // data-courrier-action. Il n\'agit que sur les éléments enregistrés par un\n  // script de COURRIER (__courrierRacine) : un mail qui imiterait le balisage\n  // de nos boutons n\'obtient rien.\n  var _racinesCourrier = new WeakSet();\n  window.__courrierRacine = function(el) { if (el) _racinesCourrier.add(el); };\n  function _estElementCourrier(el) {\n      for (var n = el; n; n = n.parentElement) { if (_racinesCourrier.has(n)) return true; }\n      return false;\n  }\n  var _actionsCourrier = {\n      copier: function(el) {\n          var ta = document.createElement(\'textarea\');\n          ta.value = document.body.innerText;\n          document.body.appendChild(ta); ta.select(); document.execCommand(\'copy\');\n          document.body.removeChild(ta);\n          // Doré, « ✓ COPIÉ » en gras, et ça reste ainsi pour ce mail\n          // (01/12/2026, demandé : le bouton restait rouge, puis repassait\n          // à COPIER au bout de 2 s). Un autre mail affiché = page\n          // rechargée, le bouton y repart en rouge.\n          el.innerText = \'✓ COPIÉ\';\n          el.style.background = \'#DAA520\';\n          el.style.color = \'black\';\n          el.style.fontWeight = \'bold\';\n      },\n      recharger: function() { if (pyBridge) pyBridge.recharger_mail(); },\n      // [INVITATION] Le bouton cliqué s\'allume en or tout de suite (action\n      // lancée) ; NON, la croix ou Échap l\'éteignent (Python réaffiche le mail).\n      rsvp: function(el) {\n          var freres = document.querySelectorAll(\'[data-courrier-action="rsvp"]\');\n          for (var i = 0; i < freres.length; i++) {\n              freres[i].style.background = \'#A52A2A\';\n              freres[i].style.color = \'white\';\n              freres[i].style.fontWeight = \'normal\';\n          }\n          el.style.background = \'#DAA520\';\n          el.style.color = \'black\';\n          el.style.fontWeight = \'bold\';\n          if (pyBridge) pyBridge.repondreInvitation(el.dataset.reponse || \'\');\n      },\n      pdf: function() {\n          var s = document.getElementById(\'__bandeau_sujet__\');\n          if (pyBridge) pyBridge.imprimer_pdf(s ? s.innerText : \'\');\n      },\n      partager: function() {\n          var s = document.getElementById(\'__bandeau_sujet__\');\n          var c = document.getElementById(\'__corps_mail__\');\n          if (pyBridge) pyBridge.partagerMail(s ? s.innerText : \'\', c ? c.innerText : document.body.innerText);\n      },\n      ouvrirMailReponse: function() { ouvrirMailReponse(); },\n      retournerOrigine: function() { retournerOrigine(); },\n      reprendreBrouillon: function() { if (pyBridge) pyBridge.reprendreBrouillon(); },\n      hautPage: function() { window.scrollTo({top: 0, behavior: \'smooth\'}); },\n      basPage: function() { window.scrollTo({top: document.body.scrollHeight, behavior: \'smooth\'}); },\n      ouvrirPJ: function(el) { if (window.ouvrirPJ) window.ouvrirPJ(parseInt(el.dataset.index, 10)); },\n      ouvrirPJExterne: function(el) { if (window.ouvrirPJExterne) window.ouvrirPJExterne(parseInt(el.dataset.index, 10)); },\n      enregistrerPJ: function() { if (window.enregistrerPJ) window.enregistrerPJ(); },\n      enregistrerTout: function() { if (window.enregistrerTout) window.enregistrerTout(); },\n      revenirCorps: function() { if (window.revenirCorps) window.revenirCorps(); },\n      basculerRepli: function() { if (window.__pjBasculerRepli) window.__pjBasculerRepli(); }\n  };\n  document.addEventListener(\'click\', function(e) {\n      var el = e.target.closest ? e.target.closest(\'[data-courrier-action]\') : null;\n      if (!el || !_estElementCourrier(el)) return;\n      var nom = el.dataset.courrierAction;\n      if (!Object.prototype.hasOwnProperty.call(_actionsCourrier, nom)) return;\n      e.preventDefault();\n      _actionsCourrier[nom](el);\n  });\n  // Pas de menu contextuel (PRÉCÉDENT, ACTUALISER...) au clic droit sur nos\n  // boutons (bandeau, PJ, Haut/Bas) : seulement dans le corps (30/11/2026).\n  document.addEventListener(\'contextmenu\', function(e) {\n      var el = e.target.closest ? e.target.closest(\'[data-courrier-action]\') : null;\n      if (el && _estElementCourrier(el)) e.preventDefault();\n  });\n  new QWebChannel(qt.webChannelTransport, function(channel) {\n      pyBridge = channel.objects.pyBridge;\n      if (document.readyState === \'complete\') { _mesurerRenduVisuel(); }\n      else { window.addEventListener(\'load\', _mesurerRenduVisuel); }\n  });\n\n  // Mesure de la fin de peinture RÉELLE (27/07/2026) : loadFinished côté\n  // Python se déclenche sur l\'événement \'load\' du DOM, qui ne garantit pas\n  // que toutes les images (surtout les très grosses, embarquées en base64)\n  // ont fini d\'être décodées et peintes à l\'écran — écart constaté par\n  // l\'utilisateur entre le temps mesuré (loadFinished) et le temps\n  // visuellement ressenti. On attend explicitement le décodage de chaque\n  // <img>, puis deux requestAnimationFrame (pour laisser le compositeur\n  // peindre la frame correspondante) avant de prévenir Python.\n  function _mesurerRenduVisuel() {\n      var imgs = Array.prototype.slice.call(document.images);\n      if (imgs.length === 0) {\n          if (pyBridge) pyBridge.renduVisuelTermine(0);\n          return;\n      }\n      var promesses = imgs.map(function(img) {\n          if (img.complete && img.naturalWidth > 0) return Promise.resolve();\n          if (img.decode) return img.decode().catch(function() {});\n          return new Promise(function(resolve) {\n              img.addEventListener(\'load\', resolve);\n              img.addEventListener(\'error\', resolve);\n          });\n      });\n      Promise.all(promesses).then(function() {\n          requestAnimationFrame(function() {\n              requestAnimationFrame(function() {\n                  if (pyBridge) pyBridge.renduVisuelTermine(imgs.length);\n              });\n          });\n      });\n  }\n  function ouvrirMailReponse() { if (pyBridge) pyBridge.ouvrirMailReponse(); }\n  function retournerOrigine() { if (pyBridge) pyBridge.retournerOrigine(); }\n  document.addEventListener(\'keydown\', function(e) {\n      if (!pyBridge) return;\n      // Ctrl+A : uniquement relayé si la liste des mails (pas le corps)\n      // est survolée par la souris — la décision reste prise côté Python\n      // (cf. _survol_liste), comme avec CefKeyboardHandler.\n      if (e.key === \'Delete\') {\n          // Ne pas supprimer le mail si Suppr est tapé dans un champ de\n          // texte éditable du mail lui-même (formulaire embarqué dans une\n          // newsletter, etc.) — corrige le même bug que côté Python (27/08/2026) :\n          // laisser le comportement par défaut du navigateur éditer le texte.\n          var actif = document.activeElement;\n          var editable = actif && (actif.tagName === \'INPUT\' || actif.tagName === \'TEXTAREA\' || actif.isContentEditable);\n          if (!editable) { pyBridge.touche_pressee(\'Delete\', false); }\n      }\n      else if (e.ctrlKey && (e.key === \'a\' || e.key === \'A\')) { pyBridge.touche_pressee(\'a\', true); e.preventDefault(); }\n      else if (e.ctrlKey && (e.key === \'r\' || e.key === \'R\')) { pyBridge.touche_pressee(\'r\', true); e.preventDefault(); }\n      else if (e.key === \'ArrowUp\' && !e.shiftKey) { pyBridge.touche_pressee(\'ArrowUp\', false); e.preventDefault(); }\n      else if (e.key === \'ArrowDown\' && !e.shiftKey) { pyBridge.touche_pressee(\'ArrowDown\', false); e.preventDefault(); }\n  });\n\n  // Icône de téléchargement en un clic sur les images du corps du mail,\n  // façon extension Firefox "Double click image downloader" (ajouté le\n  // 20/07/2026). SEUIL_MIN_LARGEUR_ICONE_IMG : largeur minimum (en px) en\n  // dessous de laquelle l\'icône n\'apparaît pas — évite les logos/signatures/\n  // puces, ne garde que les vraies photos (relevé le 20/07/2026 : seule la\n  // largeur compte, pas la hauteur, pour ne pas exclure les photos larges\n  // mais peu hautes).\n  var SEUIL_MIN_LARGEUR_ICONE_IMG = 500;\n  function _initTelechargementImages() {\n    function ajouterIcone(img) {\n      if (img.dataset.iconeDlAjoutee) return;\n      if (img.naturalWidth < SEUIL_MIN_LARGEUR_ICONE_IMG) return;\n      // Filtre les pixels de tracking (newsletters/flux RSS) qui annoncent\n      // des dimensions intrinsèques trompeusement grandes mais ne\n      // s\'affichent jamais réellement à l\'écran (invisibles, taille CSS\n      // ramenée à presque rien, etc.) — signalé le 20/07/2026 : une telle\n      // image avait déclenché l\'icône et téléchargé un GIF "écran noir".\n      // On exige aussi une taille réellement AFFICHÉE suffisante.\n      var rect = img.getBoundingClientRect();\n      if (rect.width < 200 || rect.height < 100) return;\n      var style = window.getComputedStyle(img);\n      if (style.visibility === \'hidden\' || style.display === \'none\' || parseFloat(style.opacity) === 0) return;\n      if (img.offsetParent === null && style.position !== \'fixed\') return;\n      img.dataset.iconeDlAjoutee = \'1\';\n      var conteneur = document.createElement(\'span\');\n      conteneur.style.cssText = \'position:relative;display:inline-block;line-height:0;\';\n      img.parentNode.insertBefore(conteneur, img);\n      conteneur.appendChild(img);\n      var icone = document.createElement(\'div\');\n      icone.innerHTML = \'__ICONE_IMG_HTML__\';\n      // Pas d\'attribut title (30/09/2026) : infobulle Qt blanc sur blanc (cadre vide).\n      icone.style.cssText = \'position:absolute;top:4px;right:4px;width:36px;height:36px;\'\n        + \'display:flex;align-items:center;justify-content:center;\'\n        + \'cursor:pointer;z-index:9999;user-select:none;\'\n        + \'filter:drop-shadow(0 0 2px rgba(0,0,0,0.8));\';\n      icone.addEventListener(\'mouseenter\', function() { icone.style.opacity = \'0.75\'; });\n      icone.addEventListener(\'mouseleave\', function() { icone.style.opacity = \'1\'; });\n      icone.addEventListener(\'click\', function(e) {\n        e.preventDefault();\n        e.stopPropagation();\n        if (pyBridge) pyBridge.telechargerImage(img.src);\n      });\n      conteneur.appendChild(icone);\n    }\n    function scanner() {\n      document.querySelectorAll(\'img\').forEach(function(img) {\n        if (img.complete && img.naturalWidth) {\n          ajouterIcone(img);\n        } else {\n          img.addEventListener(\'load\', function() { ajouterIcone(img); });\n        }\n      });\n    }\n    if (document.readyState === \'loading\') {\n      document.addEventListener(\'DOMContentLoaded\', scanner);\n    } else {\n      scanner();\n    }\n  }\n  _initTelechargementImages();\n\n  // Adresses cliquables du bandeau De/À/Cc/Cci (ajouté le 20/07/2026) —\n  // écouteur délégué unique plutôt qu\'un onclick par span, pour éviter\n  // tout souci d\'échappement avec des noms contenant apostrophes/guillemets.\n  document.addEventListener(\'click\', function(e) {\n    var el = e.target.closest ? e.target.closest(\'.adr-carnet\') : null;\n    if (el && pyBridge && _estElementCourrier(el)) {\n      pyBridge.ouvrirAdresseCliquee(el.dataset.adresse || \'\', el.dataset.nom || \'\');\n    }\n  });\n__JS_TRADUCTION__\n</script>\n'
 
-  // Boutons de COURRIER (bandeau, bloc PJ, Haut/Bas) sans onclick="..."
-  // (bloqué par la CSP, voir CSP_PAGES_MAIL) : un écouteur unique lit
-  // data-courrier-action. Il n'agit que sur les éléments enregistrés par un
-  // script de COURRIER (__courrierRacine) : un mail qui imiterait le balisage
-  // de nos boutons n'obtient rien.
-  var _racinesCourrier = new WeakSet();
-  window.__courrierRacine = function(el) { if (el) _racinesCourrier.add(el); };
-  function _estElementCourrier(el) {
-      for (var n = el; n; n = n.parentElement) { if (_racinesCourrier.has(n)) return true; }
-      return false;
-  }
-  var _actionsCourrier = {
-      copier: function(el) {
-          var ta = document.createElement('textarea');
-          ta.value = document.body.innerText;
-          document.body.appendChild(ta); ta.select(); document.execCommand('copy');
-          document.body.removeChild(ta);
-          // Doré, « ✓ COPIÉ » en gras, et ça reste ainsi pour ce mail
-          // (01/12/2026, demandé : le bouton restait rouge, puis repassait
-          // à COPIER au bout de 2 s). Un autre mail affiché = page
-          // rechargée, le bouton y repart en rouge.
-          el.innerText = '✓ COPIÉ';
-          el.style.background = '#DAA520';
-          el.style.color = 'black';
-          el.style.fontWeight = 'bold';
-      },
-      recharger: function() { if (pyBridge) pyBridge.recharger_mail(); },
-      // [INVITATION] Le bouton cliqué s'allume en or tout de suite (action
-      // lancée) ; NON, la croix ou Échap l'éteignent (Python réaffiche le mail).
-      rsvp: function(el) {
-          var freres = document.querySelectorAll('[data-courrier-action="rsvp"]');
-          for (var i = 0; i < freres.length; i++) {
-              freres[i].style.background = '#A52A2A';
-              freres[i].style.color = 'white';
-              freres[i].style.fontWeight = 'normal';
-          }
-          el.style.background = '#DAA520';
-          el.style.color = 'black';
-          el.style.fontWeight = 'bold';
-          if (pyBridge) pyBridge.repondreInvitation(el.dataset.reponse || '');
-      },
-      pdf: function() {
-          var s = document.getElementById('__bandeau_sujet__');
-          if (pyBridge) pyBridge.imprimer_pdf(s ? s.innerText : '');
-      },
-      partager: function() {
-          var s = document.getElementById('__bandeau_sujet__');
-          var c = document.getElementById('__corps_mail__');
-          if (pyBridge) pyBridge.partagerMail(s ? s.innerText : '', c ? c.innerText : document.body.innerText);
-      },
-      ouvrirMailReponse: function() { ouvrirMailReponse(); },
-      retournerOrigine: function() { retournerOrigine(); },
-      reprendreBrouillon: function() { if (pyBridge) pyBridge.reprendreBrouillon(); },
-      hautPage: function() { window.scrollTo({top: 0, behavior: 'smooth'}); },
-      basPage: function() { window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'}); },
-      ouvrirPJ: function(el) { if (window.ouvrirPJ) window.ouvrirPJ(parseInt(el.dataset.index, 10)); },
-      ouvrirPJExterne: function(el) { if (window.ouvrirPJExterne) window.ouvrirPJExterne(parseInt(el.dataset.index, 10)); },
-      enregistrerPJ: function() { if (window.enregistrerPJ) window.enregistrerPJ(); },
-      enregistrerTout: function() { if (window.enregistrerTout) window.enregistrerTout(); },
-      revenirCorps: function() { if (window.revenirCorps) window.revenirCorps(); },
-      basculerRepli: function() { if (window.__pjBasculerRepli) window.__pjBasculerRepli(); }
-  };
-  document.addEventListener('click', function(e) {
-      var el = e.target.closest ? e.target.closest('[data-courrier-action]') : null;
-      if (!el || !_estElementCourrier(el)) return;
-      var nom = el.dataset.courrierAction;
-      if (!Object.prototype.hasOwnProperty.call(_actionsCourrier, nom)) return;
-      e.preventDefault();
-      _actionsCourrier[nom](el);
-  });
-  // Pas de menu contextuel (PRÉCÉDENT, ACTUALISER...) au clic droit sur nos
-  // boutons (bandeau, PJ, Haut/Bas) : seulement dans le corps (30/11/2026).
-  document.addEventListener('contextmenu', function(e) {
-      var el = e.target.closest ? e.target.closest('[data-courrier-action]') : null;
-      if (el && _estElementCourrier(el)) e.preventDefault();
-  });
-  new QWebChannel(qt.webChannelTransport, function(channel) {
-      pyBridge = channel.objects.pyBridge;
-      if (document.readyState === 'complete') { _mesurerRenduVisuel(); }
-      else { window.addEventListener('load', _mesurerRenduVisuel); }
-  });
 
-  // Mesure de la fin de peinture RÉELLE (27/07/2026) : loadFinished côté
-  // Python se déclenche sur l'événement 'load' du DOM, qui ne garantit pas
-  // que toutes les images (surtout les très grosses, embarquées en base64)
-  // ont fini d'être décodées et peintes à l'écran — écart constaté par
-  // l'utilisateur entre le temps mesuré (loadFinished) et le temps
-  // visuellement ressenti. On attend explicitement le décodage de chaque
-  // <img>, puis deux requestAnimationFrame (pour laisser le compositeur
-  // peindre la frame correspondante) avant de prévenir Python.
-  function _mesurerRenduVisuel() {
-      var imgs = Array.prototype.slice.call(document.images);
-      if (imgs.length === 0) {
-          if (pyBridge) pyBridge.renduVisuelTermine(0);
-          return;
-      }
-      var promesses = imgs.map(function(img) {
-          if (img.complete && img.naturalWidth > 0) return Promise.resolve();
-          if (img.decode) return img.decode().catch(function() {});
-          return new Promise(function(resolve) {
-              img.addEventListener('load', resolve);
-              img.addEventListener('error', resolve);
-          });
-      });
-      Promise.all(promesses).then(function() {
-          requestAnimationFrame(function() {
-              requestAnimationFrame(function() {
-                  if (pyBridge) pyBridge.renduVisuelTermine(imgs.length);
-              });
-          });
-      });
-  }
-  function ouvrirMailReponse() { if (pyBridge) pyBridge.ouvrirMailReponse(); }
-  function retournerOrigine() { if (pyBridge) pyBridge.retournerOrigine(); }
-  document.addEventListener('keydown', function(e) {
-      if (!pyBridge) return;
-      // Ctrl+A : uniquement relayé si la liste des mails (pas le corps)
-      // est survolée par la souris — la décision reste prise côté Python
-      // (cf. _survol_liste), comme avec CefKeyboardHandler.
-      if (e.key === 'Delete') {
-          // Ne pas supprimer le mail si Suppr est tapé dans un champ de
-          // texte éditable du mail lui-même (formulaire embarqué dans une
-          // newsletter, etc.) — corrige le même bug que côté Python (27/08/2026) :
-          // laisser le comportement par défaut du navigateur éditer le texte.
-          var actif = document.activeElement;
-          var editable = actif && (actif.tagName === 'INPUT' || actif.tagName === 'TEXTAREA' || actif.isContentEditable);
-          if (!editable) { pyBridge.touche_pressee('Delete', false); }
-      }
-      else if (e.ctrlKey && (e.key === 'a' || e.key === 'A')) { pyBridge.touche_pressee('a', true); e.preventDefault(); }
-      else if (e.ctrlKey && (e.key === 'r' || e.key === 'R')) { pyBridge.touche_pressee('r', true); e.preventDefault(); }
-      else if (e.key === 'ArrowUp' && !e.shiftKey) { pyBridge.touche_pressee('ArrowUp', false); e.preventDefault(); }
-      else if (e.key === 'ArrowDown' && !e.shiftKey) { pyBridge.touche_pressee('ArrowDown', false); e.preventDefault(); }
-  });
 
-  // Icône de téléchargement en un clic sur les images du corps du mail,
-  // façon extension Firefox "Double click image downloader" (ajouté le
-  // 20/07/2026). SEUIL_MIN_LARGEUR_ICONE_IMG : largeur minimum (en px) en
-  // dessous de laquelle l'icône n'apparaît pas — évite les logos/signatures/
-  // puces, ne garde que les vraies photos (relevé le 20/07/2026 : seule la
-  // largeur compte, pas la hauteur, pour ne pas exclure les photos larges
-  // mais peu hautes).
-  var SEUIL_MIN_LARGEUR_ICONE_IMG = 500;
-  function _initTelechargementImages() {
-    function ajouterIcone(img) {
-      if (img.dataset.iconeDlAjoutee) return;
-      if (img.naturalWidth < SEUIL_MIN_LARGEUR_ICONE_IMG) return;
-      // Filtre les pixels de tracking (newsletters/flux RSS) qui annoncent
-      // des dimensions intrinsèques trompeusement grandes mais ne
-      // s'affichent jamais réellement à l'écran (invisibles, taille CSS
-      // ramenée à presque rien, etc.) — signalé le 20/07/2026 : une telle
-      // image avait déclenché l'icône et téléchargé un GIF "écran noir".
-      // On exige aussi une taille réellement AFFICHÉE suffisante.
-      var rect = img.getBoundingClientRect();
-      if (rect.width < 200 || rect.height < 100) return;
-      var style = window.getComputedStyle(img);
-      if (style.visibility === 'hidden' || style.display === 'none' || parseFloat(style.opacity) === 0) return;
-      if (img.offsetParent === null && style.position !== 'fixed') return;
-      img.dataset.iconeDlAjoutee = '1';
-      var conteneur = document.createElement('span');
-      conteneur.style.cssText = 'position:relative;display:inline-block;line-height:0;';
-      img.parentNode.insertBefore(conteneur, img);
-      conteneur.appendChild(img);
-      var icone = document.createElement('div');
-      icone.innerHTML = '__ICONE_IMG_HTML__';
-      // Pas d'attribut title (30/09/2026) : infobulle Qt blanc sur blanc (cadre vide).
-      icone.style.cssText = 'position:absolute;top:4px;right:4px;width:36px;height:36px;'
-        + 'display:flex;align-items:center;justify-content:center;'
-        + 'cursor:pointer;z-index:9999;user-select:none;'
-        + 'filter:drop-shadow(0 0 2px rgba(0,0,0,0.8));';
-      icone.addEventListener('mouseenter', function() { icone.style.opacity = '0.75'; });
-      icone.addEventListener('mouseleave', function() { icone.style.opacity = '1'; });
-      icone.addEventListener('click', function(e) {
-        e.preventDefault();
-        e.stopPropagation();
-        if (pyBridge) pyBridge.telechargerImage(img.src);
-      });
-      conteneur.appendChild(icone);
-    }
-    function scanner() {
-      document.querySelectorAll('img').forEach(function(img) {
-        if (img.complete && img.naturalWidth) {
-          ajouterIcone(img);
-        } else {
-          img.addEventListener('load', function() { ajouterIcone(img); });
-        }
-      });
-    }
-    if (document.readyState === 'loading') {
-      document.addEventListener('DOMContentLoaded', scanner);
-    } else {
-      scanner();
-    }
-  }
-  _initTelechargementImages();
 
-  // Adresses cliquables du bandeau De/À/Cc/Cci (ajouté le 20/07/2026) —
-  // écouteur délégué unique plutôt qu'un onclick par span, pour éviter
-  // tout souci d'échappement avec des noms contenant apostrophes/guillemets.
-  document.addEventListener('click', function(e) {
-    var el = e.target.closest ? e.target.closest('.adr-carnet') : null;
-    if (el && pyBridge && _estElementCourrier(el)) {
-      pyBridge.ouvrirAdresseCliquee(el.dataset.adresse || '', el.dataset.nom || '');
-    }
-  });
-__JS_TRADUCTION__
-</script>
-"""
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+)
         # Icône "image" déjà utilisée ailleurs dans l'appli (pièces jointes
         # de type image) réutilisée ici pour la pastille de téléchargement
         # en un clic — confirmé présent dans le dossier COURRIER2.
@@ -60044,19 +60082,19 @@ __JS_TRADUCTION__
             page = os.path.join(DOSSIER_APERCU, "panneau_vide.html")
             if True:  # réécrite à chaque fois : une retouche s'y voit aussitôt
                 with open(page, "w", encoding="utf-8") as f:
-                    f.write("""<!doctype html><html><head><meta charset="utf-8">
-<style>
-  html, body { height: 100%; margin: 0; background: #1e1e1e; overflow: hidden; }
-  body { display: flex; flex-direction: column; align-items: center; justify-content: center;
-         font-family: Verdana, sans-serif; user-select: none; }
-  img { width: min(256px, 45vw); height: auto; }
-  .nom { margin-top: 18px; color: #6a6a6a; font-size: 18px; font-weight: bold; letter-spacing: 2px; }
-  .info { margin-top: 8px; color: #ffffff; font-size: 12px; }
-</style></head><body>
-  <img src="logo_panneau_vide.png" alt="">
-  <div class="nom">COURRIER ADRIEN</div>
-  <div class="info">Aucun mail dans ce dossier</div>
-</body></html>""")
+                    f.write(_T('<!doctype html><html><head><meta charset="utf-8">\n<style>\n  html, body { height: 100%; margin: 0; background: #1e1e1e; overflow: hidden; }\n  body { display: flex; flex-direction: column; align-items: center; justify-content: center;\n         font-family: Verdana, sans-serif; user-select: none; }\n  img { width: min(256px, 45vw); height: auto; }\n  .nom { margin-top: 18px; color: #6a6a6a; font-size: 18px; font-weight: bold; letter-spacing: 2px; }\n  .info { margin-top: 8px; color: #ffffff; font-size: 12px; }\n</style></head><body>\n  <img src="logo_panneau_vide.png" alt="">\n  <div class="nom">COURRIER ADRIEN</div>\n  <div class="info">Aucun mail dans ce dossier</div>\n</body></html>'
+
+
+
+
+
+
+
+
+
+
+
+))
             self.webview.setUrl(QUrl.fromLocalFile(page))
         except Exception as e:
             print(f"[PANNEAU-VIDE] {e}")
@@ -60150,7 +60188,7 @@ __JS_TRADUCTION__
             elif src.startswith("http"):
                 self._telecharger_image_navigateur(src, dossier_memo)
             else:
-                self.label_statut.setText("  Impossible de télécharger cette image (adresse non reconnue).")
+                self.label_statut.setText(_T('  Impossible de télécharger cette image (adresse non reconnue).'))
             return
         horodatage = _dt.datetime.now().strftime('%Y-%m-%d_%H%M%S')
         if src.startswith("file:"):
@@ -60174,31 +60212,31 @@ __JS_TRADUCTION__
             extension = os.path.splitext(nom)[1]
             taille = ""
         else:
-            self.label_statut.setText("  Impossible de télécharger cette image (adresse non reconnue).")
+            self.label_statut.setText(_T('  Impossible de télécharger cette image (adresse non reconnue).'))
             return
         dossier = self._boite_choix_dossier(
-            "Enregistrer les photos",
-            "Photo à enregistrer :",
+            _T('Enregistrer les photos'),
+            _T('Photo à enregistrer :'),
             [f"  {self._icone_pour_type(nom)}  {nom}" + (f"  ({taille})" if taille else "")],
-            "Chemin où la photo sera enregistrée :",
+            _T('Chemin où la photo sera enregistrée :'),
             dossier_enregistrement("images"),
             explication=(
-                "Vous cliquez pour la 1ère fois sur le badge image. Enregistrez le "
-                "dossier de destination de votre téléchargement.\n\n"
-                "Désormais il vous suffira d'UN SEUL clic sur le badge pour enregistrer "
-                "automatiquement les photos dans le dossier que vous avez choisi.\n\n"
-                "Pour enregistrer UNE photo ailleurs, ou sous un autre nom : cliquez "
-                "DEUX FOIS sur le badge. Le dossier par défaut ne change pas.\n\n"
-                "Pour CHANGER le dossier par défaut : clic droit sur l'image, puis "
-                "« ENREGISTRER L'IMAGE SOUS… (NOUVEAU DOSSIER PAR DÉFAUT) »."
+                _T("Vous cliquez pour la 1ère fois sur le badge image. Enregistrez le dossier de destination de votre téléchargement.\n\nDésormais il vous suffira d'UN SEUL clic sur le badge pour enregistrer automatiquement les photos dans le dossier que vous avez choisi.\n\nPour enregistrer UNE photo ailleurs, ou sous un autre nom : cliquez DEUX FOIS sur le badge. Le dossier par défaut ne change pas.\n\nPour CHANGER le dossier par défaut : clic droit sur l'image, puis « ENREGISTRER L'IMAGE SOUS… (NOUVEAU DOSSIER PAR DÉFAUT) »."
+
+
+
+
+
+
+)
             ) if premiere_fois else (
-                "Le dossier choisi ici devient le nouveau dossier par défaut : "
-                "ensuite, UN SEUL clic sur le badge image enregistrera directement "
-                "les photos dans ce dossier."
+                _T('Le dossier choisi ici devient le nouveau dossier par défaut : ensuite, UN SEUL clic sur le badge image enregistrera directement les photos dans ce dossier.'
+
+)
             ) if depuis_menu else (
-                "Le dossier choisi ici ne sert que pour cette photo : le dossier par "
-                "défaut du badge ne change pas. Pour le changer : clic droit sur "
-                "l'image, puis « ENREGISTRER L'IMAGE SOUS… (NOUVEAU DOSSIER PAR DÉFAUT) »."
+                _T("Le dossier choisi ici ne sert que pour cette photo : le dossier par défaut du badge ne change pas. Pour le changer : clic droit sur l'image, puis « ENREGISTRER L'IMAGE SOUS… (NOUVEAU DOSSIER PAR DÉFAUT) »."
+
+)
             ),
             nom_initial=os.path.splitext(nom)[0] if extension and nom.endswith(extension) else nom,
             extension=extension,
@@ -60250,11 +60288,11 @@ __JS_TRADUCTION__
         import re as _re, datetime as _dt, shutil as _shutil
         m = _re.match(r'file:///(.+)', url_file)
         if not m:
-            self._statut_temporaire("  Échec du téléchargement de l'image (chemin non reconnu).")
+            self._statut_temporaire(_T("  Échec du téléchargement de l'image (chemin non reconnu)."))
             return
         chemin_source = m.group(1).replace("/", os.sep)
         if not os.path.exists(chemin_source):
-            self._statut_temporaire("  Échec du téléchargement de l'image (fichier introuvable).")
+            self._statut_temporaire(_T("  Échec du téléchargement de l'image (fichier introuvable)."))
             return
         # Sécurité (09/10/2026) : l'appel vient du JS de la page (pyBridge) —
         # ne copier que depuis les dossiers d'images de COURRIER, jamais un
@@ -60276,13 +60314,13 @@ __JS_TRADUCTION__
             _shutil.copy2(chemin_source, chemin)
             reduite = self._redimensionner_image_enregistree(chemin, largeur)
             marquer_provenance_internet_si_absente(chemin)   # image d'un mail = venue d'Internet (audit 03/12)
-            self._statut_temporaire(f"  Image téléchargée : {os.path.basename(chemin)}"
-                                    + (f" (réduite à {largeur} px)" if reduite else ""))
+            self._statut_temporaire(_TF('  Image téléchargée : {0}', (os.path.basename(chemin)))
+                                    + (_TF(' (réduite à {0} px)', (largeur)) if reduite else ""))
             config_dl = charger_son_telechargement()
             if config_dl.get("actif") and config_dl.get("chemin"):
                 jouer_son_telechargement()
         except Exception as e:
-            self._statut_temporaire(f"  Échec du téléchargement de l'image : {e}")
+            self._statut_temporaire(_TF("  Échec du téléchargement de l'image : {0}", (e)))
 
     def _telecharger_image_data_uri(self, data_uri, dossier, nom="", largeur=0):
         """Décode une image intégrée en base64 (data:...;base64,...) et
@@ -60292,7 +60330,7 @@ __JS_TRADUCTION__
         import base64, re as _re, datetime as _dt
         m = _re.match(r'data:([^;]+);base64,(.*)', data_uri, _re.DOTALL)
         if not m:
-            self._statut_temporaire("  Échec du téléchargement de l'image (format non reconnu).")
+            self._statut_temporaire(_T("  Échec du téléchargement de l'image (format non reconnu)."))
             return
         mime = m.group(1).lower()
         EXTENSIONS_MIME_IMG = {
@@ -60304,7 +60342,7 @@ __JS_TRADUCTION__
         try:
             donnees = base64.b64decode(m.group(2))
         except Exception as e:
-            self._statut_temporaire(f"  Échec du téléchargement de l'image : {e}")
+            self._statut_temporaire(_TF("  Échec du téléchargement de l'image : {0}", (e)))
             return
         nom = nom or f"image_{_dt.datetime.now().strftime('%Y-%m-%d_%H%M%S')}{extension}"
         chemin = os.path.join(dossier, nom)
@@ -60318,13 +60356,13 @@ __JS_TRADUCTION__
                 f.write(donnees)
             reduite = self._redimensionner_image_enregistree(chemin, largeur)
             marquer_provenance_internet_si_absente(chemin)   # image d'un mail = venue d'Internet (audit 03/12)
-            self._statut_temporaire(f"  Image téléchargée : {os.path.basename(chemin)}"
-                                    + (f" (réduite à {largeur} px)" if reduite else ""))
+            self._statut_temporaire(_TF('  Image téléchargée : {0}', (os.path.basename(chemin)))
+                                    + (_TF(' (réduite à {0} px)', (largeur)) if reduite else ""))
             config_dl = charger_son_telechargement()
             if config_dl.get("actif") and config_dl.get("chemin"):
                 jouer_son_telechargement()
         except Exception as e:
-            self._statut_temporaire(f"  Échec du téléchargement de l'image : {e}")
+            self._statut_temporaire(_TF("  Échec du téléchargement de l'image : {0}", (e)))
 
     def _telecharger_clic(self, url, dossier=None):
         """Lance le téléchargement silencieux d'un fichier cliqué dans le corps
@@ -60333,7 +60371,7 @@ __JS_TRADUCTION__
             dossier = getattr(self, '_dernier_chemin_pj', None)
             if not dossier or not os.path.isdir(dossier):
                 dossier = CHEMIN_TELECHARGEMENT_DEFAUT if os.path.isdir(CHEMIN_TELECHARGEMENT_DEFAUT) else os.path.expanduser("~")
-        self.label_statut.setText("  Téléchargement en cours…")
+        self.label_statut.setText(_T('  Téléchargement en cours…'))
         if getattr(self, '_tele_clic', None) and self._tele_clic.isRunning():
             ancien_tele_clic = self._tele_clic
             try:
@@ -60352,10 +60390,10 @@ __JS_TRADUCTION__
     def _on_telechargement_clic_termine(self, resultat, succes):
         if succes:
             nom = os.path.basename(resultat)
-            self.label_statut.setText(f"  Téléchargé : {nom}")
+            self.label_statut.setText(_TF('  Téléchargé : {0}', (nom)))
             jouer_son_telechargement()
         else:
-            self.label_statut.setText(f"  Échec du téléchargement : {resultat}")
+            self.label_statut.setText(_TF('  Échec du téléchargement : {0}', (resultat)))
         QTimer.singleShot(4000, self._maj_statut)
 
     def gerer_sons(self):
@@ -60363,7 +60401,7 @@ __JS_TRADUCTION__
         et un son de confirmation à la fin d'un téléchargement."""
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QCheckBox, QFileDialog, QFrame
         dlg = QDialog(None)  # pas de parent Qt → fenêtre indépendante + bouton taskbar auto
-        dlg.setWindowTitle("SONS")
+        dlg.setWindowTitle(_T('SONS'))
         dlg.setProperty("centrer_ecran", True)  # centrée à l'ouverture (centrer_fenetre_ecran)
         dlg.setWindowFlags(
             Qt.WindowType.Window |
@@ -60387,7 +60425,7 @@ __JS_TRADUCTION__
         layout.setContentsMargins(15, 15, 15, 15)
         layout.setSpacing(10)
 
-        lbl_titre = QLabel("Arrivée de nouveaux messages — un son par compte")
+        lbl_titre = QLabel(_T('Arrivée de nouveaux messages — un son par compte'))
         lbl_titre.setStyleSheet("color: white; font-weight: bold; font-size: 12px;")
         layout.addWidget(lbl_titre)
 
@@ -60408,22 +60446,22 @@ __JS_TRADUCTION__
 
             champ = QLineEdit()
             champ.setText(config.get("chemin", ""))
-            champ.setPlaceholderText("Aucun fichier sélectionné")
+            champ.setPlaceholderText(_T('Aucun fichier sélectionné'))
             ligne.addWidget(champ)
 
-            btn_fichier = QPushButton(" Fichier ")
+            btn_fichier = QPushButton(_T(' Fichier '))
             btn_fichier.setStyleSheet(STYLE_BOUTON)
             def _choisir(checked=False, champ=champ):
                 chemin, _ = QFileDialog.getOpenFileName(
-                    dlg, "Choisir un son", os.path.dirname(champ.text()) or DOSSIER_APP,
-                    "Fichiers son (*.wav)"
+                    dlg, _T('Choisir un son'), os.path.dirname(champ.text()) or DOSSIER_APP,
+                    _T('Fichiers son (*.wav)')
                 )
                 if chemin:
                     champ.setText(chemin)
             btn_fichier.clicked.connect(_choisir)
             ligne.addWidget(btn_fichier)
 
-            btn_lire = QPushButton(" ▶ Lire ")
+            btn_lire = QPushButton(_T(' ▶ Lire '))
             btn_lire.setStyleSheet(STYLE_BOUTON)
             def _lire(checked=False, champ=champ):
                 chemin = champ.text().strip()
@@ -60444,35 +60482,35 @@ __JS_TRADUCTION__
         separateur.setStyleSheet("background-color: #5a5a5a;")
         layout.addWidget(separateur)
 
-        lbl_dl = QLabel("Fin de téléchargement d'un fichier cliqué dans un mail")
+        lbl_dl = QLabel(_T("Fin de téléchargement d'un fichier cliqué dans un mail"))
         lbl_dl.setStyleSheet("color: white; font-weight: bold; font-size: 12px;")
         layout.addWidget(lbl_dl)
 
         config_dl = charger_son_telechargement()
         ligne_dl = QHBoxLayout()
-        case_dl = QCheckBox("Activer")
+        case_dl = QCheckBox(_T('Activer'))
         case_dl.setMinimumWidth(180)
         case_dl.setChecked(config_dl.get("actif", False))
         ligne_dl.addWidget(case_dl)
 
         champ_dl = QLineEdit()
         champ_dl.setText(config_dl.get("chemin", ""))
-        champ_dl.setPlaceholderText("Aucun fichier sélectionné")
+        champ_dl.setPlaceholderText(_T('Aucun fichier sélectionné'))
         ligne_dl.addWidget(champ_dl)
 
-        btn_fichier_dl = QPushButton(" Fichier ")
+        btn_fichier_dl = QPushButton(_T(' Fichier '))
         btn_fichier_dl.setStyleSheet(STYLE_BOUTON)
         def _choisir_dl(checked=False):
             chemin, _ = QFileDialog.getOpenFileName(
-                dlg, "Choisir un son", os.path.dirname(champ_dl.text()) or DOSSIER_APP,
-                "Fichiers son (*.wav)"
+                dlg, _T('Choisir un son'), os.path.dirname(champ_dl.text()) or DOSSIER_APP,
+                _T('Fichiers son (*.wav)')
             )
             if chemin:
                 champ_dl.setText(chemin)
         btn_fichier_dl.clicked.connect(_choisir_dl)
         ligne_dl.addWidget(btn_fichier_dl)
 
-        btn_lire_dl = QPushButton(" ▶ Lire ")
+        btn_lire_dl = QPushButton(_T(' ▶ Lire '))
         btn_lire_dl.setStyleSheet(STYLE_BOUTON)
         def _lire_dl(checked=False):
             chemin = champ_dl.text().strip()
@@ -60488,11 +60526,11 @@ __JS_TRADUCTION__
 
         layout_btn = QHBoxLayout()
         # Sons vers COURRIER ADRIEN ANDROID (02/11/2026 ; libellé harmonisé le 18/11/2026)
-        btn_telephone = QPushButton(" Synchro COURRIER ANDROID ")
+        btn_telephone = QPushButton(_T(' Synchro COURRIER ANDROID '))
         btn_telephone.setStyleSheet(STYLE_BOUTON)
-        btn_enregistrer = QPushButton(" Enregistrer ")
+        btn_enregistrer = QPushButton(_T(' Enregistrer '))
         btn_enregistrer.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
-        btn_fermer = QPushButton(" Fermer ")
+        btn_fermer = QPushButton(_T(' Fermer '))
         btn_fermer.setStyleSheet(STYLE_BOUTON)
         layout_btn.addWidget(btn_telephone)
         layout_btn.addWidget(btn_enregistrer)
@@ -60538,7 +60576,7 @@ __JS_TRADUCTION__
         expéditeur sous la main) et d'en ajouter manuellement."""
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QListWidget, QListWidgetItem, QLineEdit, QLabel
         dlg = QDialog(None)  # pas de parent Qt → fenêtre indépendante + bouton taskbar auto
-        dlg.setWindowTitle("EXPÉDITEURS BLOQUÉS")
+        dlg.setWindowTitle(_T('EXPÉDITEURS BLOQUÉS'))
         dlg.setWindowFlags(
             Qt.WindowType.Window |
             Qt.WindowType.WindowTitleHint |
@@ -60562,7 +60600,7 @@ __JS_TRADUCTION__
         layout.setSpacing(10)
 
         lbl_titre = QLabel(
-            "Expéditeurs redirigés automatiquement vers spam, sur TOUS les comptes")
+            _T('Expéditeurs redirigés automatiquement vers spam, sur TOUS les comptes'))
         lbl_titre.setStyleSheet("color: white; font-weight: bold; font-size: 12px;")
         lbl_titre.setWordWrap(True)
         layout.addWidget(lbl_titre)
@@ -60570,16 +60608,16 @@ __JS_TRADUCTION__
         # Tri (15/11/2026, demandé) : par date de mise en spam (la plus récente en haut) ou par ordre
         # alphabétique ; le choix en cours en or, comme les boutons de la fenêtre MODE
         ligne_tri = QHBoxLayout()
-        lbl_tri = QLabel("Trier :")
+        lbl_tri = QLabel(_T('Trier :'))
         ligne_tri.addWidget(lbl_tri)
-        btn_tri_date = QPushButton(" Par date de suppression ")
+        btn_tri_date = QPushButton(_T(' Par date de suppression '))
         btn_tri_alpha = QPushButton(" A → Z ")
         ligne_tri.addWidget(btn_tri_date)
         ligne_tri.addWidget(btn_tri_alpha)
         # Recherche (23/11/2026, demandé) : filtre la liste au fil de la frappe (adresse ou domaine)
         ligne_tri.addSpacing(12)
         champ_recherche = QLineEdit()
-        champ_recherche.setPlaceholderText("Rechercher...")
+        champ_recherche.setPlaceholderText(_T('Rechercher...'))
         champ_recherche.setClearButtonEnabled(True)
         champ_recherche.setMinimumWidth(160)
         champ_recherche.setMinimumHeight(champ_recherche.sizeHint().height())   # pas rogné sur petit écran
@@ -60611,15 +60649,15 @@ __JS_TRADUCTION__
                 adresses.sort(key=lambda a: -dates.get(a, 0))
             for entree in adresses:
                 t = dates.get(entree)
-                quand = (_dt_spam.datetime.fromtimestamp(t / 1000).strftime("%d/%m/%Y à %H.%M") if t
-                         else "date inconnue")
+                quand = (_dt_spam.datetime.fromtimestamp(t / 1000).strftime(_T('%d/%m/%Y à %H.%M')) if t
+                         else _T('date inconnue'))
                 item = QListWidgetItem(f"{entree}     —  {quand}")
                 item.setData(Qt.ItemDataRole.UserRole, entree)   # l'adresse seule, pour NON SPAM
                 liste_widget.addItem(item)
             if cherche:
-                lbl_nb.setText(f"{liste_widget.count()} trouvé(s) sur {total} expéditeur(s) bloqué(s)")
+                lbl_nb.setText(_TF('{0} trouvé(s) sur {1} expéditeur(s) bloqué(s)', (liste_widget.count()), (total)))
             else:
-                lbl_nb.setText(f"{liste_widget.count()} expéditeur(s) bloqué(s)")
+                lbl_nb.setText(_TF('{0} expéditeur(s) bloqué(s)', (liste_widget.count())))
             for cle, b in (("date", btn_tri_date), ("alpha", btn_tri_alpha)):
                 b.setStyleSheet(STYLE_BOUTON + ("QPushButton { background-color: #DAA520; color: black; "
                                 "border-bottom-color: #8a6510; border-right-color: #8a6510; }" if cle == self._tri_spam else ""))
@@ -60633,8 +60671,8 @@ __JS_TRADUCTION__
 
         ligne_ajout = QHBoxLayout()
         champ_ajout = QLineEdit()
-        champ_ajout.setPlaceholderText("adresse@exemple.fr — Entrée ou bouton pour ajouter")
-        btn_ajouter = QPushButton(" Ajouter ")
+        champ_ajout.setPlaceholderText(_T('adresse@exemple.fr — Entrée ou bouton pour ajouter'))
+        btn_ajouter = QPushButton(_T(' Ajouter '))
         btn_ajouter.setStyleSheet(STYLE_BOUTON_JAUNE)   # jaune clair (05/12/2026)
         def _ajouter():
             valeur = champ_ajout.text().strip()
@@ -60650,8 +60688,8 @@ __JS_TRADUCTION__
 
         layout_btn = QHBoxLayout()
         # 15/11/2026 : « Retirer la sélection » faisait déjà un vrai non-spam (débloque + rapatrie) : nommé comme tel
-        btn_retirer = QPushButton(" NON SPAM ")
-        btn_retirer.setToolTip("Débloque les expéditeurs sélectionnés et remet leurs emails déjà en spam dans la boîte de réception")
+        btn_retirer = QPushButton(_T(' NON SPAM '))
+        btn_retirer.setToolTip(_T('Débloque les expéditeurs sélectionnés et remet leurs emails déjà en spam dans la boîte de réception'))
         btn_retirer.setStyleSheet(STYLE_BOUTON)
         def _retirer():
             selection = {it.data(Qt.ItemDataRole.UserRole) or it.text() for it in liste_widget.selectedItems()}
@@ -60667,8 +60705,8 @@ __JS_TRADUCTION__
             # en arrière-plan sur tous les comptes IMAP (voir
             # RestaurateurDepuisSpam), sans bloquer la fenêtre.
             btn_retirer.setEnabled(False)
-            lbl_nb.setText(f"{liste_widget.count()} expéditeur(s) bloqué(s) — "
-                            f"recherche des mails déjà en spam...")
+            lbl_nb.setText(_TF('{0} expéditeur(s) bloqué(s) — recherche des mails déjà en spam...', (liste_widget.count())
+))
             if not hasattr(self, '_restaurateurs_spam_en_cours'):
                 self._restaurateurs_spam_en_cours = []
             restaurateur = RestaurateurDepuisSpam(COMPTES, selection)
@@ -60679,18 +60717,18 @@ __JS_TRADUCTION__
                 try:
                     btn_retirer.setEnabled(True)
                     if nb:
-                        lbl_nb.setText(f"{liste_widget.count()} expéditeur(s) bloqué(s) — "
-                                        f"{nb} mail(s) rapatrié(s) depuis spam vers la boîte "
-                                        f"de réception")
+                        lbl_nb.setText(_TF('{0} expéditeur(s) bloqué(s) — {1} mail(s) rapatrié(s) depuis spam vers la boîte de réception', (liste_widget.count()), (nb)
+
+))
                     else:
-                        lbl_nb.setText(f"{liste_widget.count()} expéditeur(s) bloqué(s) — "
-                                        f"aucun mail de cet/ces expéditeur(s) trouvé en spam")
+                        lbl_nb.setText(_TF('{0} expéditeur(s) bloqué(s) — aucun mail de cet/ces expéditeur(s) trouvé en spam', (liste_widget.count())
+))
                 except RuntimeError:
                     pass  # fenêtre déjà fermée entre-temps
             restaurateur.termine.connect(_sur_fin_restauration)
             restaurateur.start()
         btn_retirer.clicked.connect(_retirer)
-        btn_telephone_spam = QPushButton(" Synchro COURRIER ANDROID ")
+        btn_telephone_spam = QPushButton(_T(' Synchro COURRIER ANDROID '))
         btn_telephone_spam.setStyleSheet(STYLE_BOUTON)
         def _copier_spam_telephone():
             # La première fois : la copie, validée sur le téléphone, qui lui donne le secret
@@ -60699,22 +60737,22 @@ __JS_TRADUCTION__
                 _recharger()   # le téléphone a pu renvoyer ses changements
                 return
             btn_telephone_spam.setEnabled(False)
-            lbl_nb.setText("Synchro avec COURRIER ADRIEN ANDROID...")
+            lbl_nb.setText(_T('Synchro avec COURRIER ADRIEN ANDROID...'))
 
             def _fin(bilan):
                 try:
                     btn_telephone_spam.setEnabled(True)
                     _recharger()
-                    lbl_nb.setText(f"{liste_widget.count()} expéditeur(s) bloqué(s) — {bilan}")
+                    lbl_nb.setText(_TF('{0} expéditeur(s) bloqué(s) — {1}', (liste_widget.count()), (bilan)))
                 except RuntimeError:
                     pass  # fenêtre déjà fermée entre-temps
 
             def _connecte(serie):
                 self._lancer_fil_export_android(lambda: _synchro_spam_telephone(serie), _fin)
 
-            connecter_telephone(dlg, _connecte, si_echec=lambda: _fin("téléphone introuvable : rien n'a changé."))
+            connecter_telephone(dlg, _connecte, si_echec=lambda: _fin(_T("téléphone introuvable : rien n'a changé.")))
         btn_telephone_spam.clicked.connect(_copier_spam_telephone)
-        btn_fermer_spam = QPushButton(" Fermer ")
+        btn_fermer_spam = QPushButton(_T(' Fermer '))
         btn_fermer_spam.setStyleSheet(STYLE_BOUTON)
         btn_fermer_spam.clicked.connect(dlg.reject)
         layout_btn.addWidget(btn_telephone_spam)   # 18/11/2026 (demandé) : Synchro tout à gauche
@@ -60728,7 +60766,7 @@ __JS_TRADUCTION__
     def _gerer_comptes_impl(self):
         from PySide6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QListWidget, QListWidgetItem, QLineEdit, QLabel, QFormLayout, QComboBox
         dlg = QDialog(None)  # pas de parent Qt → fenêtre indépendante + bouton taskbar auto
-        dlg.setWindowTitle("COMPTES")
+        dlg.setWindowTitle(_T('COMPTES'))
         dlg.setProperty("centrer_ecran", True)  # centrée à l'ouverture (centrer_fenetre_ecran)
         dlg.setWindowFlags(
             Qt.WindowType.Window |
@@ -60759,7 +60797,7 @@ __JS_TRADUCTION__
         layout.setSpacing(10)
 
         # Liste des comptes
-        lbl_liste = QLabel("Comptes configurés :")
+        lbl_liste = QLabel(_T('Comptes configurés :'))
         lbl_liste.setStyleSheet("color: white; font-weight: bold;")
         layout.addWidget(lbl_liste)
 
@@ -60800,8 +60838,8 @@ __JS_TRADUCTION__
         # principale via _maj_liste_comptes(), sans attendre un redémarrage.
         ligne_deplacement = QHBoxLayout()
         ligne_deplacement.setSpacing(6)
-        btn_monter_compte = QPushButton("▲ Monter")
-        btn_descendre_compte = QPushButton("▼ Descendre")
+        btn_monter_compte = QPushButton(_T('▲ Monter'))
+        btn_descendre_compte = QPushButton(_T('▼ Descendre'))
         for b in (btn_monter_compte, btn_descendre_compte):
             b.setStyleSheet(STYLE_BOUTON)
             ligne_deplacement.addWidget(b)
@@ -60823,11 +60861,11 @@ __JS_TRADUCTION__
 
         # Fournisseur prédéfini
         ligne_fournisseur = QHBoxLayout()
-        ligne_fournisseur.addWidget(QLabel("Fournisseur :"))
+        ligne_fournisseur.addWidget(QLabel(_T('Fournisseur :')))
         combo_fournisseur = QComboBox()
         # Ordre alphabétique (14/10/2026), "Autre (manuel)" toujours en
         # dernier ; o2switch reste présélectionné comme avant.
-        combo_fournisseur.addItems(["Caramail", "Free", "Gmail", "GMX", "iCloud", "Infomaniak (ik.me)", "Laposte.net", "o2switch", "Orange", "Outlook / Hotmail", "SFR", "Yahoo", "Autre (manuel)"])
+        combo_fournisseur.addItems(["Caramail", "Free", "Gmail", "GMX", "iCloud", "Infomaniak (ik.me)", "Laposte.net", "o2switch", "Orange", "Outlook / Hotmail", "SFR", "Yahoo", _T('Autre (manuel)')])
         combo_fournisseur.setCurrentText("o2switch")
         # Tous les fournisseurs visibles d'un coup, sans ascenseur — comme
         # la liste des comptes des modèles.
@@ -60840,39 +60878,39 @@ __JS_TRADUCTION__
         # l'accès IMAP est désactivé par défaut (et se désactive tout seul
         # après une longue période sans utilisation, d'après l'aide GMX)
         CONSEILS_FOURNISSEUR = {
-            "Caramail": "Caramail (géré par GMX) : activez d'abord l'accès IMAP sur le site de "
-                        "votre messagerie : E-mail › Paramètres › Fonctions POP3/IMAP › cochez "
-                        "« Envoyer et recevoir des emails via des programmes externes ».",
-            "GMX": "GMX : activez d'abord l'accès IMAP sur le site de votre messagerie : "
-                   "E-mail › Paramètres › Fonctions POP3/IMAP › cochez « Envoyer et recevoir "
-                   "des emails via des programmes externes ».",
+            "Caramail": _T("Caramail (géré par GMX) : activez d'abord l'accès IMAP sur le site de votre messagerie : E-mail › Paramètres › Fonctions POP3/IMAP › cochez « Envoyer et recevoir des emails via des programmes externes »."
+
+),
+            "GMX": _T("GMX : activez d'abord l'accès IMAP sur le site de votre messagerie : E-mail › Paramètres › Fonctions POP3/IMAP › cochez « Envoyer et recevoir des emails via des programmes externes »."
+
+),
             # Infomaniak (15/10/2026) : mot de passe d'APPAREIL, généré par
             # Infomaniak pour une adresse ET un appareil, différent de celui
             # du compte Infomaniak, affiché une seule fois (FAQ Infomaniak)
-            "Infomaniak (ik.me)": "Infomaniak : le mot de passe à saisir ici n'est pas celui de "
-                                  "votre compte Infomaniak. Infomaniak le fournit pour cette "
-                                  "adresse et cet ordinateur : sur le site Infomaniak Mail, "
-                                  "Paramètres › Appareils › Ajouter un appareil › Mes e-mails, "
-                                  "puis « Afficher le mot de passe ». Notez-le : il ne s'affiche "
-                                  "qu'une fois (en cas de perte, ajoutez un nouvel appareil).",
+            "Infomaniak (ik.me)": _T("Infomaniak : le mot de passe à saisir ici n'est pas celui de votre compte Infomaniak. Infomaniak le fournit pour cette adresse et cet ordinateur : sur le site Infomaniak Mail, Paramètres › Appareils › Ajouter un appareil › Mes e-mails, puis « Afficher le mot de passe ». Notez-le : il ne s'affiche qu'une fois (en cas de perte, ajoutez un nouvel appareil)."
+
+
+
+
+),
             # Gmail et Yahoo (15/10/2026) : mot de passe d'application, avec
             # le lien officiel de création (aides Google et Yahoo)
-            "Gmail": "Gmail : saisissez ici un <b>mot de passe d'application</b> (la validation en "
-                     "deux étapes de votre compte Google est obligatoire). Pour le créer : "
-                     "<a href='https://myaccount.google.com/apppasswords'>"
-                     "myaccount.google.com/apppasswords</a> — saisissez-le sans les espaces.",
-            "Yahoo": "Yahoo : saisissez ici un <b>mot de passe d'application</b>. Pour le créer : "
-                     "<a href='https://login.yahoo.com/account/security'>"
-                     "login.yahoo.com/account/security</a> › Connexions externes › Créer un mot de "
-                     "passe d'application (nom : Courrier Adrien).",
-            "o2switch": "o2switch : dans « Serveur IMAP » et « Serveur SMTP », indiquez le nom de "
-                        "votre serveur o2switch (de la forme nomduserveur.o2switch.net), affiché "
-                        "dans votre espace cPanel. Le mot de passe est celui de l'adresse mail, "
-                        "créé dans cPanel.",
+            "Gmail": _T("Gmail : saisissez ici un <b>mot de passe d'application</b> (la validation en deux étapes de votre compte Google est obligatoire). Pour le créer : <a href='https://myaccount.google.com/apppasswords'>myaccount.google.com/apppasswords</a> — saisissez-le sans les espaces."
+
+
+),
+            "Yahoo": _T("Yahoo : saisissez ici un <b>mot de passe d'application</b>. Pour le créer : <a href='https://login.yahoo.com/account/security'>login.yahoo.com/account/security</a> › Connexions externes › Créer un mot de passe d'application (nom : Courrier Adrien)."
+
+
+),
+            "o2switch": _T("o2switch : dans « Serveur IMAP » et « Serveur SMTP », indiquez le nom de votre serveur o2switch (de la forme nomduserveur.o2switch.net), affiché dans votre espace cPanel. Le mot de passe est celui de l'adresse mail, créé dans cPanel."
+
+
+),
         }
         # Chaque conseil se termine par un lien vers la section du mode
         # d'emploi (ouverte à la bonne place, voir ouvrir_mode_emploi_section)
-        LIEN_MODE_EMPLOI = (" Détails dans le <a href='aide:fournisseurs'>mode d'emploi</a>.")
+        LIEN_MODE_EMPLOI = (_T(" Détails dans le <a href='aide:fournisseurs'>mode d'emploi</a>."))
         lbl_conseil_fournisseur = QLabel()
         lbl_conseil_fournisseur.setWordWrap(True)
         lbl_conseil_fournisseur.setTextFormat(Qt.RichText)
@@ -60909,14 +60947,14 @@ __JS_TRADUCTION__
         champ_adresse  = QLineEdit()
         champ_mdp      = QLineEdit()
         champ_mdp.setEchoMode(QLineEdit.EchoMode.Password)
-        champ_mdp.setPlaceholderText("Mot de passe")
+        champ_mdp.setPlaceholderText(_T('Mot de passe'))
         ajouter_oeil_mot_de_passe(champ_mdp)
 
         # Connexion Microsoft OAuth2 (01/09/2026) : Outlook/Hotmail n'accepte
         # plus le mot de passe classique (voir _authentifier_connexion_imap).
         # Remplace le champ mot de passe par un bouton de connexion pour ce
         # fournisseur — visibilité gérée par _maj_visibilite_oauth ci-dessous.
-        btn_connexion_ms = QPushButton(" Se connecter avec Microsoft ")
+        btn_connexion_ms = QPushButton(_T(' Se connecter avec Microsoft '))
         btn_connexion_ms.setStyleSheet(STYLE_BOUTON)
         btn_connexion_ms.setVisible(False)
         lbl_statut_ms = QLabel("")
@@ -60979,16 +61017,16 @@ __JS_TRADUCTION__
                 adr = champ_adresse.text().strip()
                 if adr and _verifier_etat_oauth(adr):
                     lbl_statut_ms.setStyleSheet("font-family: Verdana; font-size: 10px; color: #80c080;")
-                    lbl_statut_ms.setText(f"Connecté (Graph) : {adr}")
+                    lbl_statut_ms.setText(_TF('Connecté (Graph) : {0}', (adr)))
                 else:
                     lbl_statut_ms.setStyleSheet("font-family: Verdana; font-size: 10px; color: #e08080;")
-                    lbl_statut_ms.setText("Non connecté — cliquez sur \"Se connecter avec Microsoft\" pour autoriser l'accès.")
+                    lbl_statut_ms.setText(_T('Non connecté — cliquez sur "Se connecter avec Microsoft" pour autoriser l\'accès.'))
 
         def _cliquer_connexion_ms():
             adr = champ_adresse.text().strip()
             if not adr:
                 lbl_statut_ms.setStyleSheet("font-family: Verdana; font-size: 10px; color: #e08080;")
-                lbl_statut_ms.setText("Saisissez d'abord l'adresse.")
+                lbl_statut_ms.setText(_T("Saisissez d'abord l'adresse."))
                 return
             lancer_authentification_oauth_interactive(adr, dlg, scopes=SCOPES_OAUTH_GRAPH)
             _maj_visibilite_oauth()
@@ -61007,33 +61045,33 @@ __JS_TRADUCTION__
 
         ligne_imap = QHBoxLayout()
         ligne_imap.addWidget(champ_imap)
-        ligne_imap.addWidget(QLabel("Port :"))
+        ligne_imap.addWidget(QLabel(_T('Port :')))
         ligne_imap.addWidget(champ_port_imap)
 
         ligne_smtp = QHBoxLayout()
         ligne_smtp.addWidget(champ_smtp)
-        ligne_smtp.addWidget(QLabel("Port :"))
+        ligne_smtp.addWidget(QLabel(_T('Port :')))
         ligne_smtp.addWidget(champ_port_smtp)
 
         # Type de compte IMAP / POP3 (21/11/2026, demandé). En POP3, le champ
         # « Serveur IMAP » devient « Serveur POP3 » et le réglage « Copie sur
         # le serveur » apparaît (même choix que Foxmail).
         combo_protocole = QComboBox()
-        combo_protocole.addItems(["IMAP (recommandé)", "POP3"])
+        combo_protocole.addItems([_T('IMAP (recommandé)'), "POP3"])
         combo_protocole.setFixedWidth(180)
-        lbl_serveur_entrant = QLabel("Serveur IMAP :")
+        lbl_serveur_entrant = QLabel(_T('Serveur IMAP :'))
         # Deux choix seulement (21/11/2026, demandé) : Indéfiniment, ou un
         # nombre de jours au choix (0 = effacé du serveur dès la réception).
         from PySide6.QtWidgets import QSpinBox
         combo_copie_serveur = QComboBox()
-        combo_copie_serveur.addItem("Indéfiniment", -1)
-        combo_copie_serveur.addItem("Nombre de jours", 1)
+        combo_copie_serveur.addItem(_T('Indéfiniment'), -1)
+        combo_copie_serveur.addItem(_T('Nombre de jours'), 1)
         combo_copie_serveur.setFixedWidth(180)
         spin_jours_copie = QSpinBox()
         spin_jours_copie.setRange(0, JOURS_COPIE_SERVEUR_MAX)
         spin_jours_copie.setValue(JOURS_COPIE_SERVEUR_DEFAUT)
         # Le chiffre seul (21/11/2026, demandé) : « Nombre de jours » suffit.
-        spin_jours_copie.setToolTip("0 = effacé du serveur dès la réception")
+        spin_jours_copie.setToolTip(_T('0 = effacé du serveur dès la réception'))
         spin_jours_copie.setFixedWidth(80)
         spin_jours_copie.setEnabled(False)
         combo_copie_serveur.currentIndexChanged.connect(
@@ -61059,34 +61097,34 @@ __JS_TRADUCTION__
         ligne_copie_serveur = QVBoxLayout(widget_copie_serveur)
         ligne_copie_serveur.setContentsMargins(0, 0, 0, 0)
         ligne_choix_copie = QHBoxLayout()
-        ligne_choix_copie.addWidget(QLabel("Après réception, garder une copie sur le serveur :"))
+        ligne_choix_copie.addWidget(QLabel(_T('Après réception, garder une copie sur le serveur :')))
         ligne_choix_copie.addWidget(combo_copie_serveur)
         ligne_choix_copie.addWidget(spin_jours_copie)
         ligne_choix_copie.addStretch(1)
         ligne_copie_serveur.addLayout(ligne_choix_copie)
         lbl_note_pop3 = QLabel(
-            "POP3 : les mails sont téléchargés sur cet ordinateur. Vos dossiers (Envoyés, "
-            "Corbeille, classements…) n'existent qu'ici : ils ne se voient ni sur le webmail "
-            "ni sur le téléphone. Choisissez IMAP si le fournisseur le propose.")
+            _T("POP3 : les mails sont téléchargés sur cet ordinateur. Vos dossiers (Envoyés, Corbeille, classements…) n'existent qu'ici : ils ne se voient ni sur le webmail ni sur le téléphone. Choisissez IMAP si le fournisseur le propose."
+
+))
         lbl_note_pop3.setWordWrap(True)
         lbl_note_pop3.setStyleSheet("color: #e0c080;")
         ligne_copie_serveur.addWidget(lbl_note_pop3)
         widget_copie_serveur.setVisible(False)
 
-        form.addRow("Nom :", champ_nom)
-        form.addRow("Adresse email :", champ_adresse)
-        form.addRow("Mot de passe :", champ_mdp)
+        form.addRow(_T('Nom :'), champ_nom)
+        form.addRow(_T('Adresse email :'), champ_adresse)
+        form.addRow(_T('Mot de passe :'), champ_mdp)
         form.addRow("", ligne_ms)
-        form.addRow("Type de compte :", combo_protocole)
+        form.addRow(_T('Type de compte :'), combo_protocole)
         form.addRow(lbl_serveur_entrant, ligne_imap)
-        form.addRow("Serveur SMTP :", ligne_smtp)
+        form.addRow(_T('Serveur SMTP :'), ligne_smtp)
         form.addRow(widget_copie_serveur)
         # NON LUS de ce compte, au-dessus de ses dossiers [NON-LUS-COMPTE]
         # (12/12/2026, demandé compte par compte) : enregistré dès le clic
         # pour le compte sélectionné dans la liste
         from PySide6.QtWidgets import QCheckBox
-        case_non_lus_compte = QCheckBox("Afficher NON LUS pour ce compte "
-                                        "(ses non lus, au-dessus de ses dossiers)")
+        case_non_lus_compte = QCheckBox(_T('Afficher NON LUS pour ce compte (ses non lus, au-dessus de ses dossiers)'
+))
         case_non_lus_compte.setChecked(True)
         case_non_lus_compte.setEnabled(False)   # tant qu'aucun compte n'est sélectionné
         case_non_lus_compte.setMinimumHeight(case_non_lus_compte.sizeHint().height())
@@ -61196,7 +61234,7 @@ __JS_TRADUCTION__
                     if PRESETS_POP3[fournisseur] or not garder_saisie:
                         champ_imap.setText(PRESETS_POP3[fournisseur])
                     champ_port_imap.setText("995")
-                elif fournisseur == "Autre (manuel)" and champ_port_imap.text().strip() in ("", "993"):
+                elif fournisseur == _TE('Autre (manuel)') and champ_port_imap.text().strip() in ("", "993"):
                     champ_port_imap.setText("995")
             elif p:
                 imap_h = p["imap_host"] if p["imap_host"] != "127.0.0.1" else ""
@@ -61214,8 +61252,8 @@ __JS_TRADUCTION__
                 combo_protocole.setCurrentIndex(0)
                 combo_protocole.blockSignals(False)
             combo_protocole.setEnabled(not sans_pop3)
-            combo_protocole.setToolTip(f"{fournisseur} ne propose pas le POP3." if sans_pop3 else "")
-            lbl_serveur_entrant.setText("Serveur POP3 :" if _est_pop3() else "Serveur IMAP :")
+            combo_protocole.setToolTip(_TF('{0} ne propose pas le POP3.', (fournisseur)) if sans_pop3 else "")
+            lbl_serveur_entrant.setText(_T('Serveur POP3 :') if _est_pop3() else _T('Serveur IMAP :'))
             champ_port_imap.setPlaceholderText("995" if _est_pop3() else "993")
             widget_copie_serveur.setVisible(_est_pop3())
 
@@ -61261,7 +61299,7 @@ __JS_TRADUCTION__
                 _regler_copie_serveur(c.get("pop3_garder_jours", -1))
                 ssl = c.get("ssl_direct", False)
                 if not ssl:
-                    combo_fournisseur.setCurrentText("Autre (manuel)")  # ancien stunnel (Windows 7)
+                    combo_fournisseur.setCurrentText(_T('Autre (manuel)'))  # ancien stunnel (Windows 7)
                 else:
                     imap_h = c.get("pop3_host" if est_pop3 else "imap_host", "")
                     if "o2switch" in imap_h:
@@ -61289,7 +61327,7 @@ __JS_TRADUCTION__
                         combo_fournisseur.setCurrentText(
                             "Caramail" if "caramail" in c.get("adresse", "").lower() else "GMX")
                     else:
-                        combo_fournisseur.setCurrentText("Autre (manuel)")
+                        combo_fournisseur.setCurrentText(_T('Autre (manuel)'))
                 combo_fournisseur.blockSignals(False)
                 champ_nom.setText(c.get("nom", ""))
                 champ_adresse.setText(c.get("adresse", ""))
@@ -61328,8 +61366,8 @@ __JS_TRADUCTION__
             self._appliquer_affichage_non_lus_par_compte()
             nom = charger_noms_comptes().get(c.get("adresse", ""), c.get("nom", "").split(" - ")[0])
             lbl_statut_comptes.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
-            lbl_statut_comptes.setText(f"NON LUS affiché pour {nom}." if coche
-                                       else f"NON LUS masqué pour {nom}.")
+            lbl_statut_comptes.setText(_TF('NON LUS affiché pour {0}.', (nom)) if coche
+                                       else _TF('NON LUS masqué pour {0}.', (nom)))
         case_non_lus_compte.toggled.connect(_changer_non_lus_compte)
 
         def _reinitialiser_formulaire():
@@ -61361,22 +61399,22 @@ __JS_TRADUCTION__
 
         # Boutons
         layout_btn = QHBoxLayout()
-        btn_ajouter   = QPushButton(" Ajouter ")
-        btn_modifier  = QPushButton(" Valider modification ")
-        btn_supprimer = QPushButton(" Supprimer ")
-        btn_vider_cache = QPushButton(" Vider le cache HTML ")
+        btn_ajouter   = QPushButton(_T(' Ajouter '))
+        btn_modifier  = QPushButton(_T(' Valider modification '))
+        btn_supprimer = QPushButton(_T(' Supprimer '))
+        btn_vider_cache = QPushButton(_T(' Vider le cache HTML '))
         # Infobulle reformulée (16/10/2026) pour l'utilisateur : l'ancienne
         # parlait de « fichiers .html », de « .eml » et du correctif du
         # 27/07/2026 (images embarquées en pleine résolution)
         btn_vider_cache.setToolTip(
-            "COURRIER garde une page d'affichage toute prête pour chaque mail\n"
-            "déjà ouvert, afin de le réafficher instantanément. Ce bouton supprime\n"
-            "ces pages pour le compte sélectionné (vos mails, eux, sont conservés) :\n"
-            "seules celles des mails que vous rouvrez sont recréées, et la place\n"
-            "occupée par toutes les autres est récupérée."
+            _T("COURRIER garde une page d'affichage toute prête pour chaque mail\ndéjà ouvert, afin de le réafficher instantanément. Ce bouton supprime\nces pages pour le compte sélectionné (vos mails, eux, sont conservés) :\nseules celles des mails que vous rouvrez sont recréées, et la place\noccupée par toutes les autres est récupérée."
+
+
+
+)
         )
-        btn_fermer    = QPushButton(" Fermer ")
-        btn_verif_complete = QPushButton(" Mise à jour des comptes ")
+        btn_fermer    = QPushButton(_T(' Fermer '))
+        btn_verif_complete = QPushButton(_T(' Mise à jour des comptes '))
         # Ordre des lignes inversé (10/08/2026, demandé par l'utilisateur,
         # dans la même logique d'harmonisation que le bouton Fermer
         # ci-dessous) : "Mise à jour des comptes" au-dessus de la ligne
@@ -61421,14 +61459,14 @@ __JS_TRADUCTION__
         # Export vers COURRIER ADRIEN ANDROID (29/10/2026, demandé) : bouton
         # long, sur toute la largeur, au titre explicite, collé à la ligne
         # Ajouter/Valider/Supprimer (au-dessus de la ligne de statut)
-        btn_export_android = QPushButton("Synchro vers COURRIER ADRIEN ANDROID (comptes, spams, sons, macros, RSS to Email, modèles, TÂCHES, NOTES)")
+        btn_export_android = QPushButton(_T('Synchro vers COURRIER ADRIEN ANDROID (comptes, spams, sons, macros, RSS to Email, modèles, TÂCHES, NOTES)'))
         btn_export_android.setStyleSheet(STYLE_BOUTON)
         btn_export_android.clicked.connect(lambda: self._exporter_comptes_android(dlg))
         # (21/11/2026, demandé : ajouté plus bas, sous la ligne d'import)
         # Import depuis d'autres logiciels (02/11/2026, demandé)
         ligne_import = QHBoxLayout()
         ligne_import.setSpacing(6)
-        ligne_import.addWidget(QLabel("Importer les comptes de :"))
+        ligne_import.addWidget(QLabel(_T('Importer les comptes de :')))
         for logiciel in ("Thunderbird", "Foxmail", "Outlook"):
             btn_import = QPushButton(logiciel)
             btn_import.setStyleSheet(STYLE_BOUTON)
@@ -61442,16 +61480,16 @@ __JS_TRADUCTION__
         from PySide6.QtGui import QIntValidator
         ligne_defilement = QHBoxLayout()
         ligne_defilement.setSpacing(6)
-        ligne_defilement.addWidget(QLabel("Défilement des comptes à partir de :"))
+        ligne_defilement.addWidget(QLabel(_T('Défilement des comptes à partir de :')))
         champ_defilement = QLineEdit()
         champ_defilement.setValidator(QIntValidator(0, 999, champ_defilement))
         n_defilement = charger_defilement_comptes()
         champ_defilement.setText("" if n_defilement is None else str(n_defilement))
         champ_defilement.setFixedWidth(80)
         champ_defilement.setToolTip(
-            "Vide : tous les comptes sont affichés à gauche, sans défilement.\n"
-            "Un nombre (4 au minimum) : autant de comptes restent affichés,\n"
-            "et une barre de défilement permet de voir les suivants.")
+            _T('Vide : tous les comptes sont affichés à gauche, sans défilement.\nUn nombre (4 au minimum) : autant de comptes restent affichés,\net une barre de défilement permet de voir les suivants.'
+
+))
         ligne_defilement.addWidget(champ_defilement)
         ligne_defilement.addStretch(1)
 
@@ -61465,30 +61503,30 @@ __JS_TRADUCTION__
                     ancien = charger_defilement_comptes()
                     champ_defilement.setText("" if ancien is None else str(ancien))
                     lbl_statut_comptes.setStyleSheet("color: #ff8080; font-family: Verdana; font-size: 11px;")
-                    lbl_statut_comptes.setText("Défilement : 4 comptes affichés au minimum.")
+                    lbl_statut_comptes.setText(_T('Défilement : 4 comptes affichés au minimum.'))
                     return
             if n == charger_defilement_comptes():
                 return
             sauver_defilement_comptes(n)
             self._ajuster_hauteur_liste_comptes()
             lbl_statut_comptes.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
-            lbl_statut_comptes.setText("Défilement : tous les comptes affichés." if n is None
-                                       else f"Défilement : {n} comptes affichés, les suivants par la barre.")
+            lbl_statut_comptes.setText(_T('Défilement : tous les comptes affichés.') if n is None
+                                       else _TF('Défilement : {0} comptes affichés, les suivants par la barre.', (n)))
         champ_defilement.editingFinished.connect(_changer_defilement)
         # Petit bouton OK rouge (03/12/2026, demandé) : valider sans avoir
         # à quitter la case
         btn_ok_defilement = QPushButton("OK")
         btn_ok_defilement.setStyleSheet(STYLE_BOUTON)
         btn_ok_defilement.setFixedWidth(50)
-        btn_ok_defilement.setToolTip("Appliquer le réglage de défilement")
+        btn_ok_defilement.setToolTip(_T('Appliquer le réglage de défilement'))
         btn_ok_defilement.clicked.connect(_changer_defilement)
         ligne_defilement.insertWidget(ligne_defilement.count() - 1, btn_ok_defilement)
         layout.addLayout(ligne_defilement)
         # Boîte NON LUS en tête de la liste des comptes : afficher ou non
         # (09/12/2026, demandé) [NON-LUS-UNIFIE]
         from PySide6.QtWidgets import QCheckBox
-        case_non_lus = QCheckBox("Afficher la boîte NON LUS (les non lus de tous les comptes, "
-                                 "en tête de la liste des comptes)")
+        case_non_lus = QCheckBox(_T('Afficher la boîte NON LUS (les non lus de tous les comptes, en tête de la liste des comptes)'
+))
         case_non_lus.setChecked(charger_afficher_boite_non_lus())
         case_non_lus.setMinimumHeight(case_non_lus.sizeHint().height())
 
@@ -61496,7 +61534,7 @@ __JS_TRADUCTION__
             sauver_afficher_boite_non_lus(coche)
             self._appliquer_affichage_boite_non_lus()
             lbl_statut_comptes.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
-            lbl_statut_comptes.setText("Boîte NON LUS affichée." if coche else "Boîte NON LUS masquée.")
+            lbl_statut_comptes.setText(_T('Boîte NON LUS affichée.') if coche else _T('Boîte NON LUS masquée.'))
         case_non_lus.toggled.connect(_changer_boite_non_lus)
         layout.addWidget(case_non_lus)
         layout.addWidget(btn_export_android)
@@ -61585,14 +61623,14 @@ __JS_TRADUCTION__
             if not c:
                 lbl_statut_comptes.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
                 if combo_fournisseur.currentText() == "Outlook / Hotmail":
-                    lbl_statut_comptes.setText("Nom et adresse obligatoires, et connexion Microsoft Graph requise (bouton ci-dessus).")
+                    lbl_statut_comptes.setText(_T('Nom et adresse obligatoires, et connexion Microsoft Graph requise (bouton ci-dessus).'))
                 else:
-                    lbl_statut_comptes.setText("Nom, adresse, mot de passe et serveurs de réception / SMTP sont obligatoires.")
+                    lbl_statut_comptes.setText(_T('Nom, adresse, mot de passe et serveurs de réception / SMTP sont obligatoires.'))
                 return
             # Protection contre les doublons
             if any(x["adresse"].lower() == c["adresse"].lower() for x in COMPTES):
                 lbl_statut_comptes.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
-                lbl_statut_comptes.setText(f"Ce compte existe déjà : {c['adresse']}")
+                lbl_statut_comptes.setText(_TF('Ce compte existe déjà : {0}', (c['adresse'])))
                 return
             # Compte factice « A CONFIGURER » (version diffusée) retiré dès
             # qu'un vrai compte existe (19/10/2026, demandé : il déroutait
@@ -61611,7 +61649,7 @@ __JS_TRADUCTION__
             self._maj_liste_comptes()
             champ_nom.clear(); champ_adresse.clear(); champ_mdp.clear()
             lbl_statut_comptes.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
-            lbl_statut_comptes.setText(f"Compte ajouté : {c['adresse']}")
+            lbl_statut_comptes.setText(_TF('Compte ajouté : {0}', (c['adresse'])))
             # Comme après une suppression : la fenêtre principale bascule sur
             # le compte restant au lieu de garder l'arborescence du factice.
             if factice_actif and self.liste_comptes.count() > 0:
@@ -61636,9 +61674,9 @@ __JS_TRADUCTION__
                 self._maj_liste_comptes()
                 if factice_actif and self.liste_comptes.count() > 0:
                     self._selectionner_premier_compte()
-            texte = f"Comptes importés : {len(nouveaux)}"
+            texte = _TF('Comptes importés : {0}', (len(nouveaux)))
             if nb_ignores:
-                texte += f" ({nb_ignores} non importé(s), mot de passe ou connexion manquant)"
+                texte += _TF(' ({0} non importé(s), mot de passe ou connexion manquant)', (nb_ignores))
             couleur = "#80c080" if nouveaux else "#e08080"
             lbl_statut_comptes.setStyleSheet(f"color: {couleur}; font-family: Verdana; font-size: 11px;")
             lbl_statut_comptes.setText(texte)
@@ -61647,37 +61685,37 @@ __JS_TRADUCTION__
             row = liste.currentRow()
             if row < 0 or row >= len(COMPTES):
                 lbl_statut_comptes.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
-                lbl_statut_comptes.setText("Sélectionnez d'abord un compte dans la liste.")
+                lbl_statut_comptes.setText(_T("Sélectionnez d'abord un compte dans la liste."))
                 return
             c = _construire_compte()
             if not c:
                 lbl_statut_comptes.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
                 if combo_fournisseur.currentText() == "Outlook / Hotmail":
-                    lbl_statut_comptes.setText("Nom et adresse obligatoires, et connexion Microsoft Graph requise (bouton ci-dessus).")
+                    lbl_statut_comptes.setText(_T('Nom et adresse obligatoires, et connexion Microsoft Graph requise (bouton ci-dessus).'))
                 else:
-                    lbl_statut_comptes.setText("Nom, adresse, mot de passe et serveurs de réception / SMTP sont obligatoires.")
+                    lbl_statut_comptes.setText(_T('Nom, adresse, mot de passe et serveurs de réception / SMTP sont obligatoires.'))
                 return
             # Changement de type IMAP <-> POP3 : le cache de l'ancien type ne
             # correspond plus (autres UID) — refusé, il faut recréer le compte.
             if est_compte_pop3(COMPTES[row]) != est_compte_pop3(c):
                 lbl_statut_comptes.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
-                lbl_statut_comptes.setText("Le type de compte (IMAP / POP3) ne se change pas : "
-                                           "supprimez le compte puis ajoutez-le à nouveau.")
+                lbl_statut_comptes.setText(_T('Le type de compte (IMAP / POP3) ne se change pas : supprimez le compte puis ajoutez-le à nouveau.'
+))
                 return
             COMPTES[row] = c
             sauvegarder_comptes(COMPTES)
             liste.item(row).setText(f"  {c['nom']}  —  {c['adresse']}")
             self._maj_liste_comptes()
             lbl_statut_comptes.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
-            lbl_statut_comptes.setText(f"Compte modifié : {c['adresse']}")
+            lbl_statut_comptes.setText(_TF('Compte modifié : {0}', (c['adresse'])))
 
         def supprimer():
             row = liste.currentRow()
             if row < 0 or row >= len(COMPTES) or len(COMPTES) <= 1:
                 lbl_statut_comptes.setStyleSheet("color: #e08080; font-family: Verdana; font-size: 11px;")
                 lbl_statut_comptes.setText(
-                    "Sélectionnez un compte à supprimer." if row < 0 or row >= len(COMPTES)
-                    else "Impossible de supprimer le dernier compte restant."
+                    _T('Sélectionnez un compte à supprimer.') if row < 0 or row >= len(COMPTES)
+                    else _T('Impossible de supprimer le dernier compte restant.')
                 )
                 return
             adresse_supprimee = COMPTES[row]["adresse"]
@@ -61687,7 +61725,7 @@ __JS_TRADUCTION__
             liste.takeItem(row)
             self._maj_liste_comptes()
             lbl_statut_comptes.setStyleSheet("color: #80c080; font-family: Verdana; font-size: 11px;")
-            lbl_statut_comptes.setText(f"Compte supprimé : {adresse_supprimee}")
+            lbl_statut_comptes.setText(_TF('Compte supprimé : {0}', (adresse_supprimee)))
             # Persistance visuelle ponctuelle corrigée (29/07/2026) : si le
             # compte supprimé était le compte actif, son arborescence de
             # dossiers restait affichée dans la fenêtre principale — elle
@@ -61722,17 +61760,17 @@ __JS_TRADUCTION__
                             pass
                         nb_fichiers += 1
             if nb_fichiers == 0:
-                QMessageBox.information(dlg, "Rien à vider",
-                                         "Aucune page d'affichage gardée pour ce compte : rien à vider.")
+                QMessageBox.information(dlg, _T('Rien à vider'),
+                                         _T("Aucune page d'affichage gardée pour ce compte : rien à vider."))
                 return
             taille_mo = taille_totale / (1024 * 1024)
             rep = QMessageBox.question(
-                dlg, "Vider le cache HTML",
-                f"Supprimer les {nb_fichiers} page(s) d'affichage gardées pour "
-                f"{compte_cible['adresse']} ({taille_mo:.0f} Mo) ?\n\n"
-                "Vos mails sont conservés : seules les pages des mails que "
-                "vous rouvrirez seront recréées, et la place occupée par "
-                "toutes les autres sera récupérée.",
+                dlg, _T('Vider le cache HTML'),
+                _TF("Supprimer les {0} page(s) d'affichage gardées pour {1} ({2} Mo) ?\n\nVos mails sont conservés : seules les pages des mails que vous rouvrirez seront recréées, et la place occupée par toutes les autres sera récupérée.", (nb_fichiers), (compte_cible['adresse']), f"""{taille_mo:.0f}"""
+
+
+
+),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No
             )
@@ -61756,34 +61794,34 @@ __JS_TRADUCTION__
                 self._cache_html_rendu_ordre.clear()
                 self._cle_cache_html_affichee = None
             QMessageBox.information(
-                dlg, "Cache vidé",
-                f"{nb_supprimes} page(s) d'affichage supprimée(s) ({taille_mo:.0f} Mo récupérés)."
+                dlg, _T('Cache vidé'),
+                _TF("{0} page(s) d'affichage supprimée(s) ({1} Mo récupérés).", (nb_supprimes), f"""{taille_mo:.0f}""")
             )
 
         def verifier_tous_les_comptes():
             from PySide6.QtWidgets import QMessageBox
             boite = QMessageBox(dlg)
-            boite.setWindowTitle("Mise à jour des comptes")
+            boite.setWindowTitle(_T('Mise à jour des comptes'))
             boite.setIcon(QMessageBox.Icon.Question)
             boite.setText(
-                "Cette vérification compare le cache local de CHAQUE compte "
-                "et CHAQUE dossier au contenu réel du serveur IMAP : elle "
-                "télécharge les mails manquants localement, et renvoie sur "
-                "le serveur (COURRIER étant la source de vérité) tout mail "
-                "présent en local. Aucun mail n'est supprimé, ni du cache "
-                "local ni du serveur, par cette vérification.\n\n"
-                "Ça peut prendre plusieurs minutes selon le nombre de "
-                "dossiers et de mails — c'est normal, c'est prévu pour ne "
-                "tourner qu'une seule fois.\n\nContinuer ?"
+                _T("Cette vérification compare le cache local de CHAQUE compte et CHAQUE dossier au contenu réel du serveur IMAP : elle télécharge les mails manquants localement, et renvoie sur le serveur (COURRIER étant la source de vérité) tout mail présent en local. Aucun mail n'est supprimé, ni du cache local ni du serveur, par cette vérification.\n\nÇa peut prendre plusieurs minutes selon le nombre de dossiers et de mails — c'est normal, c'est prévu pour ne tourner qu'une seule fois.\n\nContinuer ?"
+
+
+
+
+
+
+
+)
             )
-            btn_oui = boite.addButton("Oui", QMessageBox.ButtonRole.YesRole)
-            btn_non = boite.addButton("Non", QMessageBox.ButtonRole.NoRole)
+            btn_oui = boite.addButton(_T('Oui'), QMessageBox.ButtonRole.YesRole)
+            btn_non = boite.addButton(_T('Non'), QMessageBox.ButtonRole.NoRole)
             boite.setDefaultButton(btn_non)
             boite.exec()
             if boite.clickedButton() != btn_oui:
                 return
             btn_verif_complete.setEnabled(False)
-            btn_verif_complete.setText(" 🔄 Vérification en cours… ")
+            btn_verif_complete.setText(_T(' 🔄 Vérification en cours… '))
             print("[VERIF-COMPLETE] Démarrage de la vérification complète de tous les comptes")
             verif = SynchroniseurCache(list(COMPTES), {}, mode_strict=True)
             if not hasattr(self, '_verifications_completes_en_cours'):
@@ -61803,11 +61841,11 @@ __JS_TRADUCTION__
                     self._verifications_completes_en_cours.remove(verif)
                 try:
                     btn_verif_complete.setEnabled(True)
-                    btn_verif_complete.setText(" Mise à jour des comptes ")
+                    btn_verif_complete.setText(_T(' Mise à jour des comptes '))
                     QMessageBox.information(
-                        dlg, "Vérification terminée",
-                        "Tous les comptes ont été vérifiés et resynchronisés avec "
-                        "les contenus réels de Courrier et du serveur."
+                        dlg, _T('Vérification terminée'),
+                        _T('Tous les comptes ont été vérifiés et resynchronisés avec les contenus réels de Courrier et du serveur.'
+)
                     )
                 except RuntimeError:
                     pass  # le dialogue a été fermé entre-temps
@@ -61844,7 +61882,7 @@ __JS_TRADUCTION__
     def _importer_comptes(self, parent, logiciel, ajouter_comptes):
         from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QListWidget, QListWidgetItem,
                                         QLabel, QMessageBox, QInputDialog)
-        de_logiciel = "d'Outlook" if logiciel == "Outlook" else f"de {logiciel}"
+        de_logiciel = _T("d'Outlook") if logiciel == "Outlook" else _TF('de {0}', (logiciel))
         mot_de_passe = ""
         while True:
             try:
@@ -61858,8 +61896,8 @@ __JS_TRADUCTION__
             except MotDePassePrincipalRequis:
                 saisie, ok = QInputDialog.getText(
                     parent, "Thunderbird",
-                    "Thunderbird est protégé par un mot de passe principal.\n"
-                    "Saisissez-le pour importer vos comptes :",
+                    _T('Thunderbird est protégé par un mot de passe principal.\nSaisissez-le pour importer vos comptes :'
+),
                     QLineEdit.EchoMode.Password)
                 if not ok:
                     return
@@ -61867,20 +61905,20 @@ __JS_TRADUCTION__
             except Exception as e:
                 print(f"[IMPORT] Lecture {logiciel} impossible : {type(e).__name__} : {e}")
                 QMessageBox.warning(parent, logiciel,
-                                    f"Impossible de lire les comptes {de_logiciel} :\n{e}")
+                                    _TF('Impossible de lire les comptes {0} :\n{1}', (de_logiciel), (e)))
                 return
         if not entrees:
             QMessageBox.information(parent, logiciel,
-                                    f"Aucun compte de messagerie {logiciel} trouvé sur cet ordinateur.")
+                                    _TF('Aucun compte de messagerie {0} trouvé sur cet ordinateur.', (logiciel)))
             return
 
         fen = QDialog(parent)
-        fen.setWindowTitle(f"IMPORTER LES COMPTES {de_logiciel.upper()}")
+        fen.setWindowTitle(_TF('IMPORTER LES COMPTES {0}', (de_logiciel.upper())))
         fen.setMinimumWidth(620)
         lay = QVBoxLayout(fen)
         lay.setContentsMargins(15, 15, 15, 15)
         lay.setSpacing(10)
-        lbl = QLabel(f"Cochez les comptes à ajouter à COURRIER ADRIEN. {logiciel} n'est pas modifié.")
+        lbl = QLabel(_TF("Cochez les comptes à ajouter à COURRIER ADRIEN. {0} n'est pas modifié.", (logiciel)))
         lbl.setStyleSheet("color: white;")
         lay.addWidget(lbl)
         liste = QListWidget()
@@ -61888,7 +61926,7 @@ __JS_TRADUCTION__
         for entree in entrees:
             compte = entree["compte"]
             deja_la = compte["adresse"].lower() in adresses_connues
-            note = "déjà dans COURRIER ADRIEN" if deja_la else entree["note"]
+            note = _T('déjà dans COURRIER ADRIEN') if deja_la else entree["note"]
             item = QListWidgetItem(f"  {compte['nom']}  —  {compte['adresse']}  ({note})")
             if deja_la or not entree["importable"]:
                 item.setFlags(Qt.ItemFlag.NoItemFlags)
@@ -61900,8 +61938,8 @@ __JS_TRADUCTION__
         lay.addWidget(liste)
         ligne = QHBoxLayout()
         ligne.addStretch(1)
-        btn_importer = QPushButton(" Importer ")
-        btn_annuler = QPushButton(" Annuler ")
+        btn_importer = QPushButton(_T(' Importer '))
+        btn_annuler = QPushButton(_T(' Annuler '))
         for b in (btn_importer, btn_annuler):
             b.setStyleSheet(STYLE_BOUTON)
             ligne.addWidget(b)
@@ -61923,11 +61961,11 @@ __JS_TRADUCTION__
                     nb_ignores += 1
                     continue
             elif not compte["mdp"]:
-                conseil = ("\nGmail demande un mot de passe d'application, voir le mode d'emploi."
+                conseil = (_T("\nGmail demande un mot de passe d'application, voir le mode d'emploi.")
                            if "gmail" in (compte.get("imap_host") or compte.get("pop3_host") or "").lower() else "")
                 saisie, ok = QInputDialog.getText(
-                    parent, "Mot de passe",
-                    f"Mot de passe de {compte['adresse']} :{conseil}",
+                    parent, _T('Mot de passe'),
+                    _TF('Mot de passe de {0} :{1}', (compte['adresse']), (conseil)),
                     QLineEdit.EchoMode.Password)
                 if not ok or not saisie.strip():
                     nb_ignores += 1
@@ -61957,7 +61995,7 @@ __JS_TRADUCTION__
         # Avant la toute première copie, le téléphone n'a pas le secret de la synchro : tout est copié.
         confirme = bool(_lire_synchro_telephone().get("confirme"))
         dlg = QDialog(parent)
-        dlg.setWindowTitle("Synchro vers COURRIER ADRIEN ANDROID")
+        dlg.setWindowTitle(_T('Synchro vers COURRIER ADRIEN ANDROID'))
         dlg.setMinimumWidth(560)
         dlg.setStyleSheet("""
             QDialog, QWidget { background-color: #2a2a2a; color: white; font-family: Verdana; font-size: 11px; }
@@ -61977,29 +62015,29 @@ __JS_TRADUCTION__
         # 04/11/2026 (texte de l'utilisateur) : seuls les mots de passe vont de coffre à coffre,
         # donc la phrase n'en parle que si des comptes peuvent être copiés
         explication = QLabel(
-            ("Ce que vous cochez est synchronisé avec le téléphone (dans les deux sens, sauf les sons), "
-             "par la liaison Wi-Fi ou câble." if confirme else
-             "Première fois : ce que vous cochez est copié sur le téléphone, par la liaison Wi-Fi ou câble. "
-             "Ensuite, ce sera une synchro dans les deux sens.")
-            + ("" if seulement else " Les comptes sont copiés, leurs mots de passe directement de coffre à coffre."))
+            (_T('Ce que vous cochez est synchronisé avec le téléphone (dans les deux sens, sauf les sons), par la liaison Wi-Fi ou câble.'
+) if confirme else
+             _T('Première fois : ce que vous cochez est copié sur le téléphone, par la liaison Wi-Fi ou câble. Ensuite, ce sera une synchro dans les deux sens.'
+))
+            + ("" if seulement else _T(' Les comptes sont copiés, leurs mots de passe directement de coffre à coffre.')))
         explication.setWordWrap(True)
         explication.setStyleSheet("color: #e0c080;")
         layout.addWidget(explication)
 
         # À copier (02/11/2026) : tout par défaut, ou la seule partie demandée
         ligne_quoi = QHBoxLayout()
-        lbl_quoi = QLabel("À synchroniser :" if confirme else "À copier :")
+        lbl_quoi = QLabel(_T('À synchroniser :') if confirme else _T('À copier :'))
         lbl_quoi.setStyleSheet("font-weight: bold;")
         ligne_quoi.addWidget(lbl_quoi)
-        case_comptes = QCheckBox("Comptes")
+        case_comptes = QCheckBox(_T('Comptes'))
         case_macros = QCheckBox("Macros")
-        case_sons = QCheckBox("Sons")
-        case_modeles = QCheckBox("Modèles")
-        case_spam = QCheckBox("Spams")
+        case_sons = QCheckBox(_T('Sons'))
+        case_modeles = QCheckBox(_T('Modèles'))
+        case_spam = QCheckBox(_T('Spams'))
         case_rss = QCheckBox("RSS to Email")
-        case_todo = QCheckBox("TÂCHES")   # 18/11/2026 : synchro seulement (pas dans la copie) ; 14/12/2026 : TODO → TÂCHES
+        case_todo = QCheckBox(_T('TÂCHES'))   # 18/11/2026 : synchro seulement (pas dans la copie) ; 14/12/2026 : TODO → TÂCHES
         case_notes = QCheckBox("NOTES")   # [NOTES-SYNCHRO] 14/12/2026 : synchro seulement, comme les TÂCHES
-        case_agenda = QCheckBox("AGENDA")   # [AGENDA-SYNCHRO] 15/12/2026
+        case_agenda = QCheckBox(_T('AGENDA'))   # [AGENDA-SYNCHRO] 15/12/2026
         # ordre demandé le 18/11/2026 : comptes, spams, sons, macros, RSS to Email, modèles, TODO
         for cle, case in (("comptes", case_comptes), ("spam", case_spam), ("sons", case_sons), ("macros", case_macros),
                           ("rss", case_rss), ("modeles", case_modeles), ("todo", case_todo), ("notes", case_notes),
@@ -62015,7 +62053,7 @@ __JS_TRADUCTION__
         ligne_quoi.addStretch(1)
         layout.addLayout(ligne_quoi)
 
-        titre = QLabel("Comptes à envoyer :")
+        titre = QLabel(_T('Comptes à envoyer :'))
         titre.setStyleSheet("font-weight: bold;")
         layout.addWidget(titre)
         zone = QScrollArea()
@@ -62035,8 +62073,8 @@ __JS_TRADUCTION__
         zone.setMinimumHeight(min(320, 30 * len(comptes) + 16))
         layout.addWidget(zone)
         ligne_tout = QHBoxLayout()
-        btn_tout = QPushButton("Tout sélectionner")
-        btn_rien = QPushButton("Tout désélectionner")
+        btn_tout = QPushButton(_T('Tout sélectionner'))
+        btn_rien = QPushButton(_T('Tout désélectionner'))
         for b, v in ((btn_tout, True), (btn_rien, False)):
             b.setStyleSheet(STYLE_BOUTON)
             b.clicked.connect(lambda _=False, v=v: [k.setChecked(v) for k, _c in cases])
@@ -62044,8 +62082,8 @@ __JS_TRADUCTION__
         ligne_tout.addStretch(1)
         layout.addLayout(ligne_tout)
 
-        choix_avec = QRadioButton("Avec les mots de passe")
-        choix_sans = QRadioButton("Sans les mots de passe. Ce sera à vous de les saisir sur le téléphone, compte par compte.")
+        choix_avec = QRadioButton(_T('Avec les mots de passe'))
+        choix_sans = QRadioButton(_T('Sans les mots de passe. Ce sera à vous de les saisir sur le téléphone, compte par compte.'))
         choix_avec.setChecked(True)
         layout.addWidget(choix_avec)
         layout.addWidget(choix_sans)
@@ -62067,8 +62105,8 @@ __JS_TRADUCTION__
 
         ligne_bas = QHBoxLayout()
         ligne_bas.addStretch(1)
-        btn_envoyer = QPushButton("Synchroniser" if confirme else "Envoyer au téléphone")
-        btn_annuler = QPushButton("Annuler")
+        btn_envoyer = QPushButton(_T('Synchroniser') if confirme else _T('Envoyer au téléphone'))
+        btn_annuler = QPushButton(_T('Annuler'))
         for b in (btn_envoyer, btn_annuler):
             b.setStyleSheet(STYLE_BOUTON)
             ligne_bas.addWidget(b)
@@ -62088,10 +62126,10 @@ __JS_TRADUCTION__
             avec_notes = confirme and case_notes.isChecked()
             avec_agenda = confirme and not case_agenda.isHidden() and case_agenda.isChecked()
             if case_comptes.isChecked() and not choisis:
-                _etat("Cochez au moins un compte, ou décochez Comptes.", "#e08080")
+                _etat(_T('Cochez au moins un compte, ou décochez Comptes.'), "#e08080")
                 return
             if not (choisis or avec_macros or avec_sons or avec_modeles or avec_spam or avec_rss or avec_todo or avec_notes or avec_agenda):
-                _etat("Cochez au moins une chose à synchroniser.", "#e08080")
+                _etat(_T('Cochez au moins une chose à synchroniser.'), "#e08080")
                 return
             avec = bool(choisis) and choix_avec.isChecked()   # mots de passe : seulement avec des comptes
             if choisis and not verifier_code_telephone(dlg):   # le code protège les comptes
@@ -62103,22 +62141,22 @@ __JS_TRADUCTION__
             if confirme:
                 avec_macros = avec_sons = avec_modeles = avec_spam = avec_rss = False
             btn_envoyer.setEnabled(False)
-            _etat("Connexion au téléphone...")
+            _etat(_T('Connexion au téléphone...'))
             bilan_spam, fin_copie, bilan_synchro = {}, {}, {}
             relais_etape = _RelaisTelephone(dlg)
 
             def _attendre_copier(_rien=None):
-                attente_telephone_etape("Sur le téléphone, vérifiez ce qui est reçu et touchez Copier…")
+                attente_telephone_etape(_T('Sur le téléphone, vérifiez ce qui est reçu et touchez Copier…'))
             relais_etape.fini.connect(_attendre_copier)
 
             def _echec():
                 attente_telephone_fermer()
                 btn_envoyer.setEnabled(True)
-                _etat("Téléphone introuvable : rien n'a été envoyé.", "#e08080")
+                _etat(_T("Téléphone introuvable : rien n'a été envoyé."), "#e08080")
 
             def _copier_comptes(serie):
-                _etat("Envoi à l'application du téléphone...")
-                attente_telephone(dlg, "Envoi à l'application du téléphone…")
+                _etat(_T("Envoi à l'application du téléphone..."))
+                attente_telephone(dlg, _T("Envoi à l'application du téléphone…"))
                 self._lancer_fil_export_android(
                     lambda: _envoyer_comptes_android(serie, choisis, avec, macros=avec_macros, sons=avec_sons,
                                                      modeles=avec_modeles, spam=avec_spam, bilan_spam=bilan_spam,
@@ -62129,8 +62167,8 @@ __JS_TRADUCTION__
                 if not a_synchroniser:
                     _copier_comptes(serie)
                     return
-                _etat("Synchro avec COURRIER ADRIEN ANDROID...")
-                attente_telephone(dlg, "Synchro avec COURRIER ADRIEN ANDROID…")
+                _etat(_T('Synchro avec COURRIER ADRIEN ANDROID...'))
+                attente_telephone(dlg, _T('Synchro avec COURRIER ADRIEN ANDROID…'))
 
                 def _synchro_faite(bilan):
                     bilan_synchro["texte"] = bilan
@@ -62151,39 +62189,39 @@ __JS_TRADUCTION__
                 if bilan_synchro.get("texte"):   # 18/11/2026 : la synchro faite avant la copie des comptes
                     _etat(bilan_synchro["texte"].replace("\n\n", "\n"), "#80c080")
                 if resultat is not True:
-                    _etat(f"Envoi impossible : {resultat}", "#e08080")
+                    _etat(_TF('Envoi impossible : {0}', (resultat)), "#e08080")
                     return
                 du_telephone = ""
                 if bilan_spam.get("ajouts") or bilan_spam.get("retraits"):
-                    du_telephone = (f"\n\nReçu du téléphone pour la liste de spam : {bilan_spam.get('ajouts', 0)} "
-                                    f"expéditeur(s) bloqué(s), {bilan_spam.get('retraits', 0)} débloqué(s).")
+                    du_telephone = (_TF('\n\nReçu du téléphone pour la liste de spam : {0} expéditeur(s) bloqué(s), {1} débloqué(s).', (bilan_spam.get('ajouts', 0)), (bilan_spam.get('retraits', 0))
+))
                 mot = fin_copie.get("mot")
                 if mot == "COPIE_OK":   # copie réussie : tout se referme après le OK
-                    avant = (bilan_synchro["texte"] + "\n\nComptes : copie réussie.\n\n") if bilan_synchro.get("texte") else "Copie réussie.\n\n"
+                    avant = (bilan_synchro["texte"] + _T('\n\nComptes : copie réussie.\n\n')) if bilan_synchro.get("texte") else _T('Copie réussie.\n\n')
                     _boite_telephone(dlg, avant + fin_copie.get("texte", "") + du_telephone,
                                      QMessageBox.Information)
                     dlg.accept()
                     return
                 if mot == "COPIE_REFUSEE":
-                    _etat("Copie annulée sur le téléphone : rien n'y a été copié.", "#e08080")
+                    _etat(_T("Copie annulée sur le téléphone : rien n'y a été copié."), "#e08080")
                     return
                 if mot == "COPIE_ECHEC":
-                    _etat("La copie a échoué sur le téléphone : " + fin_copie.get("texte", ""), "#e08080")
+                    _etat(_T('La copie a échoué sur le téléphone : ') + fin_copie.get("texte", ""), "#e08080")
                     return
                 if mot == "ATTENTE_DEPASSEE":
-                    _etat("Le téléphone n'a pas confirmé la copie après 5 minutes. Regardez sur le téléphone ce qui a été copié.", "#e08080")
+                    _etat(_T("Le téléphone n'a pas confirmé la copie après 5 minutes. Regardez sur le téléphone ce qui a été copié."), "#e08080")
                     return
                 # application d'avant la 0.29 : elle ne dit pas si Copier a été touché
                 pluriel = "s" if len(choisis) > 1 else ""
-                parties = ([f"{len(choisis)} compte{pluriel}"] if choisis else []) + \
-                    (["macros"] if avec_macros else []) + (["sons"] if avec_sons else []) + (["modèles"] if avec_modeles else []) + (["liste de spam"] if avec_spam else []) + (["flux RSS"] if avec_rss else [])
+                parties = ([_TF('{0} compte{1}', (len(choisis)), (pluriel))] if choisis else []) + \
+                    ([_T('macros', 'macros')] if avec_macros else []) + ([_T('sons', 'sounds')] if avec_sons else []) + ([_T('modèles')] if avec_modeles else []) + ([_T('liste de spam')] if avec_spam else []) + ([_T('flux RSS')] if avec_rss else [])
                 du_tel = ""
                 if bilan_spam.get("ajouts") or bilan_spam.get("retraits"):
-                    du_tel = (f" Reçu du téléphone pour la liste de spam : {bilan_spam.get('ajouts', 0)} expéditeur(s) "
-                              f"bloqué(s), {bilan_spam.get('retraits', 0)} débloqué(s).")
-                _etat("Envoyé : " + ", ".join(parties) + ". Sur le téléphone, vérifiez ce qui est reçu "
-                      "puis touchez Copier." + du_tel, "#80c080")
-                btn_annuler.setText("Fermer")
+                    du_tel = (_TF(' Reçu du téléphone pour la liste de spam : {0} expéditeur(s) bloqué(s), {1} débloqué(s).', (bilan_spam.get('ajouts', 0)), (bilan_spam.get('retraits', 0))
+))
+                _etat(_T('Envoyé : ') + ", ".join(parties) + _T('. Sur le téléphone, vérifiez ce qui est reçu puis touchez Copier.'
+) + du_tel, "#80c080")
+                btn_annuler.setText(_T('Fermer'))
 
             connecter_telephone(dlg, _connecte, si_echec=_echec)
 
@@ -62210,10 +62248,10 @@ __JS_TRADUCTION__
                 pass   # fenêtre fermée entre-temps
 
         def _connecte(serie):
-            attente_telephone(parent, "Synchro avec COURRIER ADRIEN ANDROID…")
+            attente_telephone(parent, _T('Synchro avec COURRIER ADRIEN ANDROID…'))
             self._lancer_fil_export_android(lambda: _synchro_telephone(serie, quoi), _fin)
 
-        connecter_telephone(parent, _connecte, si_echec=lambda: _fin("Téléphone introuvable : rien n'a changé."))
+        connecter_telephone(parent, _connecte, si_echec=lambda: _fin(_T("Téléphone introuvable : rien n'a changé.")))
 
     def _lancer_fil_export_android(self, travail, suite):
         """travail() dans un fil de fond, puis suite(résultat ou message d'erreur) dans l'interface."""
@@ -62479,7 +62517,7 @@ __JS_TRADUCTION__
         """)
         btn.setFixedHeight(34)
         btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        btn.setToolTip("Déplier le volet des comptes")
+        btn.setToolTip(_T('Déplier le volet des comptes'))
         btn.clicked.connect(lambda: self._basculer_volet_comptes(False))
         lay.addWidget(btn)
         self.btn_deplier_volet = btn
@@ -62767,7 +62805,7 @@ __JS_TRADUCTION__
                     )
         if au_moins_un_trouve:
             menu.addSeparator()
-        menu.addAction("Navigateur par défaut de Windows").triggered.connect(
+        menu.addAction(_T('Navigateur par défaut de Windows')).triggered.connect(
             lambda checked=False, u=cible: os.startfile(u)
         )
         if bouton:
@@ -62807,28 +62845,28 @@ __JS_TRADUCTION__
         if schema in PROTOCOLES_LIEN_REFUSES or url_fichier_reseau(url):
             print(f"[SECURITE] Lien dangereux refusé ({schema}:) : {url[:200]}")
             QMessageBox.warning(
-                self, "Lien bloqué",
-                f"Ce lien a été bloqué par sécurité.\n\nIl utilise le protocole « {schema} », "
-                f"connu pour être détourné par des pirates pour lancer des programmes "
-                f"à votre insu.\n\nAdresse : {url[:300]}")
+                self, _T('Lien bloqué'),
+                _TF('Ce lien a été bloqué par sécurité.\n\nIl utilise le protocole « {0} », connu pour être détourné par des pirates pour lancer des programmes à votre insu.\n\nAdresse : {1}', (schema), (url[:300])
+
+))
             return
         self._question_lien_ouverte = True
         try:
             boite = QMessageBox(self)
             boite.setIcon(QMessageBox.Icon.Question)
-            boite.setWindowTitle("Ouvrir un programme ?")
-            boite.setText(f"Ce lien veut ouvrir un programme de votre ordinateur "
-                          f"(protocole « {schema} »).\n\nL'ouvrir ?")
-            boite.setInformativeText(f"Adresse : {url[:300]}{'…' if len(url) > 300 else ''}")
-            oui = boite.addButton("Ouvrir", QMessageBox.ButtonRole.AcceptRole)
-            non = boite.addButton("Annuler", QMessageBox.ButtonRole.RejectRole)
+            boite.setWindowTitle(_T('Ouvrir un programme ?'))
+            boite.setText(_TF("Ce lien veut ouvrir un programme de votre ordinateur (protocole « {0} »).\n\nL'ouvrir ?", (schema)
+))
+            boite.setInformativeText(_TF('Adresse : {0}{1}', (url[:300]), ('…' if len(url) > 300 else '')))
+            oui = boite.addButton(_T('Ouvrir'), QMessageBox.ButtonRole.AcceptRole)
+            non = boite.addButton(_T('Annuler'), QMessageBox.ButtonRole.RejectRole)
             boite.setDefaultButton(non)
             boite.exec()
             if boite.clickedButton() is oui:
                 try:
                     os.startfile(url)
                 except Exception as e:
-                    self.label_statut.setText(f"  Impossible d'ouvrir le lien : {e}")
+                    self.label_statut.setText(_TF("  Impossible d'ouvrir le lien : {0}", (e)))
                     QTimer.singleShot(4000, self._maj_statut)
         finally:
             self._question_lien_ouverte = False
@@ -62881,7 +62919,7 @@ __JS_TRADUCTION__
             if dernier_t is not None:
                 delta_ms = int((maintenant - dernier_t).total_seconds() * 1000)
             self._dernier_changement_focus = maintenant
-            etat = "ACTIVÉ" if actif else "désactivé"
+            etat = _T('ACTIVÉ') if actif else _T('désactivé')
             suffixe = f" (Δ={delta_ms}ms depuis le changement précédent)" if delta_ms is not None else ""
             alerte = " <== FLASH ULTRA-RAPIDE" if (delta_ms is not None and delta_ms < 400) else ""
             print(f"[FOCUS] COURRIER {etat} à {horodatage}{suffixe}{alerte}")
@@ -63109,7 +63147,7 @@ __JS_TRADUCTION__
         sauvegarder_etat_arbre(etat_global)
 
     def on_erreur(self, msg):
-        self.label_statut.setText(f"Erreur : {msg}")
+        self.label_statut.setText(_TF('Erreur : {0}', (msg)))
         self.label_statut.setStyleSheet("color: #ffcccc; font-family: Verdana; font-size: 11px; font-weight: bold;")
 
 
@@ -63260,7 +63298,7 @@ def creer_raccourci_bureau_si_absent():
                         lien.Save()
                         print(f"[RACCOURCI-BUREAU] créé : {chemin}")
                 with open(temoin, "w", encoding="utf-8") as f:
-                    f.write("Raccourci du Bureau déjà proposé : ne pas le recréer.\n")
+                    f.write(_T('Raccourci du Bureau déjà proposé : ne pas le recréer.\n'))
             finally:
                 pythoncom.CoUninitialize()
         except Exception as e:
@@ -63596,7 +63634,9 @@ if __name__ == "__main__":
     # traduction fournie avec PySide6 (aussi embarquée dans la build).
     from PySide6.QtCore import QTranslator, QLibraryInfo, QLocale
     _traduction_qt = QTranslator(app)
-    if _traduction_qt.load(QLocale(QLocale.Language.French), "qtbase", "_",
+    if _LANGUE == "en":
+        QLocale.setDefault(QLocale(QLocale.Language.English, QLocale.Country.UnitedKingdom))
+    if _LANGUE == "fr" and _traduction_qt.load(QLocale(QLocale.Language.French), "qtbase", "_",
                            QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
         app.installTranslator(_traduction_qt)
 
@@ -63881,7 +63921,7 @@ if __name__ == "__main__":
             if largeur_badge and item.state() == type(item).DownloadState.DownloadCompleted:
                 if fenetre._redimensionner_image_enregistree(chemin, largeur_badge):
                     fenetre._statut_temporaire(
-                        f"  Image téléchargée : {os.path.basename(chemin)} (réduite à {largeur_badge} px)")
+                        _TF('  Image téléchargée : {0} (réduite à {1} px)', (os.path.basename(chemin)), (largeur_badge)))
             # Sécurité (03/12/2026, audit) : marque « venu d'Internet » sur
             # tout téléchargement du navigateur intégré, comme pour les PJ —
             # SmartScreen avertit alors avant de lancer un .exe téléchargé.

@@ -2,6 +2,7 @@
 MAILING — Outil d'envoi de newsletter
 Utilise la config SMTP de COURRIER (comptes.json)
 """
+from langue import _T, _TF, _TE, _TV, _TN, _TM, langue as _LANGUE  # [LANGUE] traduire.py
 import sys, os, json, csv, time, smtplib, threading
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -51,7 +52,7 @@ def _cle_secrets_linux():
         import keyring
         cle = keyring.get_password("COURRIER ADRIEN", "cle-chiffrement-secrets")
         if not cle:
-            raise OSError("clé de chiffrement absente du trousseau du système")
+            raise OSError(_T('clé de chiffrement absente du trousseau du système'))
         return cle
     with open(os.path.join(DOSSIER_APP, ".cle_secrets"), encoding="ascii") as f:
         return f.read().strip()
@@ -63,11 +64,11 @@ def _dechiffrer_mdp(valeur):
     import base64, ctypes
     if valeur.startswith("linux1:"):  # [LINUX] chiffré par COURRIER sous Linux
         if sys.platform == "win32":
-            raise OSError("mot de passe chiffré sous Linux : à ressaisir sous Windows")
+            raise OSError(_T('mot de passe chiffré sous Linux : à ressaisir sous Windows'))
         from cryptography.fernet import Fernet
         return Fernet(_cle_secrets_linux()).decrypt(valeur[len("linux1:"):].encode("ascii")).decode("utf-8")
     if sys.platform != "win32":
-        raise OSError("mot de passe chiffré sous Windows : à ressaisir sous Linux")
+        raise OSError(_T('mot de passe chiffré sous Windows : à ressaisir sous Linux'))
 
     class _BLOB(ctypes.Structure):
         _fields_ = [("cbData", ctypes.c_uint32), ("pbData", ctypes.POINTER(ctypes.c_char))]
@@ -80,7 +81,7 @@ def _dechiffrer_mdp(valeur):
     sortie = _BLOB()
     if not ctypes.windll.crypt32.CryptUnprotectData(ctypes.byref(entree), None, ctypes.byref(entropie),
                                                     None, None, 0x1, ctypes.byref(sortie)):
-        raise OSError("DPAPI : déchiffrement impossible")
+        raise OSError(_T('DPAPI : déchiffrement impossible'))
     try:
         return ctypes.string_at(sortie.pbData, sortie.cbData).decode("utf-8")
     finally:
@@ -185,7 +186,7 @@ class ThreadEnvoi(QThread):
                 time.sleep(0.5)
             if self._stop:
                 self._sauvegarder_progression(i)
-                self.signal_fini.emit(f"Arrêté à {i}/{total}. Reprise possible.")
+                self.signal_fini.emit(_TF('Arrêté à {0}/{1}. Reprise possible.', (i), (total)))
                 return
 
             # Connexion et envoi
@@ -218,7 +219,7 @@ class ThreadEnvoi(QThread):
                     time.sleep(1)
                 self.signal_countdown.emit(0)
 
-        self.signal_fini.emit(f"Terminé ! {envoyes}/{total} mails envoyés.")
+        self.signal_fini.emit(_TF('Terminé ! {0}/{1} mails envoyés.', (envoyes), (total)))
 
     def _sauvegarder_progression(self, index):
         try:
@@ -287,7 +288,7 @@ class FenetreMailing(QMainWindow):
 
         # Compte expéditeur
         h_compte = QHBoxLayout()
-        h_compte.addWidget(QLabel("Compte expéditeur :"))
+        h_compte.addWidget(QLabel(_T('Compte expéditeur :')))
         self.combo_compte = QComboBox()
         self.combo_compte.setMinimumWidth(300)
         h_compte.addWidget(self.combo_compte)
@@ -296,17 +297,17 @@ class FenetreMailing(QMainWindow):
 
         # Sujet
         h_sujet = QHBoxLayout()
-        h_sujet.addWidget(QLabel("Sujet :"))
+        h_sujet.addWidget(QLabel(_T('Sujet :')))
         self.champ_sujet = QLineEdit()
-        self.champ_sujet.setPlaceholderText("Objet de la newsletter...")
+        self.champ_sujet.setPlaceholderText(_T('Objet de la newsletter...'))
         h_sujet.addWidget(self.champ_sujet)
         layout.addLayout(h_sujet)
 
         # Fichiers
         h_csv = QHBoxLayout()
-        self.lbl_csv = QLabel("Aucun fichier CSV chargé")
+        self.lbl_csv = QLabel(_T('Aucun fichier CSV chargé'))
         self.lbl_csv.setStyleSheet("color: #888;")
-        btn_csv = QPushButton("CHARGER CSV")
+        btn_csv = QPushButton(_T('CHARGER CSV'))
         btn_csv.clicked.connect(self._charger_csv)
         h_csv.addWidget(btn_csv)
         h_csv.addWidget(self.lbl_csv, 1)
@@ -314,9 +315,9 @@ class FenetreMailing(QMainWindow):
 
         # Destinataires pris dans un dossier du carnet d'adresses (07/10/2026)
         h_carnet = QHBoxLayout()
-        self.lbl_carnet = QLabel("Aucun groupe d'adresses chargé")
+        self.lbl_carnet = QLabel(_T("Aucun groupe d'adresses chargé"))
         self.lbl_carnet.setStyleSheet("color: #888;")
-        btn_carnet = QPushButton("CHARGER GROUPE ADRESSES")
+        btn_carnet = QPushButton(_T('CHARGER GROUPE ADRESSES'))
         btn_carnet.clicked.connect(self._charger_dossier_carnet)
         h_carnet.addWidget(btn_carnet)
         h_carnet.addWidget(self.lbl_carnet, 1)
@@ -324,18 +325,18 @@ class FenetreMailing(QMainWindow):
 
         # Destinataires pris dans un classeur Excel, .xlsx ou .xls (08/10/2026)
         h_excel = QHBoxLayout()
-        self.lbl_excel = QLabel("Aucun classeur Excel chargé")
+        self.lbl_excel = QLabel(_T('Aucun classeur Excel chargé'))
         self.lbl_excel.setStyleSheet("color: #888;")
-        btn_excel = QPushButton("CHARGER EXCEL")
+        btn_excel = QPushButton(_T('CHARGER EXCEL'))
         btn_excel.clicked.connect(self._charger_excel)
         h_excel.addWidget(btn_excel)
         h_excel.addWidget(self.lbl_excel, 1)
         layout.addLayout(h_excel)
 
         h_html = QHBoxLayout()
-        self.lbl_html = QLabel("Aucun fichier HTML chargé")
+        self.lbl_html = QLabel(_T('Aucun fichier HTML chargé'))
         self.lbl_html.setStyleSheet("color: #888;")
-        btn_html = QPushButton("CHARGER HTML")
+        btn_html = QPushButton(_T('CHARGER HTML'))
         btn_html.clicked.connect(self._charger_html)
         h_html.addWidget(btn_html)
         h_html.addWidget(self.lbl_html, 1)
@@ -343,11 +344,11 @@ class FenetreMailing(QMainWindow):
 
         # Intervalle
         h_interval = QHBoxLayout()
-        h_interval.addWidget(QLabel("Intervalle entre envois :"))
+        h_interval.addWidget(QLabel(_T('Intervalle entre envois :')))
         self.spin_intervalle = QSpinBox()
         self.spin_intervalle.setRange(10, 300)
         self.spin_intervalle.setValue(30)
-        self.spin_intervalle.setSuffix(" secondes")
+        self.spin_intervalle.setSuffix(_T(' secondes'))
         self.spin_intervalle.setFixedWidth(130)
         h_interval.addWidget(self.spin_intervalle)
         h_interval.addStretch(1)
@@ -359,7 +360,7 @@ class FenetreMailing(QMainWindow):
         self.progress.setFormat("%v / %m (%p%)")
         layout.addWidget(self.progress)
 
-        self.lbl_statut = QLabel("Prêt.")
+        self.lbl_statut = QLabel(_T('Prêt.'))
         self.lbl_statut.setStyleSheet("color: #aaaaaa; font-style: italic;")
         layout.addWidget(self.lbl_statut)
 
@@ -372,7 +373,7 @@ class FenetreMailing(QMainWindow):
 
         # Boutons d'action
         h_actions = QHBoxLayout()
-        self.btn_lancer = QPushButton("LANCER L'ENVOI")
+        self.btn_lancer = QPushButton(_T("LANCER L'ENVOI"))
         # Jaune clair de COURRIER (blé #F5DEB3, 05/12/2026, demandé) ;
         # grisé comme les autres pendant l'envoi
         self.btn_lancer.setStyleSheet(
@@ -387,11 +388,11 @@ class FenetreMailing(QMainWindow):
         self.btn_pause.setEnabled(False)
         self.btn_pause.clicked.connect(self._pause)
 
-        self.btn_stop = QPushButton("ARRÊTER")
+        self.btn_stop = QPushButton(_T('ARRÊTER'))
         self.btn_stop.setEnabled(False)
         self.btn_stop.clicked.connect(self._stop)
 
-        self.btn_reprendre = QPushButton("REPRENDRE")
+        self.btn_reprendre = QPushButton(_T('REPRENDRE'))
         self.btn_reprendre.clicked.connect(self._reprendre_progression)
         self.btn_reprendre.setEnabled(False)
 
@@ -407,7 +408,7 @@ class FenetreMailing(QMainWindow):
         layout.addWidget(sep2)
 
         # Log
-        log_lbl = QLabel("Journal d'envoi :")
+        log_lbl = QLabel(_T("Journal d'envoi :"))
         log_lbl.setStyleSheet("color: #888; font-size: 10px;")
         layout.addWidget(log_lbl)
         self.log = QTextEdit()
@@ -424,7 +425,7 @@ class FenetreMailing(QMainWindow):
         btn_console.clicked.connect(self._basculer_console)
         h_bas.addWidget(btn_console)
 
-        btn_fermer = QPushButton("FERMER")
+        btn_fermer = QPushButton(_T('FERMER'))
         btn_fermer.clicked.connect(self.close)
         h_bas.addWidget(btn_fermer)
         layout_central.addLayout(h_bas)
@@ -535,7 +536,7 @@ class FenetreMailing(QMainWindow):
 
     def _charger_csv(self):
         chemin, _ = QFileDialog.getOpenFileName(
-            self, "Charger la liste CSV", DOSSIER_APP, "CSV (*.csv *.txt)")
+            self, _T('Charger la liste CSV'), DOSSIER_APP, "CSV (*.csv *.txt)")
         if not chemin:
             return
         emails = []
@@ -546,10 +547,10 @@ class FenetreMailing(QMainWindow):
                     if "@" in email and "." in email:
                         emails.append(email)
         except Exception as e:
-            QMessageBox.critical(self, "Erreur", str(e))
+            QMessageBox.critical(self, _T('Erreur'), str(e))
             return
         self.destinataires = emails
-        self.lbl_csv.setText(f"{len(emails)} adresses chargées — {os.path.basename(chemin)}")
+        self.lbl_csv.setText(_TF('{0} adresses chargées — {1}', (len(emails)), (os.path.basename(chemin))))
         self.lbl_csv.setStyleSheet("color: #80c080;")
         self.progress.setMaximum(len(emails))
         self._reinitialiser_sources(sauf=self.lbl_csv)
@@ -558,9 +559,9 @@ class FenetreMailing(QMainWindow):
         """Une seule source de destinataires à la fois (CSV, dossier ou
         Excel) : la dernière chargée remplace les autres, dont l'étiquette
         revient à "Aucun … chargé"."""
-        for lbl, texte in ((self.lbl_csv, "Aucun fichier CSV chargé"),
-                           (self.lbl_carnet, "Aucun groupe d'adresses chargé"),
-                           (self.lbl_excel, "Aucun classeur Excel chargé")):
+        for lbl, texte in ((self.lbl_csv, _T('Aucun fichier CSV chargé')),
+                           (self.lbl_carnet, _T("Aucun groupe d'adresses chargé")),
+                           (self.lbl_excel, _T('Aucun classeur Excel chargé'))):
             if lbl is not sauf:
                 lbl.setText(texte)
                 lbl.setStyleSheet("color: #888;")
@@ -572,13 +573,13 @@ class FenetreMailing(QMainWindow):
         onglets, on choisit lequel (un export Excel du carnet de COURRIER a
         un onglet par dossier)."""
         chemin, _ = QFileDialog.getOpenFileName(
-            self, "Charger un classeur Excel", DOSSIER_APP, "Classeur Excel (*.xlsx *.xlsm *.xls)")
+            self, _T('Charger un classeur Excel'), DOSSIER_APP, _T('Classeur Excel (*.xlsx *.xlsm *.xls)'))
         if not chemin:
             return
         try:
             feuilles = lire_classeur(chemin)
         except Exception as e:
-            QMessageBox.critical(self, "Erreur", f"Impossible de lire le classeur :\n{e}")
+            QMessageBox.critical(self, _T('Erreur'), _TF('Impossible de lire le classeur :\n{0}', (e)))
             return
         utilisables = []
         for titre, lignes in feuilles:
@@ -599,22 +600,22 @@ class FenetreMailing(QMainWindow):
             if emails:
                 utilisables.append((titre, emails))
         if not utilisables:
-            QMessageBox.warning(self, "Attention", "Aucune adresse email trouvée dans ce classeur.")
+            QMessageBox.warning(self, _T('Attention'), _T('Aucune adresse email trouvée dans ce classeur.'))
             return
         # Onglet récapitulatif d'un export du carnet : proposé en dernier
-        utilisables.sort(key=lambda o: o[0].strip().upper() == "TOUS LES CONTACTS")
+        utilisables.sort(key=lambda o: o[0].strip().upper() == _TE('TOUS LES CONTACTS'))
         if len(utilisables) == 1:
             titre, emails = utilisables[0]
         else:
             libelles = [f"{t}  ({len(e)})" for t, e in utilisables]
             choix, ok = QInputDialog.getItem(
-                self, "Classeur Excel", "Envoyer le mailing aux adresses de l'onglet :",
+                self, _T('Classeur Excel'), _T("Envoyer le mailing aux adresses de l'onglet :"),
                 libelles, 0, False)
             if not ok:
                 return
             titre, emails = utilisables[libelles.index(choix)]
         self.destinataires = emails
-        self.lbl_excel.setText(f"{len(emails)} adresses chargées — {os.path.basename(chemin)}, onglet « {titre} »")
+        self.lbl_excel.setText(_TF('{0} adresses chargées — {1}, onglet « {2} »', (len(emails)), (os.path.basename(chemin)), (titre)))
         self.lbl_excel.setStyleSheet("color: #80c080;")
         self.progress.setMaximum(len(emails))
         self._reinitialiser_sources(sauf=self.lbl_excel)
@@ -629,12 +630,12 @@ class FenetreMailing(QMainWindow):
         dossiers = sorted((d for d in carnet.get("dossiers", []) if nb_par_dossier.get(d)),
                           key=str.casefold)
         if not dossiers:
-            QMessageBox.warning(self, "Attention",
-                "Aucun groupe contenant des adresses dans le carnet.")
+            QMessageBox.warning(self, _T('Attention'),
+                _T('Aucun groupe contenant des adresses dans le carnet.'))
             return
         libelles = [f"{d}  ({nb_par_dossier[d]})" for d in dossiers]
         choix, ok = QInputDialog.getItem(
-            self, "Groupe d'adresses", "Envoyer le mailing au groupe :",
+            self, _T("Groupe d'adresses"), _T('Envoyer le mailing au groupe :'),
             libelles, 0, False)
         if not ok:
             return
@@ -650,25 +651,25 @@ class FenetreMailing(QMainWindow):
                 vus.add(email.lower())
                 emails.append(email)
         if not emails:
-            QMessageBox.warning(self, "Attention",
-                f"Le groupe « {dossier} » ne contient aucune adresse valide.")
+            QMessageBox.warning(self, _T('Attention'),
+                _TF('Le groupe « {0} » ne contient aucune adresse valide.', (dossier)))
             return
         self.destinataires = emails
-        self.lbl_carnet.setText(f"{len(emails)} adresses chargées — groupe « {dossier} »")
+        self.lbl_carnet.setText(_TF('{0} adresses chargées — groupe « {1} »', (len(emails)), (dossier)))
         self.lbl_carnet.setStyleSheet("color: #80c080;")
         self.progress.setMaximum(len(emails))
         self._reinitialiser_sources(sauf=self.lbl_carnet)
 
     def _charger_html(self):
         chemin, _ = QFileDialog.getOpenFileName(
-            self, "Charger le modèle HTML", DOSSIER_APP, "HTML (*.html *.htm)")
+            self, _T('Charger le modèle HTML'), DOSSIER_APP, "HTML (*.html *.htm)")
         if not chemin:
             return
         try:
             with open(chemin, encoding="utf-8") as f:
                 self.corps_html = f.read()
         except Exception as e:
-            QMessageBox.critical(self, "Erreur", str(e))
+            QMessageBox.critical(self, _T('Erreur'), str(e))
             return
         self.lbl_html.setText(f"✓ {os.path.basename(chemin)}")
         self.lbl_html.setStyleSheet("color: #80c080;")
@@ -686,28 +687,28 @@ class FenetreMailing(QMainWindow):
             if index > 0 and index < total:
                 self.btn_reprendre.setEnabled(True)
                 self.btn_reprendre.setToolTip(
-                    f"Reprendre à {index}/{total}\nSujet: {sujet}\nCompte: {compte}")
+                    _TF('Reprendre à {0}/{1}\nSujet: {2}\nCompte: {3}', (index), (total), (sujet), (compte)))
                 self.lbl_statut.setText(
-                    f"⚠ Envoi interrompu à {index}/{total} — cliquez REPRENDRE")
+                    _TF('⚠ Envoi interrompu à {0}/{1} — cliquez REPRENDRE', (index), (total)))
                 self.lbl_statut.setStyleSheet("color: #e08080;")
         except Exception:
             pass
 
     def _lancer(self):
         if not self.destinataires:
-            QMessageBox.warning(self, "Attention",
-                "Chargez d'abord un fichier CSV, un groupe d'adresses ou un classeur Excel.")
+            QMessageBox.warning(self, _T('Attention'),
+                _T("Chargez d'abord un fichier CSV, un groupe d'adresses ou un classeur Excel."))
             return
         if not self.corps_html:
-            QMessageBox.warning(self, "Attention", "Chargez d'abord un fichier HTML.")
+            QMessageBox.warning(self, _T('Attention'), _T("Chargez d'abord un fichier HTML."))
             return
         sujet = self.champ_sujet.text().strip()
         if not sujet:
-            QMessageBox.warning(self, "Attention", "Entrez le sujet du mail.")
+            QMessageBox.warning(self, _T('Attention'), _T('Entrez le sujet du mail.'))
             return
         compte = self.combo_compte.currentData()
         if not compte:
-            QMessageBox.warning(self, "Attention", "Sélectionnez un compte expéditeur.")
+            QMessageBox.warning(self, _T('Attention'), _T('Sélectionnez un compte expéditeur.'))
             return
         self._demarrer_envoi(compte, self.destinataires, sujet, self.corps_html, 0)
 
@@ -719,16 +720,16 @@ class FenetreMailing(QMainWindow):
             return
         index = prog.get("index", 0)
         if not self.destinataires:
-            QMessageBox.warning(self, "Attention",
-                "Rechargez la même liste (CSV, groupe d'adresses ou classeur Excel) pour reprendre.")
+            QMessageBox.warning(self, _T('Attention'),
+                _T("Rechargez la même liste (CSV, groupe d'adresses ou classeur Excel) pour reprendre."))
             return
         if not self.corps_html:
-            QMessageBox.warning(self, "Attention",
-                "Rechargez le même fichier HTML pour reprendre.")
+            QMessageBox.warning(self, _T('Attention'),
+                _T('Rechargez le même fichier HTML pour reprendre.'))
             return
         sujet = prog.get("sujet", self.champ_sujet.text().strip())
         compte = self.combo_compte.currentData()
-        self.log.append(f"\n--- Reprise à partir de {index}/{len(self.destinataires)} ---")
+        self.log.append(_TF('\n--- Reprise à partir de {0}/{1} ---', (index), (len(self.destinataires))))
         self._demarrer_envoi(compte, self.destinataires, sujet, self.corps_html, index)
 
     def _demarrer_envoi(self, compte, destinataires, sujet, corps_html, index_debut):
@@ -744,7 +745,7 @@ class FenetreMailing(QMainWindow):
         self.btn_pause.setEnabled(True)
         self.btn_stop.setEnabled(True)
         self.btn_reprendre.setEnabled(False)
-        self.lbl_statut.setText("Envoi en cours...")
+        self.lbl_statut.setText(_T('Envoi en cours...'))
         self.lbl_statut.setStyleSheet("color: #80c080;")
 
     def _pause(self):
@@ -753,11 +754,11 @@ class FenetreMailing(QMainWindow):
         if self.thread_envoi._pause:
             self.thread_envoi.reprendre()
             self.btn_pause.setText("PAUSE")
-            self.lbl_statut.setText("Envoi en cours...")
+            self.lbl_statut.setText(_T('Envoi en cours...'))
         else:
             self.thread_envoi.pause()
-            self.btn_pause.setText("REPRENDRE")
-            self.lbl_statut.setText("En pause.")
+            self.btn_pause.setText(_T('REPRENDRE'))
+            self.lbl_statut.setText(_T('En pause.'))
 
     def _stop(self):
         if self.thread_envoi:
@@ -773,9 +774,9 @@ class FenetreMailing(QMainWindow):
     def _on_progress(self, envoyes, total):
         self.progress.setValue(envoyes)
         self.lbl_statut.setText(
-            f"Envoi en cours : {envoyes}/{total} "
-            f"— {envoyes/total*100:.1f}% "
-            f"— reste ~{int((total-envoyes)*self.spin_intervalle.value()/60)} min")
+            _TF('Envoi en cours : {0}/{1} — {2}% — reste ~{3} min', (envoyes), (total), f"""{envoyes/total*100:.1f}""", (int((total-envoyes)*self.spin_intervalle.value()/60))
+
+))
 
     def _on_fini(self, msg):
         self.lbl_statut.setText(msg)
@@ -786,18 +787,18 @@ class FenetreMailing(QMainWindow):
         self.log.append(f"\n✅ {msg}")
         self._effacer_countdown()
         # Supprimer progression si terminé
-        if "Terminé" in msg:
+        if _T('Terminé') in msg:
             try: os.remove(FICHIER_PROGRESSION)
             except Exception: pass
 
     def _on_countdown(self, sec):
         if sec > 0:
-            self.lbl_countdown.setText(f"Prochain envoi dans {sec}s")
+            self.lbl_countdown.setText(_TF('Prochain envoi dans {0}s', (sec)))
         else:
-            self.lbl_countdown.setText("Envoi en cours...")
+            self.lbl_countdown.setText(_T('Envoi en cours...'))
 
     def _effacer_countdown(self):
-        self.lbl_countdown.setText("✅ Envoi terminé !")
+        self.lbl_countdown.setText(_T('✅ Envoi terminé !'))
         self.lbl_countdown.setStyleSheet(
             "color: #80c080; font-size: 18px; font-weight: bold; qproperty-alignment: AlignCenter;")
 

@@ -1,0 +1,118 @@
+COURRIER
+========
+
+COURRIER is a multi-account email client (IMAP / Outlook), in English and in
+French.
+Please report any problem to adrienmel@gmail.com
+After a crash, attach if possible the files journal.txt and
+crash_traceback.txt from the folder %LOCALAPPDATA%\COURRIER (see YOUR DATA).
+
+INSTALLATION
+  Requires Windows 10 or 11, 64-bit.
+  1. Install COURRIER in C:\COURRIER: create this folder and extract the whole
+     zip into it. The program is then
+     C:\COURRIER\COURRIER ADRIEN\COURRIER ADRIEN.exe
+     Do not move COURRIER ADRIEN.exe on its own: it needs the _internal folder.
+  2. Double-click COURRIER ADRIEN.exe. On the first start, a
+     "COURRIER ADRIEN" shortcut is placed on the Desktop: use it from then on.
+     For the taskbar: with COURRIER open, right-click its icon in the taskbar,
+     then "Pin to taskbar".
+     Important: extract the zip (right-click > "Extract All..."), do not start
+     COURRIER from the zip opened like a folder.
+  3. If Windows shows "Windows protected your PC" (SmartScreen): click
+     "More info", then "Run anyway".
+     This message appears because the program is not digitally signed.
+     Some antivirus programs may also report it by mistake: it is a packaged
+     Python program, and nothing is installed on your PC.
+
+LANGUAGE
+  On a first installation, COURRIER is in French if Windows is in French, and
+  in English otherwise. To change it, click FR (or EN) at the bottom right:
+  the new language applies the next time COURRIER starts.
+
+USER GUIDE
+  Open "USER GUIDE COURRIER ADRIEN.html" (in this folder), or click the HELP
+  button at the bottom right of COURRIER.
+
+ANDROID VERSION
+  COURRIER ADRIEN for Android is available free of charge on Google Play:
+  https://play.google.com/store/apps/details?id=fr.courrieradrien.android
+
+FIRST START
+  The ACCOUNTS window opens by itself. Add your email account (choose your
+  provider, enter your address and your password), then delete the
+  "A CONFIGURER" account (it means "to be set up").
+  A Gmail account usually needs an "app password".
+
+PHONE AND TEXT MESSAGES (PHONE and SMS buttons)
+  The PHONE button shows your phone's screen on the PC; the SMS button sends
+  text messages through your phone (on your own plan, one at a time).
+  - ANDROID ONLY: iPhones are not compatible (Apple does not allow a PC to
+    control an iPhone).
+  - Click PHONE: if no phone has been paired yet, COURRIER offers
+    "Pair a phone..." and guides you step by step, without a cable
+    (Android 11 or later, phone and PC on the same Wi-Fi):
+      1. Settings > About phone > Software information: tap "Build number"
+         7 times ("Developer options" then appears in Settings).
+      2. Developer options > Wireless debugging: turn it on, tick
+         "Always allow on this network", then Allow.
+      3. Tap the text "Wireless debugging" > "Pair device with QR code" and
+         scan the QR code shown by COURRIER.
+    After that, one click on PHONE is enough. Android turns Wireless debugging
+    off after a restart: COURRIER can have it turned back on by itself with
+    the free Automate app (it offers this and guides you).
+  - Android 10 or older: turn on USB debugging in Developer options and
+    connect the phone with a USB cable.
+  - The user guide (HELP button) explains all this in detail.
+  - While text messages are being sent, keep the phone on and unlocked:
+    otherwise sending is paused (RESUME button).
+  - Automatic sending was tested with Samsung's Messages app. With another
+    messaging app or a dual-SIM phone, it may not find the Send button: in
+    that case nothing is sent, sending is paused and the log says so.
+  - Carriers may temporarily block a line that sends many text messages in a
+    row: leave enough time between two messages (20 seconds at least).
+
+YOUR DATA
+  Everything is stored only on your PC, in:
+     %LOCALAPPDATA%\COURRIER
+  (paste this path into the address bar of Windows File Explorer).
+  Nothing is sent anywhere other than to your email provider.
+
+UPDATES
+  When it starts, COURRIER checks whether a newer version exists and offers it
+  to you. "Install now" downloads it, then COURRIER closes and restarts by
+  itself, up to date. Your accounts, emails and settings (the folder
+  %LOCALAPPDATA%\COURRIER) are never touched.
+  For this to work, leave COURRIER in C:\COURRIER (see INSTALLATION), not in
+  "Program Files".
+
+UNINSTALLING
+  Delete the extracted folder, then the folder %LOCALAPPDATA%\COURRIER.
+  No registry key is created in normal use.
+
+USING COURRIER ON ANOTHER COMPUTER
+  1. Close COURRIER on both PCs.
+  2. Copy the folder %LOCALAPPDATA%\COURRIER from the old PC.
+  3. On the new PC, install COURRIER in C:\COURRIER (see INSTALLATION), then
+     paste the copied folder into %LOCALAPPDATA% (replacing the COURRIER
+     folder if there is already one).
+  Your accounts, emails and settings are all there. THE ONLY EXCEPTION:
+  passwords, which are encrypted by Windows and can only be read on the PC
+  where they were entered. Enter them again once in ACCOUNTS (account
+  selected, password, Confirm change; for Outlook/Hotmail: Sign in with
+  Microsoft), as well as the Claude key if you use one.
+  The phone (PHONE) must also be paired again with the new PC.
+
+LICENSE
+  PolyForm Noncommercial 1.0.0: noncommercial use only.
+  The full text is available from the ABOUT button of the program.
+  Third-party software: the PHONE button uses scrcpy and its components
+  (FFmpeg, SDL, libusb, adb), redistributed under their own licenses: see
+  _internal\ressources\scrcpy\LICENCES_TIERS.txt.
+  PDF files are displayed with pypdfium2 and PDFium (Apache 2.0 and BSD
+  licenses): see _internal\pypdfium2-*.dist-info\licenses.
+  The built-in browser blocks ads and dangerous sites thanks to the lists of
+  uBlock Origin Lite (uBlock filters, EasyList, EasyPrivacy, Peter Lowe,
+  URLhaus, AdGuard French): separate data files, under their own licenses
+  (GPL v3, CC BY-SA, CC0...), source: github.com/uBlockOrigin/uBOL-home.
+  Details: _internal\ressources\extensions\ublock-lite\SOURCES_ET_LICENCES.txt.

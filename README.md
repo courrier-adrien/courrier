@@ -2,7 +2,9 @@
 
 Client mail multi-comptes pour Windows (IMAP / Outlook), écrit en Python avec PySide6 (Qt).
 
-> *English: COURRIER is a free multi-account email client for Windows (IMAP / Outlook), written in Python / Qt. The interface is in French. Free for non-commercial use.*
+Le logiciel est en français et en anglais (bouton `EN` / `FR` en bas à droite).
+
+> **[English version of this page](README.en.md)**: COURRIER is a free multi-account email client for Windows (IMAP / Outlook), available in English and in French. Free for noncommercial use.
 
 ## Version Android
 
@@ -15,7 +17,7 @@ modèles, flux RSS et liste de spam.
 
 **[Mode d'emploi de la version Android](https://courrier-adrien.github.io/courrier/mode-emploi-android.html)** (le même que dans l'appli : Réglages > Mode d'emploi).
 
-**English:** [Android user guide](https://courrier-adrien.github.io/courrier/mode-emploi-android-en.html) · [Privacy policy](https://courrier-adrien.github.io/courrier/confidentialite-android-en.html). The Android app is available in English and French; COURRIER ADRIEN for Windows is in French only.
+**English:** [Android user guide](https://courrier-adrien.github.io/courrier/mode-emploi-android-en.html) · [Privacy policy](https://courrier-adrien.github.io/courrier/confidentialite-android-en.html). COURRIER ADRIEN for Android and COURRIER ADRIEN for Windows are both available in English and French.
 
 ## Fonctionnalités
 

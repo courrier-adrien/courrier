@@ -9,6 +9,7 @@ laisser un fichier à moitié écrit.
 
 Comme agenda_complet.py, ce fichier n'est pas embarqué par la build.
 """
+from langue import _T, _TF, _TE, _TV, _TN, _TM, langue as _LANGUE  # [LANGUE] traduire.py
 
 import json
 import os
@@ -144,15 +145,15 @@ def titre_affiche(note):
     for ligne in (note.get("texte") or "").splitlines():
         if ligne.strip():
             return ligne.strip()
-    return "(note vide)"
+    return _T('(note vide)')
 
 
 # ── [AGENDA-NOTES-RAPPELS] 15/12/2026 (demandé : « rien n'empêche une note d'avoir un
 # rappel ») : mêmes champs que les tâches (date_heure, periodicite, declenche, vu), absents
 # d'une note sans rappel. « modifie » n'est pas touché : la synchro suit les rappels à part
 # ([NOTES-RAPPELS-SYNCHRO], fusionner_notes de courrier.py). ──
-PERIODICITES = [("Aucune (une seule fois)", "aucune"), ("Tous les jours", "jour"),
-                ("Toutes les semaines", "semaine"), ("Tous les mois", "mois"), ("Tous les ans", "an")]
+PERIODICITES = [(_T('Aucune (une seule fois)'), "aucune"), (_T('Tous les jours'), "jour"),
+                (_T('Toutes les semaines'), "semaine"), (_T('Tous les mois'), "mois"), (_T('Tous les ans'), "an")]
 CHAMPS_RAPPEL = ("date_heure", "periodicite", "declenche", "vu")
 INCHANGE = object()
 
@@ -170,7 +171,7 @@ def texte_rappel(note):
     if r is None:
         return ""
     try:
-        quand = datetime.fromisoformat(r[0]).strftime("%d/%m/%Y à %H.%M")
+        quand = datetime.fromisoformat(r[0]).strftime(_T('%d/%m/%Y à %H.%M'))
     except ValueError:
         return ""
     libelle = {cle: texte for texte, cle in PERIODICITES}.get(r[1], "").lower()
@@ -438,28 +439,28 @@ class FenetreNotes(QDialog):
         self.liste.setItemDelegate(_DelegueNotes(self.liste))
         self.liste.itemClicked.connect(self._clic_liste)
         layout.addWidget(self.liste, 2)
-        layout.addWidget(_bouton("  Supprimer la note sélectionnée  ", self._supprimer_selection))
+        layout.addWidget(_bouton(_T('  Supprimer la note sélectionnée  '), self._supprimer_selection))
         trait = QFrame()
         trait.setFrameShape(QFrame.Shape.HLine)
         trait.setStyleSheet("background-color: #5a5a5a;")
         layout.addWidget(trait)
 
         # [AGENDA-NOTES-RAPPELS] comme TÂCHES ; « Aucun rappel » est coché au départ
-        self.case_sans_rappel = QCheckBox("Aucun rappel")
-        self.case_sans_rappel.setToolTip("Décocher pour être prévenu à la date et à l'heure choisies")
+        self.case_sans_rappel = QCheckBox(_T('Aucun rappel'))
+        self.case_sans_rappel.setToolTip(_T("Décocher pour être prévenu à la date et à l'heure choisies"))
         layout.addWidget(self.case_sans_rappel)
         ligne_rappel = QHBoxLayout()
-        ligne_rappel.addWidget(QLabel("Rappel :"))
+        ligne_rappel.addWidget(QLabel(_T('Rappel :')))
         self.champ_date = QDateEdit()
         self.champ_date.setCalendarPopup(True)
         self.champ_date.setDisplayFormat("dd/MM/yyyy")
         ligne_rappel.addWidget(self.champ_date)
         self.champ_heure = QLineEdit()
         self.champ_heure.setFixedWidth(70)
-        self.champ_heure.setToolTip("Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)")
+        self.champ_heure.setToolTip(_T('Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)'))
         ligne_rappel.addWidget(self.champ_heure)
         ligne_rappel.addSpacing(12)
-        ligne_rappel.addWidget(QLabel("Périodicité :"))
+        ligne_rappel.addWidget(QLabel(_T('Périodicité :')))
         self.combo_periodicite = QComboBox()
         for libelle, cle in PERIODICITES:
             self.combo_periodicite.addItem(libelle, cle)
@@ -469,14 +470,14 @@ class FenetreNotes(QDialog):
         # 16/12/2026 (demandé) : son remonté sous le rappel
         son = lire_son(dossier_app)
         ligne_son = QHBoxLayout()
-        self.case_son = QCheckBox("Son de rappel :")
-        self.case_son.setToolTip("Son du rappel de cette note")
+        self.case_son = QCheckBox(_T('Son de rappel :'))
+        self.case_son.setToolTip(_T('Son du rappel de cette note'))
         ligne_son.addWidget(self.case_son)
         self.champ_son = QLineEdit(son["chemin"])
-        self.champ_son.setPlaceholderText("Aucun fichier sélectionné")
+        self.champ_son.setPlaceholderText(_T('Aucun fichier sélectionné'))
         ligne_son.addWidget(self.champ_son, 1)
-        ligne_son.addWidget(_bouton(" Fichier ", self._choisir_son))
-        ligne_son.addWidget(_bouton(" ▶ ", self._ecouter_son, "Écouter"))
+        ligne_son.addWidget(_bouton(_T(' Fichier '), self._choisir_son))
+        ligne_son.addWidget(_bouton(" ▶ ", self._ecouter_son, _T('Écouter')))
         layout.addLayout(ligne_son)
         self.case_son.clicked.connect(lambda _=False: self._son_change())     # [AGENDA-SON-PAR-RAPPEL]
         self.champ_son.editingFinished.connect(self._son_change)
@@ -486,7 +487,7 @@ class FenetreNotes(QDialog):
             self._outils["saisie_heure_auto"](self.champ_heure)
         self.case_sans_rappel.toggled.connect(self._griser_rappel)
 
-        self.lbl_mode = QLabel("Nouvelle note :")
+        self.lbl_mode = QLabel(_T('Nouvelle note :'))
         layout.addWidget(self.lbl_mode)
         # [REGLAGES-TACHES-NOTES] 18/12/2026 (demandé) : « Catégorie : [liste] ⚙ » ; les catégories
         # se règlent dans RÉGLAGES NOTES (plus de section CATÉGORIES à droite)
@@ -494,27 +495,27 @@ class FenetreNotes(QDialog):
         self.section.change.connect(self._categories_changees)
         layout.addWidget(self.section)
         self.ed_titre = QLineEdit()
-        self.ed_titre.setPlaceholderText("Titre (facultatif : sinon, la première ligne du texte)")
+        self.ed_titre.setPlaceholderText(_T('Titre (facultatif : sinon, la première ligne du texte)'))
         self.ed_titre.setMinimumHeight(self.ed_titre.sizeHint().height())   # [champs rognés]
         layout.addWidget(self.ed_titre)
         self.ed_texte = QPlainTextEdit()
-        self.ed_texte.setPlaceholderText("Texte de la note…")
+        self.ed_texte.setPlaceholderText(_T('Texte de la note…'))
         self.ed_texte.setTabChangesFocus(False)
         self.ed_titre.returnPressed.connect(self.ed_texte.setFocus)
         layout.addWidget(self.ed_texte, 3)
 
         ligne = QHBoxLayout()
-        ligne.addWidget(_bouton("  Synchro COURRIER ANDROID  ", self._synchro_android))
-        self.btn_valider = _bouton("  Ajouter  ", self._valider)
+        ligne.addWidget(_bouton(_T('  Synchro COURRIER ANDROID  '), self._synchro_android))
+        self.btn_valider = _bouton(_T('  Ajouter  '), self._valider)
         ligne.addWidget(self.btn_valider)
-        ligne.addWidget(_bouton("  Annuler modification  ", self._annuler_edition,
-                                "Vide le formulaire sans rien enregistrer"))
+        ligne.addWidget(_bouton(_T('  Annuler modification  '), self._annuler_edition,
+                                _T('Vide le formulaire sans rien enregistrer')))
         layout.addLayout(ligne)
 
         bas = QHBoxLayout()
         self.lbl_statut = QLabel("")
         bas.addWidget(self.lbl_statut, 1)
-        bas.addWidget(_bouton("  Fermer  ", self.close))
+        bas.addWidget(_bouton(_T('  Fermer  '), self.close))
         cadre.addLayout(bas)
 
         self.setMinimumSize(560, 600)
@@ -615,8 +616,8 @@ class FenetreNotes(QDialog):
 
     def _choisir_son(self):
         chemin, _ = QFileDialog.getOpenFileName(
-            self, "Choisir un son", os.path.dirname(self.champ_son.text()) or self.dossier_app,
-            "Fichiers son (*.wav)")
+            self, _T('Choisir un son'), os.path.dirname(self.champ_son.text()) or self.dossier_app,
+            _T('Fichiers son (*.wav)'))
         if chemin:
             self.champ_son.setText(chemin)
             self._son_change()
@@ -638,7 +639,7 @@ class FenetreNotes(QDialog):
             self._charger_liste()
             self._prevenir()
         if son and not os.path.isfile(son):
-            self._statut("Fichier son introuvable : choisissez-en un avec « Fichier ».", "#e08080")
+            self._statut(_T('Fichier son introuvable : choisissez-en un avec « Fichier ».'), "#e08080")
 
     def _ecouter_son(self):
         chemin = self.champ_son.text().strip()
@@ -674,10 +675,10 @@ class FenetreNotes(QDialog):
             except ValueError:
                 pass
         self._origine = self._formulaire()
-        self.lbl_mode.setText("Modifier la note sélectionnée :")
-        self.btn_valider.setText("  Modifier  ")
+        self.lbl_mode.setText(_T('Modifier la note sélectionnée :'))
+        self.btn_valider.setText(_T('  Modifier  '))
         try:
-            quand = datetime.fromisoformat(note.get("modifie", "")).strftime("Modifiée le %d/%m/%Y à %H:%M")
+            quand = datetime.fromisoformat(note.get("modifie", "")).strftime(_T('Modifiée le %d/%m/%Y à %H:%M'))
         except ValueError:
             quand = ""
         self._statut(quand, "#888")
@@ -713,18 +714,18 @@ class FenetreNotes(QDialog):
         self._vider_rappel()
         self._poser_son("")
         self._origine = ("", "", None, None)
-        self.lbl_mode.setText("Nouvelle note :")
-        self.btn_valider.setText("  Ajouter  ")
+        self.lbl_mode.setText(_T('Nouvelle note :'))
+        self.btn_valider.setText(_T('  Ajouter  '))
         self._statut("")
         self._montrer_selection()
 
     def _valider(self):
         titre, texte, cat, rappel = self._formulaire()
         if not titre and not texte.strip():
-            self._statut("Entrez un titre ou un texte pour la note.", "#e08080")
+            self._statut(_T('Entrez un titre ou un texte pour la note.'), "#e08080")
             return False
         if rappel and not rappel[0]:
-            self._statut("Heure du rappel non valide.", "#e08080")
+            self._statut(_T('Heure du rappel non valide.'), "#e08080")
             self.champ_heure.setFocus()
             return False
         modif = bool(self._id_edition)
@@ -734,11 +735,11 @@ class FenetreNotes(QDialog):
                                    INCHANGE if rappel == self._origine[3] else rappel,
                                    self._son_choisi())
         except OSError as e:
-            QMessageBox.warning(self, "NOTES", f"Enregistrement impossible :\n{e}")
+            QMessageBox.warning(self, "NOTES", _TF('Enregistrement impossible :\n{0}', (e)))
             return False
         self._annuler_edition()
         self._charger_liste()
-        self._statut("Note modifiée." if modif else "Note ajoutée.")
+        self._statut(_T('Note modifiée.') if modif else _T('Note ajoutée.'))
         self._ecrit = True
         self._prevenir(nid)
         return True
@@ -747,7 +748,7 @@ class FenetreNotes(QDialog):
         item = self.liste.currentItem()
         if item is None:
             return
-        if QMessageBox.question(self, "SUPPRIMER", f"Supprimer cette note ?\n\n{item.text()}") \
+        if QMessageBox.question(self, _T('SUPPRIMER'), _TF('Supprimer cette note ?\n\n{0}', (item.text()))) \
                 != QMessageBox.StandardButton.Yes:
             return
         supprimer_note(self.dossier_app, item.data(Qt.ItemDataRole.UserRole))
@@ -777,7 +778,7 @@ class FenetreNotes(QDialog):
             ecrire_son(self.dossier_app, {"actif": False, "chemin": self.champ_son.text().strip()})
             if self._ecrit:
                 self._fermeture_prete = True
-                self._ag.annoncer_sur(self, "✓   Notes sauvegardées")
+                self._ag.annoncer_sur(self, _T('✓   Notes sauvegardées'))
                 QTimer.singleShot(self._ag.DUREE_MESSAGE_SAUVEGARDE_MS,
                                   lambda: self.done(r) if self.isVisible() else None)
                 return
