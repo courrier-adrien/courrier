@@ -783,7 +783,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-20 15h29"
+VERSION_BUILD = "2026-12-20 23h40"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -1289,6 +1289,82 @@ _TYPES_FICHIER_LOCAL_AUTORISES = frozenset({
     "ResourceTypeMainFrame", "ResourceTypeImage", "ResourceTypeStylesheet",
     "ResourceTypeFontResource", "ResourceTypeMedia", "ResourceTypeFavicon",
 })
+
+# Bandeau de l'adresse du lien survolé (20/12/2026, demandé, comme la barre
+# d'état de Thunderbird) : jaune si tout va bien, rouge si le lien est louche.
+# Ce script lit le texte visible du lien sous la souris ; il tourne dans le
+# monde à part de COURRIER, que les scripts du mail ou du site ne voient pas.
+JS_TEXTE_LIEN_SURVOLE = r"""
+(function() {
+    var l = document.querySelectorAll('a:hover, area:hover');
+    var a = l.length ? l[l.length - 1] : null;
+    if (!a) return '';
+    var t = (a.innerText || a.textContent || '').trim();
+    if (!t) t = (a.getAttribute('title') || '').trim();
+    return t.slice(0, 500);
+})()
+"""
+
+# Extensions courantes : un texte nu comme « paypal.com » est pris pour une
+# adresse, mais pas « rapport.pdf » (évite le rouge à tort).
+_EXTENSIONS_DOMAINE_COURANTES = frozenset((
+    "com net org info biz fr be ch lu de uk eu es it nl pt at io co me tv "
+    "ca us gov edu app dev online site shop store xyz top cloud email "
+    "re gp mq gf yt nc pf pm bzh paris"
+).split())
+_SUFFIXES_DOUBLES = frozenset((
+    "co.uk org.uk ac.uk gov.uk com.au net.au org.au co.nz co.jp com.br "
+    "co.za com.cn com.tr gouv.fr asso.fr com.fr nom.fr co.in com.mx "
+    "com.ar co.kr"
+).split())
+_RE_HOTE_TEXTE = re.compile(
+    r"^(?:(?P<schema>[a-z][a-z0-9+.-]*)://)?(?:[^\s/@:]+@)?"
+    r"(?P<hote>(?:[\w-]{1,63}\.)+[^\W\d_]{2,63})\.?(?::\d+)?(?:[/?#]\S*)?$",
+    re.IGNORECASE)
+
+def _domaine_de_base(hote):
+    parties = hote.lower().strip(".").split(".")
+    if parties and parties[0] == "www":
+        parties = parties[1:]
+    if len(parties) >= 3 and ".".join(parties[-2:]) in _SUFFIXES_DOUBLES:
+        return ".".join(parties[-3:])
+    return ".".join(parties[-2:])
+
+def analyser_lien_survole(url, texte=""):
+    """Renvoie None si le lien semble sain, sinon une courte raison en
+    français. url : adresse réelle du lien ; texte : ce que le mail affiche."""
+    from urllib.parse import urlsplit
+    try:
+        morceaux = urlsplit(url or "")
+    except ValueError:
+        return "adresse illisible"
+    schema = morceaux.scheme.lower()
+    if schema in ("javascript", "data", "vbscript"):
+        return f"lien « {schema}: » (exécute du code)"
+    if schema not in ("http", "https"):
+        return None   # mailto:, tel:... : rien à comparer
+    if "@" in morceaux.netloc:
+        return "un « @ » cache la vraie destination"
+    hote = (morceaux.hostname or "").lower()
+    if not hote:
+        return None
+    if re.fullmatch(r"[\d.]+", hote) or ":" in hote:
+        return "adresse IP au lieu d'un nom de site"
+    if any(p.startswith("xn--") for p in hote.split(".")):
+        return "nom de site déguisé (caractères codés)"
+    t = (texte or "").strip().strip("<>()[]\"'«» ")
+    if not t or " " in t or "\n" in t:
+        return None
+    m = _RE_HOTE_TEXTE.match(t)
+    if not m:
+        return None
+    hote_texte = m.group("hote").lower().rstrip(".")
+    if not (m.group("schema") or hote_texte.startswith("www.")
+            or hote_texte.rsplit(".", 1)[-1] in _EXTENSIONS_DOMAINE_COURANTES):
+        return None
+    if _domaine_de_base(hote_texte) != _domaine_de_base(hote):
+        return f"le texte annonce {_domaine_de_base(hote_texte)}, le lien mène à {_domaine_de_base(hote)}"
+    return None
 
 def url_fichier_reseau(url):
     """Vrai pour une adresse file:// qui désigne un AUTRE ordinateur
@@ -39933,7 +40009,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.116")
+        self.setWindowTitle("COURRIER ADRIEN 1.117")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -41845,6 +41921,15 @@ class ClientMail(QMainWindow):
                 super().enterEvent(event)
                 self.setFocus()
 
+            def leaveEvent(self, event):
+                """Souris sortie du panneau : le bandeau du lien survolé
+                disparaît (20/12/2026). Le focus, lui, reste (voir dessous)."""
+                super().leaveEvent(event)
+                bandeau = getattr(fenetre_principale, "_bandeau_lien", None)
+                if bandeau is not None:
+                    fenetre_principale._bandeau_lien_url = ""
+                    bandeau.hide()
+
             # leaveEvent ne retire plus le focus (01/12/2026, demandé) : quand
             # la souris allait cliquer dans un outil de saisie automatique (qui tape les mots
             # de passe), le champ de saisie de la page se désactivait et
@@ -42836,6 +42921,18 @@ if (typeof module === 'object') {
         self._voile_lecture = QLabel(self.webview)
         self._voile_lecture.setStyleSheet("background-color: white; border: none;")
         self._voile_lecture.hide()
+        # Bandeau de l'adresse du lien survolé (20/12/2026, demandé, comme
+        # Thunderbird) : en bas à gauche du panneau de lecture, seulement
+        # pendant le survol. Jaune quand tout va bien, rouge quand c'est
+        # louche (voir analyser_lien_survole). Transparent à la souris :
+        # il ne gêne aucun clic.
+        self._bandeau_lien = QLabel(self.webview)
+        self._bandeau_lien.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._bandeau_lien.setTextFormat(Qt.TextFormat.PlainText)
+        self._bandeau_lien.hide()
+        self._bandeau_lien_url = ""
+        self._page_lecture.linkHovered.connect(self._sur_lien_survole)
+        self.webview.urlChanged.connect(lambda _u: self._sur_lien_survole(""))
         self._generation_rendu_lecture = 0
         self._pont_lecture = PontLecture(self)
         self._channel_lecture = QWebChannel()
@@ -46364,7 +46461,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel(_T('Version 1.116 du 20/12/2026 à 15h29'))
+        lbl_version = QLabel(_T('Version 1.117 du 20/12/2026 à 23h40'))
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -57501,6 +57598,54 @@ if (typeof module === 'object') {
                 QWebEngineSettings.WebAttribute.JavascriptCanAccessClipboard, est_mail)
         except Exception as e:
             print(f"[SECURITE] Réglage du presse-papiers impossible : {e}")
+
+    def _sur_lien_survole(self, url):
+        """Connecté à linkHovered du panneau de lecture (20/12/2026) : url
+        vide = la souris a quitté le lien. Le texte visible du lien est lu
+        dans la page avant d'afficher le bandeau, pour ne jamais montrer
+        du jaune une fraction de seconde sur un lien qui passera au rouge."""
+        self._bandeau_lien_url = url or ""
+        if not url:
+            self._bandeau_lien.hide()
+            return
+        def _afficher(texte, u=url):
+            if u == self._bandeau_lien_url:
+                self._afficher_bandeau_lien(u, texte if isinstance(texte, str) else "")
+        try:
+            from PySide6.QtWebEngineCore import QWebEngineScript
+            self._page_lecture.runJavaScript(
+                JS_TEXTE_LIEN_SURVOLE, QWebEngineScript.ScriptWorldId.ApplicationWorld, _afficher)
+        except Exception:
+            _afficher("")
+
+    def _afficher_bandeau_lien(self, url, texte):
+        from PySide6.QtGui import QFontMetrics, QCursor
+        raison = analyser_lien_survole(url, texte)
+        b = self._bandeau_lien
+        if raison:
+            b.setStyleSheet(
+                "QLabel { background-color:#C62828; color:white; border:1px solid #7f1414;"
+                " padding:2px 6px; font-family:Verdana; font-size:11px; font-weight:bold; }")
+            message = f"⚠ LIEN LOUCHE ({raison}) : {url}"
+        else:
+            b.setStyleSheet(
+                "QLabel { background-color:#FFF3A0; color:black; border:1px solid #C9A400;"
+                " padding:2px 6px; font-family:Verdana; font-size:11px; }")
+            message = url
+        b.setToolTip("")
+        largeur_max = max(120, self.webview.width() - 16)
+        b.setText(QFontMetrics(b.font()).elidedText(message, Qt.TextElideMode.ElideMiddle, largeur_max - 14))
+        b.adjustSize()
+        b.resize(min(b.width(), largeur_max), b.height())
+        y = self.webview.height() - b.height() - 2
+        x = 2
+        # Souris dans le coin du bandeau : il passe à droite, comme Chrome
+        souris = self.webview.mapFromGlobal(QCursor.pos())
+        if souris.x() <= x + b.width() + 10 and souris.y() >= y - 10:
+            x = self.webview.width() - b.width() - 2
+        b.move(x, y)
+        b.raise_()
+        b.show()
 
     def _sur_changement_url_lecture(self, qurl):
         """Connecté à webview.urlChanged. Affiche la barre CORPS/COPIER/

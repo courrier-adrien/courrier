@@ -1319,7 +1319,8 @@ def evenements_repos(base, d_iso):
     demis = ["J"] if rm and ra else ["M"] * rm + ["A"] * ra
     bg = base.couleur_repos()
     titre = base.libelle_repos() or _T('REPOS')
-    return [{"repos": True, "desc": "", "desc_plage": False, "taille": None, "serie": None,
+    # [AGENDA-REPOS-TAILLE-12] 20/12 (demandé) : en 12, comme les évènements
+    return [{"repos": True, "desc": "", "desc_plage": False, "taille": TAILLE_REPOS, "serie": None,
              "evenement": False, "rappel": None, "son": None, "rappel_jours": None, "cloche": "",
              "tid": None, "date": d_iso, "demi": demi, "heure": "", "deb": None, "fin": None,
              "titre": titre, "lieu": "", "bg": bg, "fg": couleur_texte_auto(bg), "gras": True,
@@ -1398,6 +1399,7 @@ def jours_evenement(ev):
 
 # [AGENDA-TAILLE-EVENEMENT] 10/12 (demandé) : tailles proposées (px, comme le reste de l'agenda)
 TAILLES_EVENEMENT = [8, 9, 10, 11, 12, 13, 14, 16, 18, 20, 24]
+TAILLE_REPOS = 12                  # [AGENDA-REPOS-TAILLE-12] libellé des repos, toutes les vues
 TAILLE_EVENEMENT_DEFAUT = 13       # celle de JOUR / SEMAINE jusqu'ici
 
 VERT_NEUTRE = "#99CC00"            # fond des lignes ajoutées, « qui ne correspond à rien »
@@ -4327,7 +4329,7 @@ class VueSemaine(_VueDessinee):
                 place = None
                 if libre[1] - libre[0] >= 14:
                     place = _ecrire_libelle_repos(
-                        p, self.base, QRectF(rr.left(), libre[0], rr.width(), libre[1] - libre[0]), 16)
+                        p, self.base, QRectF(rr.left(), libre[0], rr.width(), libre[1] - libre[0]), TAILLE_REPOS)
                 self._noter_textes(rr, [place] if place is not None else [])
                 # [AGENDA-REPOS-COMME-EVENEMENT] cliquable : clic droit, double-clic, Suppr
                 demi_r = ("J" if a <= m0 and b >= m1 and all(self.base.repos_du_jour(d))
@@ -4473,7 +4475,7 @@ class VueMois(_VueDessinee):
             p.drawText(QRectF(i * cw, 0, cw, tete), _flag(Qt.AlignmentFlag.AlignCenter), JOURS[i])
         auj = date.today().isoformat()
         hl = 19
-        t_repos = _taille_libelle_repos(self.base, cw, ch / 2 - NUMERO_JOUR_H, 11)   # [AGENDA-REPOS-HARMONISE]
+        t_repos = _taille_libelle_repos(self.base, cw, ch / 2 - NUMERO_JOUR_H, TAILLE_REPOS)   # [AGENDA-REPOS-HARMONISE]
         for k in range(7 * self.nb_lignes):
             d = self.debut + timedelta(k)
             di = d.isoformat()
@@ -4557,7 +4559,7 @@ class VueSemaines(_VueDessinee):
             p.drawText(QRectF(gx + i * cw, 0, cw, tete), _flag(Qt.AlignmentFlag.AlignCenter), JOURS[i])
         auj = date.today().isoformat()
         hl = 19
-        t_repos = _taille_libelle_repos(self.base, cw, ch / 2 - NUMERO_JOUR_H, 11)   # [AGENDA-REPOS-HARMONISE]
+        t_repos = _taille_libelle_repos(self.base, cw, ch / 2 - NUMERO_JOUR_H, TAILLE_REPOS)   # [AGENDA-REPOS-HARMONISE]
         for s in range(self.nb):
             lundi = self.debut + timedelta(7 * s)
             y = tete + s * ch
@@ -9858,7 +9860,13 @@ class FenetreEvenement(QDialog):
             if os.path.normcase(os.path.abspath(c)) == courant:
                 self.cb_agenda.setCurrentIndex(self.cb_agenda.count() - 1)
         self.cb_agenda.currentIndexChanged.connect(self._remplir_categories)
-        ligne(_T('Agenda :'), self.cb_agenda)
+        # [AGENDA-LIGNE-AGENDA] 20/12 (demandé) : rien à choisir avec un seul agenda, ligne
+        # absente ; elle revient seule dès qu'il y en a deux
+        if self.cb_agenda.count() > 1:
+            ligne(_T('Agenda :'), self.cb_agenda)
+        else:
+            self.cb_agenda.setParent(self)
+            self.cb_agenda.hide()
 
         self.ed_titre = QLineEdit()
         self.ed_titre.setPlaceholderText(_T('NOUVEAU'))      # 12/12 (demandé)
@@ -10223,7 +10231,7 @@ class FenetreEvenement(QDialog):
     def _heure(self, mn):
         # 09/12 (demandé) : saisie libre, sans liste par demi-heure : 9, 09:00, 9.00, 9.15, 9.50, 9h50…
         ed = QLineEdit("" if mn is None else fmt_heure(mn % (24 * 60)))
-        ed.setToolTip(_T('Heure libre : 9, 09:00, 9.00, 9.15, 9h50…'))
+        ed.setToolTip(_T('Heure libre : 9, 09:00, 9.00, 9.15, 9h50… Fin à minuit : 0 ou 24'))
         ed.setMaximumWidth(90)
         return ed
 
@@ -10338,6 +10346,16 @@ class FenetreEvenement(QDialog):
             # heures facultatives : vides = rendez-vous sans heure (case « heure » vide)
             t_deb, t_fin = self.cb_h_du.text().strip(), self.cb_h_au.text().strip()
             deb, fin = lire_heure_saisie(t_deb), lire_heure_saisie(t_fin)
+            # [AGENDA-FIN-MINUIT] 20/12 (demandé) : fin à minuit (0, 00.00, 0h, 24, 24.00…) = fin
+            # de la journée, gardée « 23.59 » (un jour n'a pas de 24 h, ici comme sur le téléphone) ;
+            # « 0 » avec la date du lendemain : le même minuit
+            if deb is not None:
+                if re.fullmatch(r"24(?:[:h.,]?(?:00?)?)?", t_fin.lower().replace(" ", "")):
+                    fin, t_fin = 23 * 60 + 59, "23.59"
+                elif fin == 0 and au >= du:
+                    if au > du:
+                        au -= timedelta(days=1)
+                    fin, t_fin = 23 * 60 + 59, "23.59"
             if (t_deb and deb is None) or (t_fin and fin is None):
                 self.lbl_err.setText(_T('Heure illisible : écrivez par exemple 9, 9.50 ou 14h15.'))
                 return
@@ -10360,7 +10378,7 @@ class FenetreEvenement(QDialog):
                          "deb": deb, "fin": fin, "rep": rep, "jusqu": jusqu,
                          # [AGENDA-HEURE-TAPEE] le texte tapé, écrit tel quel dans la case
                          "t_deb": "" if journee else self.cb_h_du.text().strip(),
-                         "t_fin": "" if journee else self.cb_h_au.text().strip(),
+                         "t_fin": "" if journee else t_fin,
                          "desc": self.ed_desc.toPlainText().strip(),
                          "desc_plage": self.ck_desc_plage.isChecked(),     # [AGENDA-DESC-PLAGE]
                          "son": self.ed_son.text().strip() if self.ck_son.isChecked() else "",
