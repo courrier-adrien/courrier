@@ -895,8 +895,8 @@ TEXTES = {
         'Copyright Adrien.\nadrienmel@gmail.com\n\nDistributed under the PolyForm Noncommercial License 1.0.0.\nFull text: https://polyformproject.org/licenses/noncommercial/1.0.0\n\nYou may freely read, use, modify and redistribute this software for any NONcommercial purpose (personal, educational, non-profit, governmental...). All commercial use is reserved to the author.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nThird-party software: the PHONE button uses scrcpy (Apache 2.0), FFmpeg and libusb (LGPL 2.1), SDL (zlib) and adb (Android), redistributed unmodified under their own licenses, which are not covered by the COURRIER license. Details: LICENCES_TIERS.txt file in the scrcpy folder.',
     'Client mail multi-comptes IMAP et POP':
         'Multi-account IMAP and POP mail client',
-    'Version 1.115 du 20/12/2026 à 02h40':
-        'Version 1.115 of 20/12/2026 at 02h40',
+    'Version 1.116 du 20/12/2026 à 15h29':
+        'Version 1.116 of 20/12/2026 at 15h29',
     'À PROPOS':
         'ABOUT',
     "Mode d'emploi introuvable :\n{0}":

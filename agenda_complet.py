@@ -4231,9 +4231,9 @@ class VueSemaine(_VueDessinee):
                            | _flag(Qt.AlignmentFlag.AlignVCenter), f"{h} h")
         # [AGENDA-REPOS] matin = jusqu'à 13 h, après-midi = après
         repos = QColor(self.base.couleur_repos())      # [AGENDA-COULEUR-EXACTE] opaque
-        # [AGENDA-REPOS-COTE-A-COTE] 10/12 (demandé) : les demi-journées de repos
-        # sont rangées avec les blocs (plus bas), comme un évènement : un
-        # rendez-vous pendant le repos se met à côté, plus par-dessus.
+        # [AGENDA-RDV-SUR-REPOS] 20/12 (demandé) : un rendez-vous pendant le repos est
+        # dessiné PAR-DESSUS, sur toute la largeur ; le repos reste visible avant et
+        # après (du 10/12 au 20/12, il se mettait à côté).
         for i in range(self.NB + 1):
             p.setPen(QColor("#333"))
             p.drawLine(int(gx + i * cw), int(y), int(gx + i * cw), int(y0 + (self.H1 - self.H0) * px))
@@ -4257,7 +4257,7 @@ class VueSemaine(_VueDessinee):
         # blocs
         for i, d in enumerate(self.jours):
             blocs = []
-            # [AGENDA-REPOS-COTE-A-COTE] repos en premier : colonne de gauche
+            # [AGENDA-RDV-SUR-REPOS] repos à part : peints d'abord, hors des colonnes
             rm, ra = self.base.repos_du_jour(d)
             if self.repos_entier.get(d):          # [AGENDA-REPOS-EN-JOURNEE] déjà en haut
                 rm = ra = False
@@ -4293,7 +4293,8 @@ class VueSemaine(_VueDessinee):
                 if cands:
                     parent[id(bl)] = min(cands, key=lambda o: o[1] - o[0])
             dedans = [bl for bl in blocs if id(bl) in parent]
-            blocs = [bl for bl in blocs if id(bl) not in parent]
+            les_repos = [bl for bl in blocs if bl[2] is None]
+            blocs = [bl for bl in blocs if bl[2] is not None and id(bl) not in parent]
             fins = []
             for bl in blocs:
                 k = next((j for j, f in enumerate(fins) if f <= bl[0]), None)
@@ -4305,34 +4306,45 @@ class VueSemaine(_VueDessinee):
             n = max(1, len(fins))
             mg = marges[d]             # [AGENDA-JOUR-ACTUEL]
             rects = {}                 # id(bloc) → rectangle de la puce
+
+            def haut_bas(a, b):        # haut et hauteur d'un rendez-vous, en pixels
+                t = y0 + (max(a, self.H0 * 60) - self.H0 * 60) / 60 * px
+                return t, max(18, (min(b, self.H1 * 60) - max(a, self.H0 * 60)) / 60 * px - 2)
+            for a, b, _ev, _est, _k in les_repos:      # demi-journées de repos
+                yr0 = y0 + (a - self.H0 * 60) / 60 * px
+                yr1 = y0 + (b - self.H0 * 60) / 60 * px
+                # [AGENDA-JOURNEE-SANS-REPOS] sous le trait gris, sans le couvrir
+                yr0 = max(yr0, y0 + 1)
+                rr = QRectF(gx + i * cw + 1, yr0, cw - 1, yr1 - yr0)
+                p.fillRect(rr, repos)
+                # [AGENDA-RDV-SUR-REPOS] le libellé va dans la plus grande place
+                # laissée libre par les rendez-vous ; pas écrit s'il n'y en a pas
+                libre, bas = (yr0, yr0), yr0
+                for t, h in sorted(haut_bas(o[0], o[1]) for o in blocs) + [(yr1, 0)]:
+                    if min(t, yr1) - bas > libre[1] - libre[0]:
+                        libre = (bas, min(t, yr1))
+                    bas = max(bas, t + h + 2)
+                place = None
+                if libre[1] - libre[0] >= 14:
+                    place = _ecrire_libelle_repos(
+                        p, self.base, QRectF(rr.left(), libre[0], rr.width(), libre[1] - libre[0]), 16)
+                self._noter_textes(rr, [place] if place is not None else [])
+                # [AGENDA-REPOS-COMME-EVENEMENT] cliquable : clic droit, double-clic, Suppr
+                demi_r = ("J" if a <= m0 and b >= m1 and all(self.base.repos_du_jour(d))
+                          else "M" if a < 13 * 60 else "A")
+                ev_r = next((e for e in evenements_repos(self.base, d) if e["demi"] == demi_r), None)
+                if ev_r is not None:
+                    self._puces.append((rr, None, ev_r))
+                    self._zones.append((rr, d, None, _TF('{0}\n(double-clic : modifier)', (ev_r['titre']))))
             for bl_ in blocs:
                 a, b, ev, estompe, k = bl_
-                if ev is None:          # demi-journée de repos
-                    yr0 = y0 + (a - self.H0 * 60) / 60 * px
-                    yr1 = y0 + (b - self.H0 * 60) / 60 * px
-                    if n == 1:          # seule : toute la colonne, comme avant
-                        # [AGENDA-JOURNEE-SANS-REPOS] sous le trait gris, sans le couvrir
-                        yr0 = max(yr0, y0 + 1)
-                        rr = QRectF(gx + i * cw + 1, yr0, cw - 1, yr1 - yr0)
-                    else:               # à côté d'un évènement : sa part de colonne
-                        rr = QRectF(gx + i * cw + mg + k * (cw - 2 * mg) / n, yr0 + 1,
-                                    (cw - 2 * mg) / n - 2, yr1 - yr0 - 2)
-                    p.fillRect(rr, repos)
-                    place = _ecrire_libelle_repos(p, self.base, rr, 16)
-                    self._noter_textes(rr, [place] if place is not None else [])
-                    # [AGENDA-REPOS-COMME-EVENEMENT] cliquable : clic droit, double-clic, Suppr
-                    demi_r = ("J" if a <= m0 and b >= m1 and all(self.base.repos_du_jour(d))
-                              else "M" if a < 13 * 60 else "A")
-                    ev_r = next((e for e in evenements_repos(self.base, d) if e["demi"] == demi_r), None)
-                    if ev_r is not None:
-                        self._puces.append((rr, None, ev_r))
-                        self._zones.append((rr, d, None, _TF('{0}\n(double-clic : modifier)', (ev_r['titre']))))
-                    continue
-                top = y0 + (max(a, self.H0 * 60) - self.H0 * 60) / 60 * px
-                haut = max(18, (min(b, self.H1 * 60) - max(a, self.H0 * 60)) / 60 * px - 2)
+                top, haut = haut_bas(a, b)
                 x = gx + i * cw + mg + k * (cw - 2 * mg) / n
                 r = QRectF(x, top + 1, (cw - 2 * mg) / n - 2, haut)
                 rects[id(bl_)] = r
+                if any(a < o[1] and b > o[0] for o in les_repos):
+                    # liseré sombre : le rendez-vous se détache du repos
+                    p.fillRect(r.adjusted(-1, -1, 1, 1), QColor("#1e1e1e"))
                 self._puce(p, r, ev, d, estompe)
             # [AGENDA-RDV-DANS-PLAGE] les plus longs d'abord : une plage dans une plage
             # est placée avant les rendez-vous qu'elle contient
@@ -10397,10 +10409,16 @@ def _ligne_principale(base, d_iso):
     return lignes[0] if lignes else None
 
 
-def _resume_ligne(l):
-    """Ce qui est écrit sur la ligne (titres ou lieux du matin et de l'après-midi)."""
+def _resume_ligne(l, col=None):
+    """Ce qui est écrit sur la ligne (titres ou lieux du matin et de l'après-midi).
+    [AGENDA-RECAP-DEMI] 20/12 (demandé) : avec col, seulement l'évènement qui porte le
+    nombre de ce compteur (avant : celui de l'après-midi affichait aussi celui du
+    matin), comme sur le téléphone ; les deux s'ils en ont chacun une part."""
+    demis = ("M", "A")
+    if col is not None and _partagee(l):
+        demis = tuple(x for x in demis if _nombre_demi(l, x, col)) or demis
     morceaux = []
-    for ct, cl in (("E", "F"), ("H", "I")):
+    for _ch, ct, cl in (DEMIS_COLS[x] for x in demis):
         t = _txt(l["c"], ct) or _txt(l["c"], cl)
         if t and t not in morceaux:
             morceaux.append(t)
@@ -10439,7 +10457,7 @@ class FenetreValeurCompteur(QDialog):
         self.ed.selectAll()
         lay.addWidget(self.ed)
         if autres:
-            det = "\n".join(f"  • {_resume_ligne(l) or _T('ligne sans titre')} : {fmt_nombre(_valeur_num(l, col))}"
+            det = "\n".join(f"  • {_resume_ligne(l, col) or _T('ligne sans titre')} : {fmt_nombre(_valeur_num(l, col))}"
                             for l in autres)
             q = QLabel(_TF("En plus, déjà compté par les évènements du jour\n(à modifier dans l'évènement) :\n{0}", (det)
 ))
@@ -10565,7 +10583,7 @@ class FenetreListeCompteur(QDialog):
                 dd = date.fromisoformat(l["date"])
                 cle = ((dd - timedelta(days=dd.weekday())).isoformat() if per == "semaine"
                        else bornes_periode(per, dd)[0].isoformat() if lire_periode(per) else int(l["date"][5:7]))
-                par_mois.setdefault(cle, []).append((l["date"], l["id"], v, _resume_ligne(l)))
+                par_mois.setdefault(cle, []).append((l["date"], l["id"], v, _resume_ligne(l, col)))
         t = self.table
         t.setRowCount(0)
         police_g = QFont("Verdana", 9)
