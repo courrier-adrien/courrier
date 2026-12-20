@@ -13,13 +13,15 @@ from langue import _T, _TF, _TE, _TV, _TN, _TM, langue as _LANGUE  # [LANGUE] tr
 
 import json
 import os
+import re
 import uuid
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QDate, QRect, QSize, QTimer
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon
+from PySide6.QtCore import Qt, QDate, QPointF, QRect, QRectF, QSize, QTimer
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QPlainTextEdit, QPushButton, QFrame,
+                               QLineEdit, QPlainTextEdit, QPushButton, QFrame, QWidget,
+                               QAbstractButton, QScrollArea, QSizePolicy,
                                QListWidget, QListWidgetItem, QMessageBox, QStyle,
                                QStyledItemDelegate, QStyleOptionViewItem,
                                QCheckBox, QComboBox, QDateEdit, QFileDialog)
@@ -334,6 +336,216 @@ def note_par_id(dossier_app, nid):
     return None
 
 
+# ── [ACHATS-COURSES] 19/12/2026 (demandé) : liste de courses. Les produits (nom, couleur) sont
+# dans courses.json et se règlent dans RÉGLAGES NOTES. [LISTE-COURSES] 19/12 (demandé) : la case
+# des réglages met le produit dans la liste ou l'en retire. La liste est une note spéciale :
+# ouverte, elle montre des lignes à cocher (_ListeCourses) au lieu du texte, du rappel et de la
+# catégorie. « ☑ PAIN » = ligne dans la couleur du produit, « ☐ PAIN » = fond noir, texte blanc.
+# Tout vit dans le texte de la note : la synchro avec le téléphone le transporte sans rien
+# changer. Les autres lignes de la note sont laissées telles quelles. ──
+FICHIER_COURSES = "courses.json"
+TITRE_COURSES = _T('ACHATS COURSES')
+LIGNE_PRODUIT = re.compile(r"^\s*([☐☑])\ufe0f?\s*(.*?)\s*$")
+
+
+def lire_courses(dossier_app):
+    """{"note": id de la note ou None, "produits": [{"id", "nom", "bg"}]}."""
+    try:
+        with open(os.path.join(dossier_app, FICHIER_COURSES), "r", encoding="utf-8") as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    produits = d.get("produits") if isinstance(d.get("produits"), list) else []
+    return {"note": d.get("note"),
+            "produits": [p for p in produits if isinstance(p, dict) and p.get("id") and p.get("nom")
+                         and QColor(p.get("bg") or "").isValid()]}
+
+
+def produits_du_texte(texte, produits):
+    """Identifiants des produits qui ont leur ligne dans ce texte."""
+    noms = {m.group(2).casefold() for m in map(LIGNE_PRODUIT.match, (texte or "").splitlines()) if m}
+    return {p["id"] for p in produits if p["nom"].casefold() in noms}
+
+
+def produits_dans_liste(dossier_app):
+    """Identifiants des produits qui ont leur ligne dans la note ACHATS COURSES."""
+    courses = lire_courses(dossier_app)
+    note = note_par_id(dossier_app, courses["note"]) if courses["note"] else None
+    return produits_du_texte((note or {}).get("texte"), courses["produits"])
+
+
+def convertir_courses(dossier_app):
+    """[LISTE-COURSES] une fois : avant la version 3, la case des réglages voulait dire autre chose ;
+    tous les produits sont remis dans la liste."""
+    try:
+        with open(os.path.join(dossier_app, FICHIER_COURSES), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict) and (d.get("version") or 1) < 3:
+            produits = lire_courses(dossier_app)["produits"]
+            ecrire_courses(dossier_app, produits, {p["id"] for p in produits})
+    except (OSError, ValueError):
+        pass
+
+
+def texte_courses(texte, anciens, produits, dans_liste):
+    """Texte de la note, lignes des produits de la liste refaites à leur place, dans l'ordre des
+    produits ; leur case ne change pas (☐ pour un produit qui arrive) ; les lignes tapées à la
+    main ne bougent pas."""
+    ids = {p["nom"].casefold(): p["id"] for p in list(produits) + list(anciens)}
+    connus = set(ids)
+    cases = {}
+    for ligne in (texte or "").splitlines():
+        m = LIGNE_PRODUIT.match(ligne)
+        if m and m.group(2).casefold() in connus:
+            cases.setdefault(ids[m.group(2).casefold()], m.group(1))
+    suite = [f"{cases.get(p['id'], '☐')} {p['nom']}" for p in produits if p["id"] in dans_liste]
+    lignes, fin = [], None
+    for ligne in (texte or "").splitlines():
+        m = LIGNE_PRODUIT.match(ligne)
+        if m and m.group(2).casefold() in connus:
+            if suite:
+                lignes.append(suite.pop(0))
+            fin = len(lignes)            # les nouveaux produits suivent le dernier
+        else:
+            lignes.append(ligne)
+    fin = len(lignes) if fin is None else fin
+    return "\n".join(lignes[:fin] + suite + lignes[fin:])
+
+
+def ecrire_courses(dossier_app, produits, dans_liste):
+    """Enregistre les produits et met la note à jour (créée si elle n'existe pas ou plus) :
+    une ligne par produit de dans_liste (identifiants)."""
+    avant = lire_courses(dossier_app)
+    notes = lire_notes(dossier_app)
+    note = next((n for n in notes if avant["note"] and n["id"] == avant["note"]), None)
+    if note is None:
+        nid = enregistrer_note(dossier_app, TITRE_COURSES, texte_courses("", [], produits, dans_liste)) if produits else None
+    else:
+        nid = note["id"]
+        texte = texte_courses(note.get("texte"), avant["produits"], produits, dans_liste)
+        if texte != (note.get("texte") or ""):
+            note.update(texte=texte, modifie=datetime.now().isoformat(timespec="seconds"))
+            _ecrire(dossier_app, notes)
+    ecrire_fichier_courses(dossier_app, nid, produits)
+
+
+def ecrire_fichier_courses(dossier_app, nid, produits):
+    """courses.json seul, sans toucher à la note (synchro avec le téléphone : courrier.py)."""
+    chemin = os.path.join(dossier_app, FICHIER_COURSES)
+    with open(chemin + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"version": 3, "note": nid, "produits": produits}, f, ensure_ascii=False, indent=1)
+    os.replace(chemin + ".tmp", chemin)
+
+
+class _LigneCourse(QAbstractButton):
+    """[LISTE-COURSES] une ligne à cocher, cliquable sur toute sa largeur : cochée = couleur du
+    produit, sinon fond noir et texte blanc."""
+
+    def __init__(self, nom, bg, cochee, couleur_texte):
+        super().__init__()
+        self.setText(nom)
+        self._bg, self._couleur_texte = bg, couleur_texte
+        self.setCheckable(True)
+        self.setChecked(cochee)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        police = QFont("Verdana")
+        police.setPixelSize(14)
+        police.setBold(True)
+        self.setFont(police)
+        # la feuille de style de la fenêtre imposerait sinon sa police de 11
+        self.setStyleSheet("font-family:Verdana;font-size:14px;font-weight:bold;")
+
+    def fond(self):
+        return self._bg if self.isChecked() else "#000000"
+
+    def sizeHint(self):
+        return QSize(120, 34)
+
+    def paintEvent(self, _e):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(self.fond()))
+        encre = QColor(self._couleur_texte(self.fond()))
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        y = (self.height() - 18) / 2
+        p.setPen(QPen(encre, 2))
+        p.drawRect(QRectF(10, y, 18, 18))
+        if self.isChecked():
+            p.setPen(QPen(encre, 3))
+            p.drawPolyline([QPointF(14, y + 9), QPointF(18, y + 13), QPointF(25, y + 5)])
+        zone = self.rect().adjusted(40, 0, -8, 0)
+        p.setPen(encre)
+        p.drawText(zone, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+                   QFontMetrics(self.font()).elidedText(self.text(), Qt.TextElideMode.ElideRight, zone.width()))
+        if self.hasFocus() or self.underMouse():       # blé = ligne visée
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            p.setPen(QPen(QColor("#F5DEB3"), 1))
+            p.drawRect(self.rect().adjusted(0, 0, -1, -1))
+        p.end()
+
+
+class _ListeCourses(QScrollArea):
+    """[LISTE-COURSES] les lignes de la note ACHATS COURSES : produits à cocher et, en simple
+    texte, ce qui aurait été ajouté à la main (sur le téléphone)."""
+
+    def __init__(self, couleur_texte, au_clic):
+        super().__init__()
+        self._couleur_texte, self._au_clic = couleur_texte, au_clic
+        self._montre = None
+        self.lignes = {}                 # numéro de ligne du texte -> _LigneCourse
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setStyleSheet("QScrollArea{border:1px solid #5a5a5a;}")
+
+    def montrer(self, texte, produits):
+        couleurs = {p["nom"].casefold(): p["bg"] for p in produits}
+        contenu = []                     # (numéro, nom, couleur ou None, cochée)
+        for n, ligne in enumerate(texte.splitlines()):
+            m = LIGNE_PRODUIT.match(ligne)
+            bg = couleurs.get(m.group(2).casefold()) if m else None
+            if bg:
+                contenu.append((n, m.group(2), bg, m.group(1) == "☑"))
+            elif ligne.strip():
+                contenu.append((n, ligne.strip(), None, False))
+        if self._montre is not None and [x[:3] for x in contenu] == [x[:3] for x in self._montre]:
+            for n, _nom, bg, cochee in contenu:      # mêmes lignes : seules les cases changent
+                if bg:
+                    self.lignes[n].setChecked(cochee)
+        elif contenu != self._montre:
+            self._refaire(contenu)
+        self._montre = contenu
+
+    def _refaire(self, contenu):
+        place = self.verticalScrollBar().value()
+        fond = QWidget()
+        lay = QVBoxLayout(fond)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(3)
+        self.lignes = {}
+        for n, nom, bg, cochee in contenu:
+            if bg:
+                w = self.lignes[n] = _LigneCourse(nom, bg, cochee, self._couleur_texte)
+                w.clicked.connect(lambda on, n=n: self._au_clic(n, on))
+            else:
+                w = QLabel(nom)
+                w.setTextFormat(Qt.TextFormat.PlainText)
+                w.setWordWrap(True)
+                w.setStyleSheet("font-size:12px;padding:6px 8px;")
+            lay.addWidget(w)
+        if not contenu:
+            w = QLabel("La liste est vide : cochez des produits avec le bouton COURSES : produits et couleurs.")
+            w.setWordWrap(True)
+            w.setStyleSheet("color:#888;padding:8px;")
+            lay.addWidget(w)
+        lay.addStretch(1)
+        ancien = self.takeWidget()
+        self.setWidget(fond)
+        if ancien is not None:
+            ancien.deleteLater()         # la ligne cliquée peut être en train de répondre
+        self.verticalScrollBar().setValue(place)
+
+
 class _DelegueNotes(QStyledItemDelegate):
     """Lignes de la liste : fond de la couleur de la catégorie ; ligne choisie : fond
     rouge habituel, la couleur reste à gauche (comme la fenêtre TÂCHES)."""
@@ -383,6 +595,7 @@ class FenetreNotes(QDialog):
         self._id_edition = None         # None = nouvelle note
         self._ecrit = False             # quelque chose a été enregistré depuis l'ouverture
         self._fermeture_prete = False
+        self._liste_visible = True      # [MODIFICATION-SEULE] faux = note ouverte depuis l'AGENDA
         # formulaire tel que chargé (titre, texte, catégorie, rappel)
         self._origine = ("", "", None, None)
         # fonctions prêtées par COURRIER (calendrier, saisie de l'heure, son)
@@ -439,18 +652,46 @@ class FenetreNotes(QDialog):
         self.liste.setItemDelegate(_DelegueNotes(self.liste))
         self.liste.itemClicked.connect(self._clic_liste)
         layout.addWidget(self.liste, 2)
-        layout.addWidget(_bouton(_T('  Supprimer la note sélectionnée  '), self._supprimer_selection))
-        trait = QFrame()
+        self.btn_supprimer = _bouton(_T('  Supprimer la note sélectionnée  '), self._supprimer_selection)
+        layout.addWidget(self.btn_supprimer)
+        trait = self.trait = QFrame()
         trait.setFrameShape(QFrame.Shape.HLine)
         trait.setStyleSheet("background-color: #5a5a5a;")
         layout.addWidget(trait)
+        # [LISTE-COURSES] rappel, catégorie et titre : cachés pour la note ACHATS COURSES
+        exterieur = layout
+        self.zone_note = QWidget()
+        layout = QVBoxLayout(self.zone_note)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        exterieur.addWidget(self.zone_note)
 
-        # [AGENDA-NOTES-RAPPELS] comme TÂCHES ; « Aucun rappel » est coché au départ
-        self.case_sans_rappel = QCheckBox(_T('Aucun rappel'))
-        self.case_sans_rappel.setToolTip(_T("Décocher pour être prévenu à la date et à l'heure choisies"))
-        layout.addWidget(self.case_sans_rappel)
+        # [NOTES-ORDRE-ANDROID] 20/12/2026 (demandé) : même ordre que la fiche du téléphone :
+        # titre, catégorie, rappel, répétition, son, texte ; ENREGISTRER en haut à droite
+        self.ed_titre = QLineEdit()
+        self.ed_titre.setPlaceholderText(_T('Titre (facultatif : sinon, la première ligne du texte)'))
+        self.ed_titre.setMinimumHeight(self.ed_titre.sizeHint().height())   # [champs rognés]
+        layout.addWidget(self.ed_titre)
+        # [REGLAGES-TACHES-NOTES] 18/12/2026 (demandé) : « Catégorie : [liste] ⚙ » ; les catégories
+        # se règlent dans RÉGLAGES NOTES (plus de section CATÉGORIES à droite)
+        self.section = agenda_complet.ChoixCategorieNotes(dossier_app, style_bouton, style_jaune, style_scrollbar)
+        self.section.change.connect(self._categories_changees)
+        layout.addWidget(self.section)
+
+        # [AGENDA-NOTES-RAPPELS] comme TÂCHES
+        # [CASE-RAPPEL] 20/12/2026 (demandé) : « Rappel » au lieu de « Aucun rappel » ;
+        # pas cochée au départ, et ses réglages (date, répétition, son) sont alors cachés
+        self.case_rappel = QCheckBox(_T('Rappel'))
+        self.case_rappel.setToolTip(_T("Cocher pour être prévenu à la date et à l'heure choisies"))
+        layout.addWidget(self.case_rappel)
+        self.bloc_rappel = QWidget()
+        zone = layout
+        layout = QVBoxLayout(self.bloc_rappel)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(10)
+        zone.addWidget(self.bloc_rappel)
         ligne_rappel = QHBoxLayout()
-        ligne_rappel.addWidget(QLabel(_T('Rappel :')))
+        ligne_rappel.addWidget(QLabel(_T('Date :')))
         self.champ_date = QDateEdit()
         self.champ_date.setCalendarPopup(True)
         self.champ_date.setDisplayFormat("dd/MM/yyyy")
@@ -459,14 +700,16 @@ class FenetreNotes(QDialog):
         self.champ_heure.setFixedWidth(70)
         self.champ_heure.setToolTip(_T('Tapez 0920 : les deux-points se posent tout seuls (9.20 ou 9:20 marchent aussi)'))
         ligne_rappel.addWidget(self.champ_heure)
-        ligne_rappel.addSpacing(12)
-        ligne_rappel.addWidget(QLabel(_T('Périodicité :')))
+        ligne_rappel.addStretch(1)
+        layout.addLayout(ligne_rappel)
+        ligne_repetition = QHBoxLayout()
+        ligne_repetition.addWidget(QLabel(_T('Répétition :')))
         self.combo_periodicite = QComboBox()
         for libelle, cle in PERIODICITES:
             self.combo_periodicite.addItem(libelle, cle)
-        ligne_rappel.addWidget(self.combo_periodicite)
-        ligne_rappel.addStretch(1)
-        layout.addLayout(ligne_rappel)
+        ligne_repetition.addWidget(self.combo_periodicite)
+        ligne_repetition.addStretch(1)
+        layout.addLayout(ligne_repetition)
         # 16/12/2026 (demandé) : son remonté sous le rappel
         son = lire_son(dossier_app)
         ligne_son = QHBoxLayout()
@@ -485,44 +728,57 @@ class FenetreNotes(QDialog):
             self._outils["habiller_calendrier"](self.champ_date)
         if "saisie_heure_auto" in self._outils:
             self._outils["saisie_heure_auto"](self.champ_heure)
-        self.case_sans_rappel.toggled.connect(self._griser_rappel)
+        self.case_rappel.toggled.connect(self.bloc_rappel.setVisible)
 
-        self.lbl_mode = QLabel(_T('Nouvelle note :'))
-        layout.addWidget(self.lbl_mode)
-        # [REGLAGES-TACHES-NOTES] 18/12/2026 (demandé) : « Catégorie : [liste] ⚙ » ; les catégories
-        # se règlent dans RÉGLAGES NOTES (plus de section CATÉGORIES à droite)
-        self.section = agenda_complet.ChoixCategorieNotes(dossier_app, style_bouton, style_jaune, style_scrollbar)
-        self.section.change.connect(self._categories_changees)
-        layout.addWidget(self.section)
-        self.ed_titre = QLineEdit()
-        self.ed_titre.setPlaceholderText(_T('Titre (facultatif : sinon, la première ligne du texte)'))
-        self.ed_titre.setMinimumHeight(self.ed_titre.sizeHint().height())   # [champs rognés]
-        layout.addWidget(self.ed_titre)
         self.ed_texte = QPlainTextEdit()
         self.ed_texte.setPlaceholderText(_T('Texte de la note…'))
         self.ed_texte.setTabChangesFocus(False)
         self.ed_titre.returnPressed.connect(self.ed_texte.setFocus)
+        layout = exterieur
         layout.addWidget(self.ed_texte, 3)
+        # [LISTE-COURSES] note spéciale : des lignes à cocher à la place du texte
+        convertir_courses(dossier_app)
+        self.zone_courses = QWidget()
+        lay_c = QVBoxLayout(self.zone_courses)
+        lay_c.setContentsMargins(0, 0, 0, 0)
+        lay_c.setSpacing(8)
+        haut_c = QHBoxLayout()
+        titre_c = QLabel(_T('LISTE DES COURSES'))
+        titre_c.setStyleSheet("color:#DAA520;font-size:14px;font-weight:bold;")
+        haut_c.addWidget(titre_c, 1)
+        haut_c.addWidget(_bouton("  COURSES : produits et couleurs  ", lambda: agenda_complet.ouvrir_reglages(
+            "notes", self, style_bouton, style_jaune, style_scrollbar), _T('Choisir les produits de la liste et leurs couleurs')))
+        lay_c.addLayout(haut_c)
+        self.courses = _ListeCourses(agenda_complet.couleur_texte_auto, self._cocher_course)
+        lay_c.addWidget(self.courses, 1)
+        layout.addWidget(self.zone_courses, 5)
+        self.ed_texte.textChanged.connect(self._maj_courses)
 
         ligne = QHBoxLayout()
         ligne.addWidget(_bouton(_T('  Synchro COURRIER ANDROID  '), self._synchro_android))
-        self.btn_valider = _bouton(_T('  Ajouter  '), self._valider)
-        ligne.addWidget(self.btn_valider)
-        ligne.addWidget(_bouton(_T('  Annuler modification  '), self._annuler_edition,
-                                _T('Vide le formulaire sans rien enregistrer')))
+        # [NOTES-ORDRE-ANDROID] remplace Ajouter / Modifier, en bas auparavant
+        self.lbl_mode = QLabel(_T('Nouvelle note'))
+        self.lbl_mode.setStyleSheet("font-size: 13px; font-weight: bold;")
+        self.btn_valider = _bouton(_T('  Enregistrer  '), self._clic_enregistrer)
+        self.btn_valider.setStyleSheet(style_jaune or style_bouton)
+        haut = QHBoxLayout()
+        haut.addWidget(self.lbl_mode, 1)
+        haut.addWidget(self.btn_valider)
+        cadre.insertLayout(0, haut)
+        self.btn_annuler = _bouton(_T('  Annuler modification  '), self._annuler_edition,
+                                   _T('Vide le formulaire sans rien enregistrer'))
+        ligne.addWidget(self.btn_annuler)
+        ligne.addWidget(_bouton(_T('  Fermer  '), self.close))
         layout.addLayout(ligne)
-
-        bas = QHBoxLayout()
         self.lbl_statut = QLabel("")
-        bas.addWidget(self.lbl_statut, 1)
-        bas.addWidget(_bouton(_T('  Fermer  '), self.close))
-        cadre.addLayout(bas)
+        cadre.addWidget(self.lbl_statut)
 
         self.setMinimumSize(560, 600)
         ecran = self.screen().availableGeometry()
         self.resize(min(760, ecran.width() - 20), min(860, ecran.height() - 60))
         self._vider_rappel()
         self._charger_liste()
+        self._maj_courses()
         self.ed_titre.setFocus()
 
     # ── liste ──
@@ -573,6 +829,53 @@ class FenetreNotes(QDialog):
             elif self._id_edition:
                 self._annuler_edition()
         self._charger_liste()
+        self._maj_courses()
+
+    # ── [ACHATS-COURSES] ──
+    def _maj_courses(self):
+        """[LISTE-COURSES] la note ACHATS COURSES se montre en liste à cocher, les autres en texte."""
+        courses = lire_courses(self.dossier_app)
+        oui = bool(self._id_edition) and self._id_edition == courses["note"]
+        # 19/12/2026 (demandé) : ni la liste des notes ni « Supprimer » au-dessus des courses
+        for w in (self.lbl_mode, self.zone_note, self.ed_texte, self.btn_valider, self.btn_annuler):
+            w.setVisible(not oui)
+        for w in (self.liste, self.btn_supprimer, self.trait):
+            w.setVisible(self._liste_visible and not oui)     # [MODIFICATION-SEULE]
+        self.zone_courses.setVisible(oui)
+        if oui:
+            self.courses.montrer(self.ed_texte.toPlainText(), courses["produits"])
+
+    def _cocher_course(self, numero, cochee):
+        """Clic sur une ligne de la liste : case changée dans le texte, enregistrée aussitôt."""
+        lignes = self.ed_texte.toPlainText().split("\n")
+        m = LIGNE_PRODUIT.match(lignes[numero]) if numero < len(lignes) else None
+        if m:
+            lignes[numero] = f"{'☑' if cochee else '☐'} {m.group(2)}"
+            self.ed_texte.setPlainText("\n".join(lignes))
+            if not self.enregistrer_sur_place():
+                self._statut(_T('Enregistrement impossible.'), "#e08080")
+
+    def edite_les_courses(self):
+        """Vrai si la note ACHATS COURSES est dans le formulaire avec une saisie pas enregistrée."""
+        return bool(self._id_edition) and self._non_enregistre() \
+            and self._id_edition == lire_courses(self.dossier_app)["note"]
+
+    def enregistrer_sur_place(self):
+        """Enregistre la note du formulaire sans la quitter. Faux si c'est impossible."""
+        titre, texte, cat, rappel = self._formulaire()
+        if not self._id_edition or (not titre and not texte.strip()) or (rappel and not rappel[0]):
+            return False
+        try:
+            enregistrer_note(self.dossier_app, titre, texte, self._id_edition, cat,
+                             INCHANGE if rappel == self._origine[3] else rappel, self._son_choisi())
+        except OSError:
+            return False
+        self._origine = (titre, texte, cat, rappel)
+        self._ecrit = True
+        self._charger_liste()
+        self._prevenir(self._id_edition)
+        self._ag._emettre_categories("courses")
+        return True
 
     def _prevenir(self, nid=None):
         if self.apres is not None:
@@ -587,24 +890,20 @@ class FenetreNotes(QDialog):
                 self.section.choisie(), self._rappel_choisi())
 
     # ── [AGENDA-NOTES-RAPPELS] ──
-    def _griser_rappel(self, sans):
-        for w in (self.champ_date, self.champ_heure, self.combo_periodicite):
-            w.setEnabled(not sans)
-
-    def _poser_champs_rappel(self, dt, periodicite, sans):
+    def _poser_champs_rappel(self, dt, periodicite, avec):
         self.champ_date.setDate(QDate(dt.year, dt.month, dt.day))
         self.champ_heure.setText(f"{dt:%H:%M}")
         self.combo_periodicite.setCurrentIndex(max(self.combo_periodicite.findData(periodicite), 0))
-        self.case_sans_rappel.setChecked(sans)
-        self._griser_rappel(sans)
+        self.case_rappel.setChecked(avec)
+        self.bloc_rappel.setVisible(avec)
 
     def _vider_rappel(self):
-        self._poser_champs_rappel(datetime.now(), "aucune", True)
+        self._poser_champs_rappel(datetime.now(), "aucune", False)
 
     def _rappel_choisi(self):
         """None = aucun rappel ; sinon (date_heure, périodicité), date_heure vide si
         l'heure tapée n'est pas valide."""
-        if self.case_sans_rappel.isChecked():
+        if not self.case_rappel.isChecked():
             return None
         h, _, m = self.champ_heure.text().strip().replace(".", ":").rstrip(":").partition(":")
         d = self.champ_date.date()
@@ -671,23 +970,28 @@ class FenetreNotes(QDialog):
         rappel = rappel_de(note)
         if rappel:
             try:
-                self._poser_champs_rappel(datetime.fromisoformat(rappel[0]), rappel[1], False)
+                self._poser_champs_rappel(datetime.fromisoformat(rappel[0]), rappel[1], True)
             except ValueError:
                 pass
         self._origine = self._formulaire()
-        self.lbl_mode.setText(_T('Modifier la note sélectionnée :'))
-        self.btn_valider.setText(_T('  Modifier  '))
+        self.lbl_mode.setText(_T('Modifier la note'))
         try:
             quand = datetime.fromisoformat(note.get("modifie", "")).strftime(_T('Modifiée le %d/%m/%Y à %H:%M'))
         except ValueError:
             quand = ""
         self._statut(quand, "#888")
+        self._maj_courses()
 
-    def ouvrir_note(self, nid=None):
+    def ouvrir_note(self, nid=None, garder_liste=False):
         """Place la note dans le formulaire (None = nouvelle note)."""
         if nid != self._id_edition and not self._peut_quitter():
             return
         note = note_par_id(self.dossier_app, nid) if nid else None
+        if not garder_liste:
+            # [MODIFICATION-SEULE] 20/12/2026 (demandé) : note ouverte depuis l'AGENDA
+            # (double-clic, =) = ni la liste ni « Supprimer », le formulaire seul
+            self._liste_visible = note is None
+            self._maj_courses()
         if note is None:
             if self._id_edition:
                 self._annuler_edition()
@@ -700,7 +1004,7 @@ class FenetreNotes(QDialog):
     def _clic_liste(self, item):
         nid = item.data(Qt.ItemDataRole.UserRole)
         # différé : l'enregistrement proposé refait la liste (donc l'item cliqué)
-        QTimer.singleShot(0, lambda: (self.ouvrir_note(nid), self._montrer_selection()))
+        QTimer.singleShot(0, lambda: (self.ouvrir_note(nid, garder_liste=True), self._montrer_selection()))
 
     def _statut(self, texte, couleur="#80c080"):
         self.lbl_statut.setStyleSheet(f"color: {couleur};")
@@ -714,10 +1018,18 @@ class FenetreNotes(QDialog):
         self._vider_rappel()
         self._poser_son("")
         self._origine = ("", "", None, None)
-        self.lbl_mode.setText(_T('Nouvelle note :'))
-        self.btn_valider.setText(_T('  Ajouter  '))
+        self.lbl_mode.setText(_T('Nouvelle note'))
         self._statut("")
+        self._maj_courses()
         self._montrer_selection()
+
+    def _clic_enregistrer(self):
+        """Comme TÂCHES : note ouverte seule depuis l'AGENDA = enregistrée puis fermée ;
+        avec la liste = enregistrée, formulaire prêt pour la suivante."""
+        if not self._liste_visible and self._id_edition:
+            self.close()                # → done() : enregistre, ou reste si c'est impossible
+        else:
+            self._valider()
 
     def _valider(self):
         titre, texte, cat, rappel = self._formulaire()
@@ -742,6 +1054,7 @@ class FenetreNotes(QDialog):
         self._statut(_T('Note modifiée.') if modif else _T('Note ajoutée.'))
         self._ecrit = True
         self._prevenir(nid)
+        self._ag._emettre_categories("courses")     # [ACHATS-COURSES] cases relues dans RÉGLAGES NOTES
         return True
 
     def _supprimer_selection(self):
@@ -765,6 +1078,7 @@ class FenetreNotes(QDialog):
             try:
                 self.relire()
                 self._prevenir()
+                self._ag._emettre_categories("courses")     # [COURSES-SYNCHRO] RÉGLAGES NOTES ouverts
             except RuntimeError:
                 pass
         self._courrier._synchro_android(self, ["notes"], apres=_relire)

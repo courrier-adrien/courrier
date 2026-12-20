@@ -18,6 +18,7 @@ from langue import _T, _TF, _TE, _TV, _TN, _TM, langue as _LANGUE  # [LANGUE] tr
 import calendar
 from html import escape as ech_html
 import copy
+import functools
 import importlib
 import json
 import os
@@ -60,6 +61,7 @@ NB_SAUVEGARDES_MENU = 10              # proposées par OUVRIR ▲
 NB_RECENTS = 10                       # derniers agendas proposés par OUVRIR ▲
 COPIE_TOUTES_LES_S = 3600             # au plus une copie par heure pendant le travail
 DUREE_MESSAGE_SAUVEGARDE_MS = 2500    # « ✓ Agenda sauvegardé », comme TABLEUR et TEXTE
+DUREE_MESSAGE_REGLAGES_MS = 1500      # « ✓ Réglages enregistrés »
 
 _FERIES = {}
 
@@ -155,6 +157,20 @@ COULEUR_FOND_AUJ_DEFAUT = "#4A3A10"     # [AGENDA-JOUR-ACTUEL] brun doré foncé
 # [AGENDA-LIGNE-JOURNEE] bleus, pour ne pas confondre avec l'or du jour actuel
 COULEUR_CADRE_JOURNEE_DEFAUT, COULEUR_FOND_JOURNEE_DEFAUT = "#4682B4", "#16324A"
 COULEUR_MINICAL_DEFAUT = "#CC2222"      # [AGENDA-MINICAL-REPOS] le rouge d'avant
+# [SANS-COULEUR] 19/12/2026 (demandé) : « SANS COULEUR » dans tous les choix de couleurs. Une
+# catégorie garde quand même un code (c'est lui qui la reconnaît, ici comme sur le téléphone) :
+# un gris presque identique au fond sombre, différent pour chaque catégorie de l'agenda.
+SANS_COULEUR = _T('SANS COULEUR')
+SANS_COULEUR_LIGNE = "#2E2E2E"          # tâches, notes, produits, compteurs : le fond ordinaire des lignes
+SANS_COULEUR_REPOS = "#202020"
+SANS_COULEUR_AGENDA = [f"#2{a}2{b}2{c}" for a in "123" for b in "123" for c in "123"]
+_CODES_SANS_COULEUR = frozenset([SANS_COULEUR_LIGNE, SANS_COULEUR_REPOS] + SANS_COULEUR_AGENDA)
+
+
+def est_sans_couleur(bg):
+    return str(bg or "").upper() in _CODES_SANS_COULEUR
+
+
 ROLE_ALIGN = Qt.ItemDataRole.UserRole + 1
 ROLE_BORD = Qt.ItemDataRole.UserRole + 2     # bordures d'une case {"h"|"b"|"g"|"d": épaisseur}
 ROLE_COM = Qt.ItemDataRole.UserRole + 3      # commentaire d'une case
@@ -249,6 +265,22 @@ def compteurs_de(donnees):
     return res
 
 
+def retirer_colonne_compteur(donnees, lignes, col):
+    """[AGENDA-SUPPRIMER-TOUS-COMPTEURS] 19/12/2026 (demandé) : tout compteur se supprime, avec ses nombres de toutes
+    les années. Ajouté : sa colonne disparaît ; d'origine (J-O) : elle est vidée et cachée, les autres gardent leur place.
+    La liste donnees["compteurs"] est à mettre à jour par l'appelant."""
+    if col in COLS_ORIGINE:
+        caches = donnees.setdefault("colonnes_cachees", [])
+        if col not in caches:
+            caches.append(col)
+    else:
+        donnees["colonnes_sup"] = [c for c in donnees.get("colonnes_sup", []) if c["id"] != col]
+        if donnees.get("ordre_colonnes"):
+            donnees["ordre_colonnes"] = [c for c in donnees["ordre_colonnes"] if c != col]
+    for l in lignes:
+        l["c"].pop(col, None)
+
+
 def appliquer_compteurs(donnees):
     """Met COMPTEURS, COLS_COMPTEURS et COULEURS_COMPTEURS à jour pour cet agenda."""
     liste = compteurs_de(donnees)
@@ -287,6 +319,21 @@ def fmt_nombre(v):
     if v.is_integer():
         return str(int(v))
     return (f"{v:.2f}".rstrip("0").rstrip(".")).replace(".", "." if _LANGUE == "en" else ",")
+
+
+# [AGENDA-KM-SANS-VIRGULE] 19/12/2026 (demandé) : les kilomètres s'affichent sans décimales (« 1700 / 1365 ») ;
+# la valeur tapée reste exacte, et se revoit entière dans la fenêtre de saisie et dans les cases du tableur.
+def est_km(e):
+    """Compteur en km : son unité, ou « KM » dans son nom s'il n'a pas d'unité."""
+    u = e.get("unite") or ""
+    return u == "km" or (not u and re.search(r"\bkms?\b", e.get("nom") or "", re.I) is not None)
+
+
+def fmt_compteur(v, e):
+    """fmt_nombre pour le compteur e (entrée de compteurs_de)."""
+    if est_km(e) and isinstance(v, (int, float)) and not isinstance(v, bool):
+        v = round(v)
+    return fmt_nombre(v)
 
 
 def lire_nombre(texte):
@@ -814,7 +861,7 @@ class BaseAgenda:
 
     # Annulation (Ctrl+Z) : copie du ou des mois touchés avant chaque modification
     CLES_REGLAGES = ("formats", "colonnes_sup", "ordre_colonnes", "colonnes_cachees", "palette", "caches",
-                     "repos", "passes", "compteurs", "titres_colonnes", "conges",   # 15/12 : + compteurs
+                     "repos", "passes", "compteurs", "unites_compteurs", "periodes_compteurs", "titres_colonnes", "conges",   # 15/12 : + compteurs
                      "jour_actuel", "ligne_journee")
 
     def memoriser(self, an, mois, *autres, tout=False):
@@ -942,49 +989,47 @@ class BaseAgenda:
     def repos_case_entiere(self):
         return bool((self.donnees.get("repos") or {}).get("case_entiere"))
 
-    # ── [AGENDA-JOURS-PASSES] 09/12 (demandé) : colonnes de date des jours passés
-    # coloriées toutes seules. donnees["passes"] = {"actif": bool, "bg": hex, "fg": hex}
-    def jours_passes(self):
-        r = self.donnees.get("passes") or {}
-        return bool(r.get("actif")), r.get("bg") or "#339966", r.get("fg") or "#FFFFFF"
-
-    def regler_jours_passes(self, **k):
-        self.donnees.setdefault("passes", {}).update(k)
-
     # ── [AGENDA-JOUR-ACTUEL] 18/12 (demandé) : le jour actuel ressort en SEMAINE, SEMAINES
     # et MOIS. donnees["jour_actuel"] = {"cadre": px, "couleur": hex, "fond": bool, "couleur_fond": hex}
     def jour_actuel(self):
         """(épaisseur du cadre en px, couleur du cadre et du numéro, couleur du fond ou None)."""
         r = self.reglage_jour_actuel()
-        return r["cadre"], r["couleur"], r["couleur_fond"] if r["fond"] else None
+        return r["cadre"] if r["couleur"] else 0, r["couleur"], r["couleur_fond"] if r["fond"] else None
 
     def reglage_jour_actuel(self):
         r = self.donnees.get("jour_actuel") or {}
         ep = r.get("cadre", 4)
-        return {"cadre": ep if ep in (0, 2, 4, 6) else 4, "couleur": r.get("couleur") or OR,
+        return {"cadre": ep if ep in (0, 2, 4, 6) else 4, "couleur": OR if r.get("couleur") is None else r["couleur"],
                 "fond": bool(r.get("fond", True)),
                 "couleur_fond": r.get("couleur_fond") or COULEUR_FOND_AUJ_DEFAUT}
 
     def regler_jour_actuel(self, **k):
-        self.donnees["jour_actuel"] = {**(self.donnees.get("jour_actuel") or {}), **k}
+        self.donnees["jour_actuel"] = self._avec_couleur_cadre({**(self.donnees.get("jour_actuel") or {}), **k}, k)
+
+    @staticmethod
+    def _avec_couleur_cadre(r, k):
+        """[SANS-COULEUR] cadre rallumé (fin, moyen, épais) après SANS COULEUR : couleur d'origine."""
+        if k.get("cadre") and r.get("couleur") == "":
+            r["couleur"] = None
+        return r
 
     # ── [AGENDA-LIGNE-JOURNEE] 18/12 (demandé) : la ligne JOURNÉE des vues JOUR et SEMAINE
     # a les mêmes réglages que le jour actuel. donnees["ligne_journee"] = mêmes clés
     def ligne_journee(self):
         """(épaisseur du cadre en px, couleur du cadre, couleur du fond ou None)."""
         r = self.reglage_ligne_journee()
-        return r["cadre"], r["couleur"], r["couleur_fond"] if r["fond"] else None
+        return r["cadre"] if r["couleur"] else 0, r["couleur"], r["couleur_fond"] if r["fond"] else None
 
     def reglage_ligne_journee(self):
         r = self.donnees.get("ligne_journee") or {}
         ep = r.get("cadre", 4)
         return {"cadre": ep if ep in (0, 2, 4, 6) else 4,
-                "couleur": r.get("couleur") or COULEUR_CADRE_JOURNEE_DEFAUT,
+                "couleur": COULEUR_CADRE_JOURNEE_DEFAUT if r.get("couleur") is None else r["couleur"],
                 "fond": bool(r.get("fond", True)),
                 "couleur_fond": r.get("couleur_fond") or COULEUR_FOND_JOURNEE_DEFAUT}
 
     def regler_ligne_journee(self, **k):
-        self.donnees["ligne_journee"] = {**(self.donnees.get("ligne_journee") or {}), **k}
+        self.donnees["ligne_journee"] = self._avec_couleur_cadre({**(self.donnees.get("ligne_journee") or {}), **k}, k)
 
     # ── [AGENDA-AFFICHAGE-JOURNEE] 12/12 (demandé) : heures montrées en JOUR et
     # SEMAINE. donnees["journee"] = {"toute": bool, "debut": h, "fin": h}
@@ -1426,6 +1471,7 @@ def _vider_evenement(base, ev):
         (ligne.get("ev") or {}).pop(demi, None)
     if "ev" in ligne and not ligne["ev"]:
         del ligne["ev"]
+    ligne.pop("parts", None)                   # [AGENDA-NOMBRES-PAR-EVENEMENT]
     return ligne
 
 
@@ -1436,6 +1482,91 @@ def _deborde_apres_midi(heure):
     sur toute la ligne) ; les vues JOUR … ANNÉE ne lisent que le matin."""
     deb, fin = lire_heures(heure)
     return deb is not None and deb < DEBUT_APRES_MIDI and fin is not None and fin > DEBUT_APRES_MIDI
+
+
+# [AGENDA-NOMBRES-PAR-EVENEMENT] 19/12/2026 (demandé) : chaque évènement a ses propres nombres, comme sur le
+# téléphone. Un évènement du matin et un de l'après-midi peuvent être rangés ensemble : la case du compteur garde
+# leur somme (les totaux ne changent pas), et ligne["parts"] = {col: part de l'après-midi}. Sans « parts » (avant
+# cette date) : le nombre va à l'évènement de la couleur du compteur (DÉLÉGATION…), sinon à celui du matin.
+def _nombre(ligne, col):
+    v = ligne["c"].get(col, {}).get("v")
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else 0
+
+
+def _poser_nombre(ligne, col, v):
+    v = round(v, 4)
+    cd = ligne["c"].setdefault(col, {})
+    if v:
+        cd["v"] = int(v) if float(v).is_integer() else v
+        cd.setdefault("b", 1)
+    else:
+        cd.pop("v", None)
+
+
+def _a_du_texte(ligne, demi):
+    return any(_txt(ligne["c"], col) for col in DEMIS_COLS[demi][1:])
+
+
+def _fond_demi(ligne, demi):
+    _ch, ct, cl = DEMIS_COLS[demi]
+    return (ligne["c"].get(ct, {}).get("bg") or ligne["c"].get(cl, {}).get("bg") or "#FFFFFF").upper()
+
+
+def _partagee(ligne):
+    """Deux évènements différents, matin et après-midi (pas un seul sur la journée, voir evenements_jour)."""
+    if not (_a_du_texte(ligne, "M") and _a_du_texte(ligne, "A")):
+        return False
+    c = ligne["c"]
+    sans_heure = lire_heures(_txt(c, "D"))[0] is None and lire_heures(_txt(c, "G"))[0] is None
+    meme = (_txt(c, "E") or _txt(c, "F")) == (_txt(c, "H") or _txt(c, "I"))
+    return not (sans_heure and meme and _fond_demi(ligne, "M") == _fond_demi(ligne, "A"))
+
+
+def _nombre_demi(ligne, demi, col):
+    """Nombre de l'évènement de cette demi-journée (« J » : toute la journée)."""
+    n = _nombre(ligne, col)
+    if not _partagee(ligne):
+        return n
+    if isinstance(ligne.get("parts"), dict):
+        apm = ligne["parts"].get(col, 0)
+        if 0 <= n < apm:                       # nombre du jour baissé depuis
+            apm = n
+    else:
+        coul = str((COULEURS_COMPTEURS.get(col) or ("",))[0] or "").upper()
+        apm = n if _fond_demi(ligne, "A") == coul != _fond_demi(ligne, "M") else 0
+    return apm if demi == "A" else round(n - apm, 4)
+
+
+def _fixer_parts(ligne):
+    """Écrit qui a quoi, avant un changement (la couleur peut changer avec l'évènement)."""
+    if not _partagee(ligne):
+        ligne.pop("parts", None)
+    else:
+        parts = {col: _nombre_demi(ligne, "A", col) for col in COLS_COMPTEURS}
+        ligne["parts"] = {col: v for col, v in parts.items() if v}
+
+
+def _poser_nombre_demi(ligne, demi, col, v):
+    v = v or 0
+    if _partagee(ligne):
+        _fixer_parts(ligne)
+        autre = _nombre_demi(ligne, "M" if demi == "A" else "A", col)
+        apm = v if demi == "A" else autre
+        if apm:
+            ligne["parts"][col] = apm
+        else:
+            ligne["parts"].pop(col, None)
+        v += autre
+    _poser_nombre(ligne, col, v)
+
+
+def _retirer_evenement(base, ev):
+    """_vider_evenement, et ses nombres partent avec lui si un autre évènement reste à côté."""
+    ligne = base.ligne(ev["ligne"])
+    if ligne is not None and ev["demi"] != "J" and _partagee(ligne):
+        for col in COLS_COMPTEURS:
+            _poser_nombre_demi(ligne, ev["demi"], col, 0)
+    return _vider_evenement(base, ev)
 
 
 def _ecrire_calculs(ligne, calculs):
@@ -1452,7 +1583,7 @@ def _ecrire_calculs(ligne, calculs):
 
 # [AGENDA-ALARME] 14/12/2026 : minutes avant le début ; mêmes choix que le téléphone.
 # 16/12/2026 (demandé) : « alarme » s'appelle « rappel » partout, comme TÂCHES et NOTES ;
-# « aucun » (-1 dans l'évènement) = la case « Aucun rappel » de la fenêtre
+# « aucun » (-1 dans l'évènement) = la case « Rappel » décochée dans la fenêtre
 DELAIS_RAPPEL = [(0, _T("À l'heure du début")), (5, _T('5 minutes avant')), (15, _T('15 minutes avant')),
            (30, _T('30 minutes avant')), (60, _T('1 h avant')), (120, _T('2 h avant')), (24 * 60, _T('La veille'))]
 
@@ -1636,6 +1767,7 @@ def modifier_serie(base, ancien, ev):
     anciens = ancien.get("calculs") or {}
     calculs = {c: v for c, v in (ev.get("calculs") or {}).items() if v != anciens.get(c)}
     for l, demi in cases:
+        _fixer_parts(l)
         vieux = dict((l.get("ev") or {}).get(demi) or {})
         infos = {"serie": vieux.get("serie")}
         for cle in ("tid",):                       # [AGENDA-SYNCHRO] suivi téléphone gardé
@@ -1665,8 +1797,9 @@ def modifier_serie(base, ancien, ev):
             cd.pop("fg", None)
             cd["bg"] = VERT_NEUTRE
         _ecrire_demi(l, demi, heure, ev, infos)
-    for l in {id(l): l for l, _d in cases}.values():
-        _ecrire_calculs(l, calculs)
+    for l, demi in cases:
+        for col, v in calculs.items():
+            _poser_nombre_demi(l, demi, col, v)
     return len({l["date"] for l, _d in cases})
 
 
@@ -1705,8 +1838,12 @@ def placer_evenement(base, ev, jours):
                       and all(_demi_libre(base, l, x) for x in libres)), None)
         if ligne is None:
             ligne = base.inserer_apres_jour(d_iso)
+        # [AGENDA-NOMBRES-PAR-EVENEMENT] les nombres déjà là restent à l'évènement déjà là
+        deja = {col: _nombre(ligne, col) for col in COLS_COMPTEURS if demi == "M" and _nombre(ligne, col)}
         for x in demis:
             _ecrire_demi(ligne, x, heure, ev, infos)
+        if _partagee(ligne):
+            ligne["parts"] = deja
         if deborde:
             _ecrire_demi(ligne, "A", "", dict(ev, titre="", lieu=""), None)
         places.append((d_iso, ligne["id"]))
@@ -2265,7 +2402,6 @@ class VueTableur(QTableWidget):
         self.verticalHeader().setDefaultSectionSize(max(12, round(20 * self.zoom)))   # zoom
         self.setRowCount(len(self._lignes))
         coul_repos = self.base.couleur_repos()
-        passes_actif, passes_bg, passes_fg = self.base.jours_passes()   # [AGENDA-JOURS-PASSES]
         for row, l in enumerate(self._lignes):
             if l is None:
                 continue
@@ -2304,12 +2440,12 @@ class VueTableur(QTableWidget):
                     it.setToolTip(sans_html((bulle + "\n\n" if bulle else "") + _TF("Lien : {0}\n(Ctrl+clic pour l'ouvrir)", (cd['lien']))))
                 bg = cd.get("bg") or "#FFFFFF"
                 if ((rep_m and col in ("D", "E", "F")) or (rep_a and col in ("G", "H", "I")))                         and cd.get("bg") in neutres:
-                    bg = coul_repos
+                    bg = "#FFFFFF" if est_sans_couleur(coul_repos) else coul_repos
                 if col in "ABC" and l["date"] == auj:
                     bg = OR      # 09/12 : il préfère garder le fond or du jour en cours (pas le cadre)
                 fg = cd.get("fg") or ("#0000FF" if cd.get("lien") else "#000000")
-                if passes_actif and col in "ABC" and l["date"] < auj:     # [AGENDA-JOURS-PASSES]
-                    bg, fg = passes_bg, passes_fg
+                if est_sans_couleur(bg):           # [SANS-COULEUR] case blanche, texte noir
+                    bg, fg = "#FFFFFF", "#000000" if fg.upper() == "#FFFFFF" else fg
                 it.setBackground(QColor(bg))
                 it.setForeground(QColor(fg))
                 police = self.police_case(cd, col in "ABC")
@@ -2456,7 +2592,7 @@ class VueTableur(QTableWidget):
             if col == "I":
                 txt = f"total {MOIS[mois - 1].lower()}"
             elif col in COLS_COMPTEURS and s[col]:
-                txt = fmt_nombre(s[col])
+                txt = fmt_compteur(s[col], next((x for x in compteurs_de(self.base.donnees) if x["col"] == col), {}))
             fmt = self.format_special(row, col)
             it = QTableWidgetItem(txt)
             it.setBackground(QColor(fmt.get("bg") or "#E8E8E8"))
@@ -3218,6 +3354,8 @@ class VueTableur(QTableWidget):
                 a = sous.addAction(QIcon(pm), e.get("nom") or e["bg"])
                 a.triggered.connect(lambda _=False, c=e["bg"]: self.colorer_selection(c))
             sous.addSeparator()
+            a_sans = sous.addAction(_pastille(None), _T('Sans couleur'))      # [SANS-COULEUR]
+            a_sans.triggered.connect(lambda: self.colorer_selection(None))
             a_autre = sous.addAction(_T('Autre couleur…'))
             a_autre.triggered.connect(self._autre_couleur)
             m.addSeparator()
@@ -3294,7 +3432,7 @@ class VueTableur(QTableWidget):
                 "jour": bool(l.get("jour")), "fg_case": None,
                 "gras": bool(c.get(ct if t else cl, {}).get("b", 1)),
                 "desc": infos.get("desc", ""), "taille": infos.get("taille"),
-                "calculs": {col: c.get(col, {}).get("v") for col, _ in COMPTEURS}}
+                "calculs": {col: _nombre_demi(l, demi, col) or None for col, _ in COMPTEURS}}
 
     def _autre_couleur(self):
         c = QColorDialog.getColor(QColor("#FFFFFF"), self, _T('Couleur des cases'))
@@ -3327,10 +3465,11 @@ def _police(px=11, gras=False):
 
 def _ecrire_libelle_repos(p, base, rect, px=12):
     """[AGENDA-LIBELLE-REPOS] le libellé des repos hebdomadaires, centré dans la
-    demi-journée de repos (dessiné avant les évènements, qui passent dessus)."""
+    demi-journée de repos (dessiné avant les évènements, qui passent dessus).
+    Renvoie le rectangle du texte écrit (None si rien) : voir [AGENDA-TRAIT-HEURE]."""
     t = base.libelle_repos()
     if not t or rect.width() < 20 or rect.height() < 10:
-        return
+        return None
     p.save()
     p.setFont(_police(int(min(px, max(8, rect.height() - 4))), True))
     p.setPen(QColor(couleur_texte_auto(base.couleur_repos())))
@@ -3359,10 +3498,13 @@ def _ecrire_libelle_repos(p, base, rect, px=12):
             fm = QFontMetrics(p.font())
     if ok:
         p.drawText(zone, mots, t)
+        place = QRectF(fm.boundingRect(QRectF(zone).toRect(), mots, t))
     else:
-        p.drawText(zone, _flag(Qt.AlignmentFlag.AlignCenter),
-                   fm.elidedText(t, Qt.TextElideMode.ElideRight, int(zone.width())))
+        coupe = fm.elidedText(t, Qt.TextElideMode.ElideRight, int(zone.width()))
+        p.drawText(zone, _flag(Qt.AlignmentFlag.AlignCenter), coupe)
+        place = QRectF(fm.boundingRect(QRectF(zone).toRect(), _flag(Qt.AlignmentFlag.AlignCenter), coupe))
     p.restore()
+    return place
 
 
 # [AGENDA-REPOS-HARMONISE] 12/12 (demandé) : MOIS et SEMAINES, « REPOS HEBDOMADAIRE »
@@ -3650,10 +3792,12 @@ class _VueDessinee(QWidget):
         """[AGENDA-CROIX-TEXTE] 11/12 : texte à la ligne dans « zone » ; seules les
         lignes à la hauteur de la croix sont raccourcies, les suivantes prennent
         toute la largeur. Un mot trop long est coupé ; s'il manque de la place,
-        la dernière ligne visible finit par « … »."""
+        la dernière ligne visible finit par « … ». Renvoie les rectangles des
+        lignes écrites (voir [AGENDA-TRAIT-HEURE])."""
         larg = zone.width()
+        places = []
         if larg < 4:
-            return
+            return places
         bas_croix = croix.bottom() if croix is not None else zone.top() - 1
         t = texte.replace("\n", " ")
         opt = QTextOption()
@@ -3689,6 +3833,9 @@ class _VueDessinee(QWidget):
             else:
                 s = part(deb, deb + n).replace(" ", "").rstrip()
             p.drawText(QPointF(zone.left(), yl + fm.ascent()), s)
+            if s:
+                places.append(QRectF(zone.left(), yl, fm.horizontalAdvance(s), fm.height()))
+        return places
 
     @staticmethod
     def _texte_puce(ev):
@@ -3832,11 +3979,23 @@ class _VueDessinee(QWidget):
             reste -= h + 2
         return y
 
+    def _noter_textes(self, rect, places):
+        """[AGENDA-TRAIT-HEURE] JOUR / SEMAINE : retient où sont les textes et les
+        croix, que le trait de l'heure contourne. Un bloc peint dans rect recouvre
+        ce qui était écrit dessous : ces textes-là ne comptent plus."""
+        textes = getattr(self, "_textes", None)
+        if textes is not None:
+            textes[:] = [t for t in textes if not rect.contains(t.center())]
+            textes.extend(places)
+
     def _puce(self, p, rect, ev, d_iso, estompe=False, taille_max=None):
         # [AGENDA-COULEUR-EXACTE] 09/12 : la couleur de la catégorie telle
         # quelle ; l'ancienne transparence (62 %) sur fond sombre la faussait
         # (jaune → olive, rouge → bordeaux). Sans heure = bord pointillé seul.
         p.fillRect(rect, QColor(ev["bg"]))
+        if est_sans_couleur(ev["bg"]) and not estompe:      # [SANS-COULEUR] simple contour
+            p.setPen(QPen(QColor("#5a5a5a"), 1))
+            p.drawRect(rect.adjusted(0, 0, -1, -1))
         if estompe:
             p.setPen(QPen(QColor("#BBBBBB"), 1, Qt.PenStyle.DashLine))
             p.drawRect(rect.adjusted(0, 0, -1, -1))
@@ -3881,12 +4040,15 @@ class _VueDessinee(QWidget):
         # et ne lui prend sa largeur qu'à sa hauteur à elle
         retrait = (zone.right() - croix.left() + 2) if croix is not None else 0
         if zone.height() >= 2 * fm.height() + 2:
-            self._texte_autour_croix(p, zone, texte, fm, croix, retrait)
+            places = self._texte_autour_croix(p, zone, texte, fm, croix, retrait)
         else:
             z1 = zone.adjusted(0, 0, -retrait, 0)
-            p.drawText(z1, _flag(Qt.AlignmentFlag.AlignLeft) | _flag(Qt.AlignmentFlag.AlignVCenter),
-                       fm.elidedText(re.sub(r"\n+", " · ", texte), Qt.TextElideMode.ElideRight,
-                                     int(max(0, z1.width()))))
+            coupe = fm.elidedText(re.sub(r"\n+", " · ", texte), Qt.TextElideMode.ElideRight,
+                                  int(max(0, z1.width())))
+            p.drawText(z1, _flag(Qt.AlignmentFlag.AlignLeft) | _flag(Qt.AlignmentFlag.AlignVCenter), coupe)
+            places = [QRectF(z1.left(), z1.center().y() - fm.height() / 2,
+                             fm.horizontalAdvance(coupe), fm.height())]
+        self._noter_textes(rect, places + ([croix] if croix is not None else []))
         if ev["ligne"] is not None and ev["ligne"] == self.sel_id:
             p.setPen(QPen(QColor("#FFFFFF"), 2))
             p.drawRect(rect.adjusted(1, 1, -1, -1))
@@ -3978,6 +4140,7 @@ class VueSemaine(_VueDessinee):
             return
         self._zones = []
         self._puces = []
+        self._textes = []           # [AGENDA-TRAIT-HEURE]
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
         w = self.width()
@@ -4000,12 +4163,13 @@ class VueSemaine(_VueDessinee):
             dd = date.fromisoformat(d)
             r = QRectF(gx + i * cw, 0, cw, self.TETE)
             if d == auj:
-                p.fillRect(r, QColor(coul_auj))
+                if coul_auj:                    # [SANS-COULEUR]
+                    p.fillRect(r, QColor(coul_auj))
                 if d == self.sel_date:          # jour choisi : trait blé sous le nom
                     p.fillRect(QRectF(r.left() + ep, r.bottom() - 4, cw - 2 * ep, 4), QColor(BLE))
             elif d == self.sel_date:
                 p.fillRect(r, QColor("#3a3226"))
-            p.setPen(QColor(couleur_texte_auto(coul_auj) if d == auj else "#FFFFFF"))
+            p.setPen(QColor(couleur_texte_auto(coul_auj or "#1a1a1a") if d == auj else "#FFFFFF"))
             p.setFont(_police(13, True))
             p.drawText(r, _flag(Qt.AlignmentFlag.AlignCenter), f"{JOURS[dd.weekday()]} {dd.day}")
             self._zones.append((r, d, None, _bulle_jour()))
@@ -4079,17 +4243,16 @@ class VueSemaine(_VueDessinee):
         for i, d in enumerate(self.jours):
             self._zones.append((QRectF(gx + i * cw, y, cw, self.hauteur_tj + (self.H1 - self.H0) * px),
                                 d, None, _bulle_jour()))
-        # [AGENDA-TRAIT-HEURE] 10/12 : le trait de l'heure actuelle passe SOUS
-        # les blocs (il barrait le titre d'un évènement en cours) ; un petit
-        # repère doré en bord de colonne, dessiné après, le garde visible.
+        # [AGENDA-TRAIT-HEURE] le trait de l'heure actuelle est peint APRÈS les blocs.
+        # 10/12 : il passait dessous (il barrait le titre d'un évènement en cours), mais
+        # disparaissait donc derrière un rendez-vous ou un repos. 19/12 (demandé) :
+        # toujours visible sur toute la largeur, interrompu seulement aux textes.
         repere_maintenant = None
         if auj in self.jours:
             mn = datetime.now().hour * 60 + datetime.now().minute
             if self.H0 * 60 <= mn <= self.H1 * 60:
                 i = self.jours.index(auj)
                 yy = y0 + (mn - self.H0 * 60) / 60 * px
-                p.setPen(QPen(QColor(OR), 2))
-                p.drawLine(int(gx + i * cw), int(yy), int(gx + (i + 1) * cw), int(yy))
                 repere_maintenant = (gx + i * cw, yy)
         # blocs
         for i, d in enumerate(self.jours):
@@ -4155,7 +4318,8 @@ class VueSemaine(_VueDessinee):
                         rr = QRectF(gx + i * cw + mg + k * (cw - 2 * mg) / n, yr0 + 1,
                                     (cw - 2 * mg) / n - 2, yr1 - yr0 - 2)
                     p.fillRect(rr, repos)
-                    _ecrire_libelle_repos(p, self.base, rr, 16)
+                    place = _ecrire_libelle_repos(p, self.base, rr, 16)
+                    self._noter_textes(rr, [place] if place is not None else [])
                     # [AGENDA-REPOS-COMME-EVENEMENT] cliquable : clic droit, double-clic, Suppr
                     demi_r = ("J" if a <= m0 and b >= m1 and all(self.base.repos_du_jour(d))
                               else "M" if a < 13 * 60 else "A")
@@ -4206,6 +4370,19 @@ class VueSemaine(_VueDessinee):
         if repere_maintenant:
             from PySide6.QtGui import QPolygonF
             xr, yr = repere_maintenant
+            # trait fin sur toute la largeur (SEMAINE : les sept jours, demandé le 19/12) :
+            # 1 px doré + 1 px sombre dessous, visible sur le fond noir comme sur un bloc clair
+            yt = int(yr)
+            bande = QRectF(gx, yt, w - gx, 2)
+            x_t, morceaux = bande.left(), []
+            for t in sorted((t for t in self._textes if t.intersects(bande)), key=lambda t: t.left()):
+                morceaux.append((x_t, t.left() - 3))
+                x_t = max(x_t, t.right() + 3)
+            morceaux.append((x_t, bande.right()))
+            for a, b in morceaux:
+                if b - a >= 16:         # pas de bout de tiret entre un titre et sa croix
+                    p.fillRect(QRectF(a, yt, b - a, 1), QColor(OR))
+                    p.fillRect(QRectF(a, yt + 1, b - a, 1), QColor("#1e1e1e"))
             xr += ep
             p.save()
             p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
@@ -4231,9 +4408,10 @@ class VueSemaine(_VueDessinee):
         p.setFont(_police(12, True))
         larg = p.fontMetrics().horizontalAdvance(_T('COMPTEURS'))
         p.drawText(QRectF(4, yc, larg + 2, 30), _flag(Qt.AlignmentFlag.AlignLeft), _T('COMPTEURS'))
+        reglages = {e["col"]: e for e in compteurs_de(self.base.donnees)}     # [AGENDA-KM-SANS-VIRGULE]
         for i, d in enumerate(self.jours):
             s = self.base.sommes(d)
-            t = " · ".join(f"{titre_colonne(self.base.donnees, c)} {fmt_nombre(s[c])}"
+            t = " · ".join(f"{titre_colonne(self.base.donnees, c)} {fmt_compteur(s[c], reglages.get(c, {}))}"
                            for c, n in COMPTEURS if s[c])
             # 11/12 (demandé) : les comptes en blanc gras ; « — » reste discret
             p.setPen(QColor("#FFFFFF" if t else "#555555"))
@@ -4317,8 +4495,9 @@ class VueMois(_VueDessinee):
             self._zones.append((r, di, None, _bulle_jour()))
             p.setFont(_police(12, True))
             if di == auj:
-                p.fillRect(QRectF(x + e, y + e, 26, 17), QColor(coul_auj))
-                p.setPen(QColor(couleur_texte_auto(coul_auj)))
+                if coul_auj:                     # [SANS-COULEUR]
+                    p.fillRect(QRectF(x + e, y + e, 26, 17), QColor(coul_auj))
+                p.setPen(QColor(couleur_texte_auto(coul_auj or fond or "#1e1e1e")))
             elif rm:
                 p.setPen(QColor(couleur_texte_auto(self.base.couleur_repos())))
             else:
@@ -4402,8 +4581,9 @@ class VueSemaines(_VueDessinee):
                 larg = min(cw - 2 * e, max(26, QFontMetrics(p.font()).horizontalAdvance(txt) + 8))
                 zone_num = QRectF(x + e, y + e, larg, 17)
                 if di == auj:
-                    p.fillRect(zone_num, QColor(coul_auj))
-                    p.setPen(QColor(couleur_texte_auto(coul_auj)))
+                    if coul_auj:                 # [SANS-COULEUR]
+                        p.fillRect(zone_num, QColor(coul_auj))
+                    p.setPen(QColor(couleur_texte_auto(coul_auj or fond or "#1e1e1e")))
                 elif rm:
                     p.setPen(QColor(couleur_texte_auto(self.base.couleur_repos())))
                 elif d.day == 1:
@@ -4592,7 +4772,8 @@ def lire_categories_notes(dossier_app):
 def couleur_de_tache(r, cats):
     """Couleur de la catégorie de la tâche (ou de la note) r, ou None."""
     c = r.get("categorie")
-    return next((e["bg"] for e in cats if c and e.get("id") == c), None)
+    bg = next((e["bg"] for e in cats if c and e.get("id") == c), None)
+    return None if est_sans_couleur(bg) else bg
 
 
 def couleurs_des_taches(dossier_app):
@@ -4606,7 +4787,7 @@ def couleurs_des_taches(dossier_app):
     res = {}
     for r in brut if isinstance(brut, list) else []:
         e = cats.get(r.get("categorie")) if isinstance(r, dict) and r.get("id") else None
-        if e:
+        if e and not est_sans_couleur(e["bg"]):
             res[r["id"]] = e["bg"]
     return res
 
@@ -4651,6 +4832,51 @@ def _vider_layout(lay):
             w.deleteLater()
         elif it.layout() is not None:
             _vider_layout(it.layout())
+
+
+def _montrer_layout(lay):
+    """Affiche tout de suite les widgets ajoutés à un layout : Qt ne le fait qu'au tour
+    suivant, et d'ici là ils comptent pour zéro (fenêtre repliée, ascenseur remonté).
+    Un widget caché exprès (setVisible(False)) le reste."""
+    for i in range(lay.count()):
+        it = lay.itemAt(i)
+        w = it.widget()
+        if w is None:
+            if it.layout() is not None:
+                _montrer_layout(it.layout())
+        elif w.isHidden() and not w.testAttribute(Qt.WidgetAttribute.WA_WState_ExplicitShowHide):
+            w.show()
+
+
+def _maj_d_un_coup(nom_layout=None):
+    """[MAJ-D-UN-COUP] 19/12/2026 (demandé) : décorateur des méthodes qui vident puis
+    refont une liste. Avant, on voyait la fenêtre se replier puis se rouvrir. L'affichage
+    est figé pendant la reconstruction, puis montré une seule fois, déjà en place."""
+    def decorer(methode):
+        @functools.wraps(methode)
+        def f(self, *a, **k):
+            fige = self.isVisible() and self.updatesEnabled()     # déjà figé par un appelant : il s'en charge
+            if fige:
+                self.setUpdatesEnabled(False)
+            try:
+                return methode(self, *a, **k)
+            finally:
+                try:
+                    lay = getattr(self, nom_layout, None) if nom_layout else None
+                    if lay is not None:
+                        _montrer_layout(lay)
+                        w = lay.parentWidget()
+                        while w is not None:          # du contenu vers la fenêtre
+                            if w.layout() is not None:
+                                w.layout().activate()
+                            if w is self:
+                                break
+                            w = w.parentWidget()
+                finally:
+                    if fige:
+                        self.setUpdatesEnabled(True)
+        return f
+    return decorer
 
 
 def _titre_section(texte):
@@ -4948,8 +5174,10 @@ class PanneauGauche(QScrollArea):
     def _barre_actions(self, genre, nouveau, modifier, supprimer, monter=None, descendre=None):
         """[BARRE-CODES-COURRIER] 18/12/2026 (demandé) : la ligne sous TÂCHES / NOTES reprend les
         codes de la barre du compte de COURRIER : boutons rouges serrés, or au survol, RÉGLAGES et
-        MODIF. en toutes lettres, puis + (nouvelle) − (supprimer) ▲ ▼ (notes) ▮ (séparateur).
-        Rend (MODIF., −, ▲, ▼) ; ▲ ▼ None pour les tâches."""
+        MODIF. en toutes lettres, puis + (nouvelle) − (supprimer) ▮ (séparateur).
+        [BARRE-NOTES-ORDRE] 20/12/2026 (demandé) : pour les NOTES, pas de MODIF. ; même ordre que
+        la barre du compte : RÉGLAGES + − = (modifier) ▮ α ▲ ▼.
+        Rend (MODIF. ou =, −, ▲, ▼) ; ▲ ▼ None pour les tâches."""
         un, une = ("note", _T('la note')) if genre == "notes" else (_T('tâche'), _T('la tâche'))
         style = ("QPushButton{background-color:#A52A2A;color:white;border:none;"
                  "border-bottom:3px solid #6b1a1a;font-family:Verdana;font-size:%dpx;font-weight:bold;"
@@ -4961,7 +5189,7 @@ class PanneauGauche(QScrollArea):
         ligne = QHBoxLayout()
         ligne.setSpacing(2)
 
-        def bouton(texte, bulle, slot, taille=13, large=None):
+        def bouton(texte, bulle, slot, taille=13, large=None, part=1):
             b = QPushButton(texte)
             b.setStyleSheet(style % taille)
             b.setFixedHeight(28)
@@ -4974,23 +5202,30 @@ class PanneauGauche(QScrollArea):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.setToolTip(bulle)
             b.clicked.connect(lambda _=False: slot())
-            ligne.addWidget(b, 0 if large else 1)
+            ligne.addWidget(b, 0 if large else part)
             return b
-        bouton(_T('RÉGLAGES'), (_T('RÉGLAGES NOTES : catégories, son proposé, rangement A → Z') if genre == "notes"
+        bouton(_T('RÉGLAGES'), (_T('RÉGLAGES NOTES : catégories, son proposé, tri alphabétique, achats courses') if genre == "notes"
                             else _T('RÉGLAGES TÂCHES : catégories, son proposé'))
                + _T('\n(aussi : double-clic sur le bouton ') + ("NOTES" if genre == "notes" else _T('TÂCHES')) + ")",
                lambda: self._ouvrir_reglages(genre), taille=10)
-        b_modif = bouton(_T('MODIF.'), _TF('Modifier {0} sélectionnée (aussi : double-clic ou clic droit)', (une)),
-                         modifier, taille=10)
+        bulle_modif = _TF('Modifier {0} sélectionnée (aussi : double-clic ou clic droit)', (une))
+        if genre != "notes":
+            b_modif = bouton(_T('MODIF.'), bulle_modif, modifier, taille=10)
         bouton("+", _TF('Nouvelle {0}', (un)), nouveau, large=24)
         b_supp = bouton("−", _TF('Supprimer {0} sélectionnée (aussi : touche Suppr ou clic droit)', (une)),
                         supprimer, large=24)
-        b_monter = b_descendre = None
-        if monter is not None:
-            b_monter = bouton("▲", _TF("Monter {0} sélectionnée d'un cran", (une)), monter, taille=10, large=22)
-            b_descendre = bouton("▼", _TF("Descendre {0} sélectionnée d'un cran", (une)), descendre, taille=10, large=22)
+        if genre == "notes":
+            b_modif = bouton("=", bulle_modif, modifier, large=24)
         bouton("▮", _T('Insérer une ligne de séparation avant la ligne sélectionnée'),
                lambda: self._inserer_sep(genre), large=22)
+        b_monter = b_descendre = None
+        if monter is not None:
+            # [NOTES-TRI-ALPHA] 19/12/2026 (demandé) : le « α » de l'arbo, aussi dans cette barre
+            bouton("α", _T('Trier toutes les notes par ordre alphabétique\n(une note se déplace ensuite avec ▲ ▼, ou en la glissant)'
+),
+                   self._trier_notes_alpha, large=22)
+            b_monter = bouton("▲", _TF("Monter {0} sélectionnée d'un cran", (une)), monter, taille=10, large=22)
+            b_descendre = bouton("▼", _TF("Descendre {0} sélectionnée d'un cran", (une)), descendre, taille=10, large=22)
         self.zone.addLayout(ligne)
         return b_modif, b_supp, b_monter, b_descendre
 
@@ -5005,7 +5240,7 @@ class PanneauGauche(QScrollArea):
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         b.setToolTip((_T('RÉGLAGES NOTES') if genre == "notes" else _T('RÉGLAGES TÂCHES'))
-                     + _T(' : catégories, son proposé') + (_T(', rangement A → Z') if genre == "notes" else "")
+                     + _T(' : catégories, son proposé') + (_T(', tri alphabétique, achats courses') if genre == "notes" else "")
                      + _T("\n(aussi : double-clic sur l'onglet)"))
         b.clicked.connect(lambda _=False: self._ouvrir_reglages(genre))
         ligne.addWidget(b, 0)
@@ -5144,6 +5379,7 @@ class PanneauGauche(QScrollArea):
                           d_iso=self.f.sel_date or self.f.cur.isoformat())
         self.maj()
 
+    @_maj_d_un_coup("zone")
     def maj(self):
         sel = date.fromisoformat(self.f.sel_date) if self.f.sel_date else None
         self.cal.afficher(self.f.cur, sel)
@@ -5539,7 +5775,7 @@ class PanneauGauche(QScrollArea):
     def _trier_notes_alpha(self, parent=None):
         import notes_ag
         if QMessageBox.question(parent or self.f, "A → Z",
-                                _T("Ranger toutes les notes par ordre alphabétique ?\n\nL'ordre actuel sera remplacé."
+                                _T("Trier toutes les notes par ordre alphabétique ?\n\nL'ordre actuel sera remplacé."
 )) != QMessageBox.StandardButton.Yes:
             return
         rangs = self._rangs_seps("notes")            # [AGENDA-SEPARATEURS]
@@ -5907,13 +6143,22 @@ class BoutonCache(BoutonCouleur):
     (FLOU TOTAL : toute la case ; FLOU TEXTE : les lettres seulement)."""
 
     def __init__(self, style_bouton):
-        super().__init__(_T('CACHE'), "#000000", [(FLOU_TOTAL, FLOU_TOTAL), (FLOU_TEXTE, FLOU_TEXTE)],
+        super().__init__(_T('CACHE'), "#000000", [(SANS_COULEUR, None), (FLOU_TOTAL, FLOU_TOTAL),
+                                              (FLOU_TEXTE, FLOU_TEXTE)],
                          _T("Cacher le contenu des cases sélectionnées :\nles recouvrir d'une couleur, ou les flouter\nFlèche ▾ : couleur, FLOU TOTAL ou FLOU TEXTE\nSur des cases déjà cachées ainsi : les découvrir\n(le contenu reste visible dans la barre de formule)"
 
 
 
 ), style_bouton)
-        self.fleche.setToolTip(_T('Choisir la couleur du cache, FLOU TOTAL ou FLOU TEXTE'))
+        self.fleche.setToolTip(_T('Choisir la couleur du cache, FLOU TOTAL ou FLOU TEXTE\nSANS COULEUR : découvrir les cases'
+))
+
+    def _choix(self, couleur):
+        if couleur is None:          # [SANS-COULEUR] découvre ; le bouton garde sa couleur
+            self.menu.close()
+            self.choisi.emit(None)
+            return
+        super()._choix(couleur)
 
     def _maj(self):
         flou = self.couleur in FLOUS
@@ -6038,12 +6283,17 @@ def exporter_xlsx(base, chemin):
                     cd = l["c"].get(col, {})
                     v = cd.get("v")
                     x = ws.cell(r, j, v if v not in ("",) else None)
-                    fond(x, cd.get("bg"))
+                    sans = est_sans_couleur(cd.get("bg"))      # [SANS-COULEUR] case blanche, texte noir
+                    if not sans:
+                        fond(x, cd.get("bg"))
+                    coul_txt = cd.get("fg") or ("#0000FF" if cd.get("lien") else "#000000")
+                    if sans and coul_txt.upper() == "#FFFFFF":
+                        coul_txt = "#000000"
                     taille = float(cd.get("taille") or TAILLE_XLSX)
                     x.font = Font(name=cd.get("police") or "Verdana", size=taille,
                                   bold=bool(cd.get("b")), italic=bool(cd.get("i")),
                                   underline="single" if cd.get("s") else None, strike=bool(cd.get("x")),
-                                  color=(cd.get("fg") or ("#0000FF" if cd.get("lien") else "#000000")).lstrip("#"))
+                                  color=coul_txt.lstrip("#"))
                     if cd.get("al"):
                         x.alignment = Alignment(horizontal=cd["al"], vertical="center")
                     bd = cd.get("bd") or {}
@@ -6301,11 +6551,11 @@ class BarresTableur:
                                self._egal, style="font-size: 13px; padding: 1px 10px;")
         vue.cellClicked.connect(self._egal_clic)
         separateur()
-        self.btn_fond = BoutonCouleur(_T('FOND'), "#FFFF00", _T('AUCUN REMPLISSAGE'),
+        self.btn_fond = BoutonCouleur(_T('FOND'), "#FFFF00", SANS_COULEUR,
                                       _T('Couleur de fond des cases choisies'), st)
         self.btn_fond.choisi.connect(vue.colorer_selection)
         r2.addWidget(self.btn_fond)
-        self.btn_texte = BoutonCouleur(_T('TEXTE'), "#FF0000", _T('AUTOMATIQUE (NOIR)'),
+        self.btn_texte = BoutonCouleur(_T('TEXTE'), "#FF0000", _T('SANS COULEUR (NOIR)'),
                                        _T('Couleur du texte des cases choisies'), st)
         self.btn_texte.choisi.connect(vue.colorer_texte)
         r2.addWidget(self.btn_texte)
@@ -6954,6 +7204,12 @@ class SectionCategoriesTaches(QWidget):
     SES_ELEMENTS = _T('ses tâches restent, sans catégorie')
 
     GENRE = "taches"     # [REGLAGES-TACHES-NOTES]
+    # [ACHATS-COURSES] ce qui change pour les produits (SectionCourses)
+    TITRE, NOUVEAU = _T('CATÉGORIES'), _T('+ NOUVELLE CATÉGORIE')
+    TITRE_COULEUR, QUESTION_NOM = _T('Couleur de la catégorie'), _T('Nom de la catégorie :')
+    BULLE_MONTER, BULLE_DESCENDRE = _T('Monter la catégorie choisie'), _T('Descendre la catégorie choisie')
+    COULEUR_UNIQUE = True
+    LARGEUR_AVEC_CASES = 440
 
     def __init__(self, dossier_app, style_bouton="", style_jaune="", avec_cases=True):
         super().__init__()
@@ -6963,15 +7219,18 @@ class SectionCategoriesTaches(QWidget):
         self._cases = {}
         # [REGLAGES-TACHES-NOTES] 18/12 : sans cases dans RÉGLAGES TÂCHES / NOTES
         self.avec_cases = avec_cases
-        if avec_cases:
-            self.setFixedWidth(440)
+        if avec_cases and self.LARGEUR_AVEC_CASES:
+            self.setFixedWidth(self.LARGEUR_AVEC_CASES)
         self.setStyleSheet("QCheckBox::indicator{width:13px;height:13px;border:1px solid #888;background:#1e1e1e;}"
                            "QCheckBox::indicator:checked{background:#DAA520;border:1px solid #DAA520;}")
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(6)
-        lay.addWidget(_barre_section(_T('CATÉGORIES')))
-        aide = QLabel((_TF('Case cochée = catégorie {0}\n', (self.DE_L_ELEMENT)) if avec_cases else "")
+        self.ligne_titre = QHBoxLayout()     # [REGLAGES-ENREGISTRER-HAUT] ENREGISTRER peut s'y ajouter
+        self.ligne_titre.setSpacing(10)
+        self.ligne_titre.addWidget(_barre_section(self.TITRE), 1)
+        lay.addLayout(self.ligne_titre)
+        aide = QLabel(self._aide_case()
                       + _T('Carré de couleur = changer la couleur  ·  ✎ = renommer  ·  ✕ = retirer\nOrdre : clic sur le nom puis MONTER / DESCENDRE, ou glisser par le nom'
 ))
         aide.setWordWrap(True)
@@ -6994,15 +7253,33 @@ class SectionCategoriesTaches(QWidget):
         ligne_ordre = QHBoxLayout()
         ligne_ordre.setSpacing(6)
         self.b_monter = self._bouton(_T('▲  MONTER'), style_fleche, lambda: self._bouger_selection(-1),
-                                     _T('Monter la catégorie choisie'))
+                                     self.BULLE_MONTER)
         self.b_descendre = self._bouton(_T('▼  DESCENDRE'), style_fleche, lambda: self._bouger_selection(1),
-                                        _T('Descendre la catégorie choisie'))
+                                        self.BULLE_DESCENDRE)
         ligne_ordre.addWidget(self.b_monter)
         ligne_ordre.addWidget(self.b_descendre)
         lay.addLayout(ligne_ordre)
-        self.b_nouv = self._bouton(_T('+ NOUVELLE CATÉGORIE'), style_jaune, lambda: self._nouvelle())
+        self.b_nouv = self._bouton(self.NOUVEAU, style_jaune, lambda: self._nouvelle())
         lay.addWidget(self.b_nouv)
         self.maj()
+
+    # [ACHATS-COURSES] les trois points où la case d'un produit diffère de celle d'une catégorie
+    def _aide_case(self):
+        return _TF('Case cochée = catégorie {0}\n', (self.DE_L_ELEMENT)) if self.avec_cases else ""
+
+    def _est_cochee(self, i):
+        return i == self._choisie
+
+    def _cocher(self, i, on):
+        self.choisir(i if on else None)
+
+    def _bulle_case(self):
+        return _TF('Cocher = donner cette catégorie {0}', (self.A_L_ELEMENT))
+
+    def _style_nom(self, e, choisi):
+        if choisi:                   # blé = sélectionné (trio de couleurs de COURRIER)
+            return "color:black;background:#F5DEB3;font-family:Verdana;font-size:11px;padding:1px 4px;"
+        return "color:white;font-family:Verdana;font-size:11px;padding:1px 4px;"
 
     def _bouton(self, texte, style, slot, bulle=""):
         b = QPushButton(texte)
@@ -7013,6 +7290,7 @@ class SectionCategoriesTaches(QWidget):
         b.clicked.connect(slot)
         return b
 
+    @_maj_d_un_coup("zone")
     def maj(self):
         _vider_layout(self.zone)
         self.fond.rangees = []
@@ -7033,9 +7311,9 @@ class SectionCategoriesTaches(QWidget):
             i, nom = e["id"], e.get("nom") or e["bg"]
             if self.avec_cases:
                 cb = QCheckBox()
-                cb.setToolTip(_TF('Cocher = donner cette catégorie {0}', (self.A_L_ELEMENT)))
-                cb.setChecked(i == self._choisie)
-                cb.clicked.connect(lambda on, i=i: self.choisir(i if on else None))
+                cb.setToolTip(self._bulle_case())
+                cb.setChecked(self._est_cochee(i))
+                cb.clicked.connect(lambda on, i=i: self._cocher(i, on))
                 self._cases[i] = cb
                 lr.addWidget(cb)
             carre = self._bouton("", f"QPushButton{{background:{e['bg']};border:1px solid #888;}}"
@@ -7045,18 +7323,14 @@ class SectionCategoriesTaches(QWidget):
             carre.clicked.connect(lambda _=False, i=i, w=carre: self._couleur(i, w))
             lr.addWidget(carre)
             lbl = QLabel(nom)
-            if i == self._selection:     # blé = sélectionné (trio de couleurs de COURRIER)
-                lbl.setStyleSheet("color:black;background:#F5DEB3;font-family:Verdana;"
-                                  "font-size:11px;padding:1px 4px;")
-            else:
-                lbl.setStyleSheet("color:white;font-family:Verdana;font-size:11px;padding:1px 4px;")
+            lbl.setStyleSheet(self._style_nom(e, i == self._selection))
             lbl.setToolTip(_T('Clic = choisir (puis MONTER / DESCENDRE) · glisser = changer de place'))
             lr.addWidget(lbl, 1)
             for texte, bulle, slot in (("✎", _T('Renommer'), lambda _=False, i=i, nom=nom: self._renommer(i, nom)),
                                        ("✕", _TF('Retirer ({0})', (self.SES_ELEMENTS)),
                                         lambda _=False, i=i, nom=nom: self._retirer(i, nom))):
                 b = self._bouton(texte, "QPushButton{background:#A52A2A;color:white;border:none;font-weight:bold;"
-                                 "padding:0px;margin:0px;min-width:0px;min-height:0px;font-size:11px;}"
+                                 "padding:0px;margin:0px;min-width:24px;min-height:20px;font-size:11px;}"
                                  f"QPushButton:hover{{background:{OR};color:black;}}", slot, bulle)
                 b.setFixedSize(24, 20)
                 lr.addWidget(b)
@@ -7119,7 +7393,7 @@ class SectionCategoriesTaches(QWidget):
     def _choisir_couleur(self, widget, suite, sauf=None):
         from PySide6.QtWidgets import QWidgetAction
         menu = QMenu(widget)
-        pal = PanneauPalette([(_T('AUTRE COULEUR…'), "__autre__")], self.style_bouton)
+        pal = PanneauPalette([(SANS_COULEUR, None), (_T('AUTRE COULEUR…'), "__autre__")], self.style_bouton)
         act = QWidgetAction(menu)
         act.setDefaultWidget(pal)
         menu.addAction(act)
@@ -7127,14 +7401,14 @@ class SectionCategoriesTaches(QWidget):
         def choix(c):
             menu.close()
             if c == "__autre__":
-                q = QColorDialog.getColor(QColor("#FFFFFF"), self.window(), _T('Couleur de la catégorie'))
+                q = QColorDialog.getColor(QColor("#FFFFFF"), self.window(), self.TITRE_COULEUR)
                 if not q.isValid():
                     return
                 c = q.name()
-            c = c.upper()
+            c = (c or SANS_COULEUR_LIGNE).upper()         # [SANS-COULEUR]
             prise = next((e for e in self._lire()
                           if e["bg"].upper() == c and e["id"] != sauf), None)
-            if prise:
+            if prise and self.COULEUR_UNIQUE and not est_sans_couleur(c):
                 QMessageBox.warning(self.window(), _T('CATÉGORIES'),
                                     _TF('Cette couleur est déjà celle de la catégorie « {0} ».', (prise.get('nom', ''))))
                 return
@@ -7147,7 +7421,7 @@ class SectionCategoriesTaches(QWidget):
 
     def _demander_nom(self, titre, nom=""):
         from PySide6.QtWidgets import QInputDialog
-        texte, ok = QInputDialog.getText(self.window(), titre, _T('Nom de la catégorie :'), text=nom)
+        texte, ok = QInputDialog.getText(self.window(), titre, self.QUESTION_NOM, text=nom)
         return texte.strip().upper() if ok else ""
 
     def _nouvelle(self):
@@ -7175,6 +7449,103 @@ class SectionCategoriesNotes(SectionCategoriesTaches):
     GENRE = "notes"
     DE_L_ELEMENT, A_L_ELEMENT = _T('de la note'), _T('à la note')
     SES_ELEMENTS = _T('ses notes restent, sans catégorie')
+    TITRE = _T('COULEURS CATÉGORIES NOTES')     # 19/12/2026 (demandé)
+
+
+class SectionCourses(SectionCategoriesTaches):
+    """[ACHATS-COURSES] 19/12/2026 (demandé) : les produits habituels, dans RÉGLAGES NOTES.
+    [LISTE-COURSES] case cochée = le produit a sa ligne dans la note ACHATS COURSES (créée toute
+    seule), décochée = il n'y est pas. Ici, seulement des réglages : c'est dans la liste elle-même
+    (notes_ag._ListeCourses) qu'on coche une ligne pour l'éclairer."""
+    GENRE = "courses"
+    TITRE, NOUVEAU = "COURSES : produits et couleurs", _T('+ NOUVEAU PRODUIT')
+    TITRE_COULEUR, QUESTION_NOM = _T('Couleur du produit'), _T('Nom du produit :')
+    BULLE_MONTER, BULLE_DESCENDRE = _T('Monter le produit choisi'), _T('Descendre le produit choisi')
+    SES_ELEMENTS = _T('sa ligne disparaît de la note')
+    COULEUR_UNIQUE = False
+    LARGEUR_AVEC_CASES = 0
+
+    def __init__(self, dossier_app, style_bouton="", style_jaune=""):
+        import notes_ag
+        self._coches = set()
+        notes_ag.convertir_courses(dossier_app)
+        super().__init__(dossier_app, style_bouton, style_jaune, avec_cases=True)
+        signaux_categories().courses.connect(self._note_changee)
+
+    def _note_changee(self):
+        """Liste changée dans la note elle-même : différé, la section n'est pas refaite en plein clic."""
+        QTimer.singleShot(0, self, self.maj)
+
+    def maj(self):
+        import notes_ag
+        self._coches = notes_ag.produits_dans_liste(self.dossier_app)
+        super().maj()
+
+    def _aide_case(self):
+        return _T('Case cochée = produit affiché dans la liste des courses\n')
+
+    def _est_cochee(self, i):
+        return i in self._coches
+
+    def _bulle_case(self):
+        return _T("Cocher = mettre le produit dans la liste des courses\nDécocher = l'en retirer")
+
+    def _lire(self):
+        import notes_ag
+        return notes_ag.lire_courses(self.dossier_app)["produits"]
+
+    def _cocher(self, i, on):
+        self._appliquer(self._lire(), **{"ajoute" if on else "retire": {i}})
+
+    def _ecrire(self, produits):
+        # un nouveau produit va tout de suite dans la liste (ligne éteinte)
+        self._appliquer(produits, ajoute={e["id"] for e in produits} - {e["id"] for e in self._lire()})
+
+    def _appliquer(self, produits, ajoute=frozenset(), retire=frozenset()):
+        import notes_ag
+        fen = fenetre_notes_ouverte()
+        # note ouverte et en cours de saisie : gardée d'abord, sinon l'un écraserait l'autre
+        if fen is not None and fen.edite_les_courses() and not fen.enregistrer_sur_place():
+            QMessageBox.warning(self.window(), _T('ACHATS COURSES'),
+                                _T("La note ACHATS COURSES est en cours de modification dans la fenêtre NOTES : enregistrez-la d'abord."
+))
+            QTimer.singleShot(0, self, self.maj)
+            return
+        try:
+            # relu ici : la note vient peut-être d'être enregistrée juste au-dessus
+            dans_liste = notes_ag.produits_dans_liste(self.dossier_app)
+            notes_ag.ecrire_courses(self.dossier_app, produits, (dans_liste | ajoute) - retire)
+        except OSError as e:
+            QMessageBox.warning(self.window(), _T('ACHATS COURSES'), _TF('Enregistrement impossible :\n{0}', (e)))
+        QTimer.singleShot(0, self, self.maj)      # différé : le bouton cliqué est refait
+        self.change.emit()
+        _emettre_categories("notes")        # listes de notes relues
+        if fen is not None:
+            fen.relire()
+
+    def _nom_pris(self, nom, sauf=None):
+        if any(e["nom"].casefold() == nom.casefold() and e["id"] != sauf for e in self._lire()):
+            QMessageBox.warning(self.window(), _T('ACHATS COURSES'), _TF('Le produit « {0} » existe déjà.', (nom)))
+            return True
+        return False
+
+    def _nouvelle(self):
+        import uuid
+        nom = self._demander_nom(_T('NOUVEAU PRODUIT'))
+        if nom and not self._nom_pris(nom):
+            self._choisir_couleur(self.b_nouv, lambda c: self._ecrire(
+                self._lire() + [{"id": uuid.uuid4().hex, "bg": c, "nom": nom}]))
+
+    def _renommer(self, i, nom):
+        nouveau = self._demander_nom(_T('RENOMMER'), nom)
+        if nouveau and not self._nom_pris(nouveau, sauf=i):
+            self._poser(i, "nom", nouveau)
+
+    def _retirer(self, i, nom):
+        if QMessageBox.question(self.window(), _T('ACHATS COURSES'),
+                                _TF('Retirer le produit « {0} » ?\n\nSa ligne disparaîtra de la note.', (nom))) \
+                == QMessageBox.StandardButton.Yes:
+            self._ecrire([e for e in self._lire() if e["id"] != i])
 
 
 # ───────────── [REGLAGES-TACHES-NOTES] 18/12/2026 (demandé) ─────────────
@@ -7186,6 +7557,7 @@ class SectionCategoriesNotes(SectionCategoriesTaches):
 class _SignauxCategories(QObject):
     taches = Signal()
     notes = Signal()
+    courses = Signal()       # [ACHATS-COURSES] note enregistrée dans la fenêtre NOTES
 
 
 _SIGNAUX = []
@@ -7245,8 +7617,109 @@ def agenda_ouvert():
     return None
 
 
-class FenetreReglagesTachesNotes(QDialog):
-    """[REGLAGES-TACHES-NOTES] catégories, son proposé et (notes) rangement A → Z."""
+def fenetre_notes_ouverte():
+    """[ACHATS-COURSES] la fenêtre NOTES si elle est ouverte, sinon None."""
+    import notes_ag
+    for w in QApplication.topLevelWidgets():
+        try:
+            if isinstance(w, notes_ag.FenetreNotes) and w.isVisible():
+                return w
+        except RuntimeError:
+            pass
+    return None
+
+
+class _FenetreReglages(QDialog):
+    """[REGLAGES-MESSAGE-FERMETURE] 19/12/2026 (demandé) : les réglages sont écrits à chaque
+    changement, sans bouton de validation ; à la fermeture (FERMER, croix, Échap),
+    « ✓ Réglages enregistrés » s'affiche si quelque chose a changé depuis l'ouverture."""
+    _etat_ouverture = None       # None = pas de message
+    _minuteur_fermeture = None
+    _voile = None
+
+    def _etat_reglages(self):
+        """À redéfinir : les réglages de cette fenêtre, comparables avec ==."""
+        return None
+
+    def _erreur_reglages(self):
+        """Le message si l'écriture a échoué (on n'annonce pas un enregistrement), sinon None."""
+        return None
+
+    def noter_etat_reglages(self):
+        self._etat_ouverture = self._etat_reglages()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        if not e.spontaneous():          # pas au retour d'une fenêtre réduite
+            self._retirer_voile()
+            self.noter_etat_reglages()
+
+    def _bouton_enregistrer(self, style, bulle=""):
+        """[REGLAGES-ENREGISTRER-HAUT] 20/12/2026 (demandé) : ENREGISTRER en haut à droite des
+        4 fenêtres de réglages, comme sur le téléphone, en plus de la sauvegarde automatique.
+        Sur la ligne de la barre rouge (même hauteur), ou du titre dans RÉGLAGES."""
+        b = QPushButton(_T('ENREGISTRER'))
+        b.setStyleSheet(style)
+        b.setAutoDefault(False)
+        b.setCursor(Qt.CursorShape.PointingHandCursor)
+        b.setToolTip(bulle)
+        b.clicked.connect(lambda _=False: self._enregistrer())
+        b.setFixedHeight(26)             # comme _barre_section
+        return b
+
+    def _ecrire_reglages(self):
+        """À redéfinir : écrit tous les réglages de la fenêtre."""
+
+    def _enregistrer(self):
+        if self._voile is not None:      # fermeture en cours : déjà annoncé
+            return
+        champ = self.focusWidget()
+        if isinstance(champ, QLineEdit):
+            champ.clearFocus()           # saisie en cours validée
+        self._ecrire_reglages()
+        erreur = self._erreur_reglages()
+        if erreur:
+            QMessageBox.warning(self, _T('ENREGISTRER'), str(erreur))
+            return
+        voile = annoncer_sur(self, _T('✓   Réglages enregistrés'))
+        QTimer.singleShot(DUREE_MESSAGE_REGLAGES_MS, voile, voile.deleteLater)
+        self.noter_etat_reglages()       # déjà annoncé : pas une 2e fois à la fermeture
+
+    def _retirer_voile(self):
+        if self._minuteur_fermeture is not None:
+            self._minuteur_fermeture.stop()
+            self._minuteur_fermeture = None
+        if self._voile is not None:
+            self._voile.hide()
+            self._voile.deleteLater()
+            self._voile = None
+
+    def done(self, r):
+        if self._voile is None and self.isVisible():
+            champ = self.focusWidget()
+            if isinstance(champ, QLineEdit):
+                champ.clearFocus()       # saisie en cours validée (croix, Échap)
+            if (self._etat_ouverture is not None and not self._erreur_reglages()
+                    and self._etat_reglages() != self._etat_ouverture):
+                self._voile = annoncer_sur(self, _T('✓   Réglages enregistrés'))
+                self._minuteur_fermeture = QTimer(self)
+                self._minuteur_fermeture.setSingleShot(True)
+                self._minuteur_fermeture.timeout.connect(lambda: self.done(r))
+                self._minuteur_fermeture.start(DUREE_MESSAGE_REGLAGES_MS)
+                return
+        self._retirer_voile()            # la même fenêtre resservira
+        super().done(r)
+
+
+def _etat_reglages_agenda(f):
+    """Tout l'agenda sauf les évènements et les largeurs de colonnes."""
+    d = {k: v for k, v in f.base.donnees.items() if k not in ("lignes", "annees", "largeurs")}
+    return json.dumps(d, sort_keys=True, ensure_ascii=False, default=str), getattr(f, "ouverture", "")
+
+
+class FenetreReglagesTachesNotes(_FenetreReglages):
+    """[REGLAGES-TACHES-NOTES] catégories, son proposé et, pour les notes, tri alphabétique (α),
+    ACHATS COURSES, boutons ENREGISTRER et SYNCHRO TÉL."""
 
     def __init__(self, genre, dossier_app, parent=None, style_bouton="", style_jaune="", style_scrollbar=""):
         super().__init__(parent)
@@ -7264,9 +7737,15 @@ class FenetreReglagesTachesNotes(QDialog):
                            "QLabel{color:white;}"
                            "QLineEdit{background:#1e1e1e;color:white;border:1px solid #5a5a5a;padding:4px;}"
                            + style_scrollbar)
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 12, 12, 12)
+        cadre = QVBoxLayout(self)
+        cadre.setContentsMargins(12, 12, 12, 12)
+        cadre.setSpacing(10)
+        colonnes = QHBoxLayout()
+        colonnes.setSpacing(16)
+        cadre.addLayout(colonnes, 1)
+        lay = QVBoxLayout()
         lay.setSpacing(10)
+        colonnes.addLayout(lay, 1)
         classe = SectionCategoriesNotes if notes else SectionCategoriesTaches
         self.section = classe(dossier_app, style_bouton, style_jaune, avec_cases=False)
         lay.addWidget(self.section, 1)
@@ -7293,25 +7772,81 @@ class FenetreReglagesTachesNotes(QDialog):
             ligne_son.addWidget(b)
         lay.addLayout(ligne_son)
         if notes:
-            lay.addWidget(_barre_section(_T('RANGEMENT')))
-            b = QPushButton(_T('RANGER LES NOTES DE A À Z'))
-            b.setStyleSheet(style_bouton)
+            # [NOTES-TRI-ALPHA] 19/12/2026 (demandé) : le « α » de l'arbo des mails, à la place
+            # de « RANGER LES NOTES DE A À Z » (pas compris)
+            ligne_tri = QHBoxLayout()
+            alpha = QPushButton("α")
+            alpha.setStyleSheet("QPushButton{background-color:#A52A2A;color:white;border:none;"
+                                "border-bottom:3px solid #6b1a1a;font-family:Verdana;font-size:13px;"
+                                "font-weight:bold;padding:0px;}"
+                                "QPushButton:hover{background-color:#DAA520;color:black;}"
+                                "QPushButton:pressed{background-color:#8a1a1a;padding-top:2px;}")
+            alpha.setFixedSize(22, 28)
+            alpha.setAutoDefault(False)
+            alpha.setCursor(Qt.CursorShape.PointingHandCursor)
+            alpha.setToolTip(_T('Trier toutes les notes par ordre alphabétique\n(une note se déplace ensuite avec ▲ ▼, ou en la glissant)'
+))
+            alpha.clicked.connect(lambda _=False: self._trier_alpha())
+            ligne_tri.addWidget(alpha)
+            ligne_tri.addWidget(QLabel(_T('Trier les notes par ordre alphabétique')), 1)
+            lay.addLayout(ligne_tri)
+            self.courses = SectionCourses(dossier_app, style_bouton, style_jaune)     # [ACHATS-COURSES]
+            colonnes.addWidget(self.courses, 1)
+        (self.courses if notes else self.section).ligne_titre.addWidget(self._bouton_enregistrer(
+            style_jaune or style_bouton,
+            _T('Enregistrer les réglages des notes') if notes else _T('Enregistrer les réglages des tâches')))
+        bas = QHBoxLayout()
+
+        def bouton_bas(texte, style, slot, bulle=""):
+            b = QPushButton(texte)
+            b.setStyleSheet(style)
             b.setAutoDefault(False)
             b.setCursor(Qt.CursorShape.PointingHandCursor)
-            b.setToolTip(_T('Ranger toutes les notes par ordre alphabétique\n(une note se déplace ensuite avec ▲ ▼, ou en la glissant)'
+            b.setToolTip(bulle)
+            b.clicked.connect(lambda _=False: slot())
+            bas.addWidget(b)
+        # [TACHES-SYNCHRO-REGLAGES] 19/12/2026 (demandé) : mêmes boutons dans RÉGLAGES TÂCHES
+        bouton_bas(_T('SYNCHRO TÉL.'), style_bouton, self._synchro_tel,
+                   _T('Synchroniser les notes, leurs catégories et la liste de courses\navec COURRIER ADRIEN ANDROID'
+) if notes else
+                   _T('Synchroniser les tâches et leurs catégories\navec COURRIER ADRIEN ANDROID'
 ))
-            b.clicked.connect(lambda _=False: self._trier_alpha())
-            lay.addWidget(b)
-        bas = QHBoxLayout()
         bas.addStretch(1)
-        fermer = QPushButton(_T('FERMER'))
-        fermer.setStyleSheet(style_bouton)
-        fermer.setAutoDefault(False)
-        fermer.setCursor(Qt.CursorShape.PointingHandCursor)
-        fermer.clicked.connect(self.close)
-        bas.addWidget(fermer)
-        lay.addLayout(bas)
-        self.resize(460, 600)
+        bouton_bas(_T('FERMER'), style_bouton, self.close)
+        cadre.addLayout(bas)
+        self.resize(920 if notes else 460, 600)
+
+    def _ecrire_reglages(self):
+        """Catégories et produits sont déjà écrits à chaque changement ; reste le son."""
+        self._ecrire_son()
+
+    def _synchro_tel(self):
+        """[NOTES-SYNCHRO-REGLAGES] 19/12/2026 (demandé) : la synchro des NOTES ou des TÂCHES, d'ici."""
+        notes = self.genre == "notes"
+        courrier = None
+        for w in (self.parent(), agenda_ouvert(), fenetre_notes_ouverte()):
+            courrier = courrier or getattr(w, "_parent_courrier", None) or getattr(w, "_courrier", None)
+        if not hasattr(courrier, "_synchro_android"):
+            QMessageBox.information(self, _T('SYNCHRO TÉL.'), _T("Ouvrez l'AGENDA depuis COURRIER pour synchroniser."))
+            return
+        fen = fenetre_notes_ouverte() if notes else None
+        if fen is not None and not fen._peut_quitter():     # saisie en cours gardée d'abord
+            fen.raise_()
+            return
+        self._ecrire_son()
+
+        def relire():
+            _emettre_categories(self.genre)      # listes (notes ou tâches) et catégories relues
+            if notes:
+                _emettre_categories("courses")
+            f = fenetre_notes_ouverte() if notes else None
+            if f is not None:
+                f.relire()
+            try:
+                self.section.maj()
+            except RuntimeError:                 # fenêtre fermée entre-temps
+                pass
+        courrier._synchro_android(self, ["notes" if notes else "todo"], apres=relire)
 
     def _lire_son(self):
         if self.genre == "notes":
@@ -7354,12 +7889,21 @@ class FenetreReglagesTachesNotes(QDialog):
         if f is not None and hasattr(f, "gauche"):
             f.gauche._trier_notes_alpha(parent=self)
             return
-        if QMessageBox.question(self, "A → Z", _T("Ranger toutes les notes par ordre alphabétique ?\n\nL'ordre actuel sera remplacé."
+        if QMessageBox.question(self, "A → Z", _T("Trier toutes les notes par ordre alphabétique ?\n\nL'ordre actuel sera remplacé."
 )) != QMessageBox.StandardButton.Yes:
             return
         import notes_ag
         notes_ag.trier_alpha(self.dossier_app)
         _emettre_categories("notes")             # les listes de notes se relisent
+
+    def _etat_reglages(self):
+        etat = [self.section._lire(), self._lire_son()["chemin"]]
+        if self.genre == "notes":
+            import notes_ag
+            etat += [notes_ag.lire_courses(self.dossier_app)["produits"],
+                     notes_ag.produits_dans_liste(self.dossier_app),
+                     [n.get("id") for n in notes_ag.lire_notes(self.dossier_app)]]      # tri α
+        return etat
 
     def done(self, r):
         self._ecrire_son()
@@ -7391,7 +7935,7 @@ class ChoixCategorie(QWidget):
         b.setAutoDefault(False)
         b.setCursor(Qt.CursorShape.PointingHandCursor)
         b.setToolTip(_T('RÉGLAGES ') + ("NOTES" if self.GENRE == "notes" else _T('TÂCHES'))
-                     + _T(' : créer, renommer, recolorer ou ranger les catégories'))
+                     + _T(' : créer, renommer, recolorer ou trier les catégories'))
         b.clicked.connect(lambda _=False: ouvrir_reglages(self.GENRE, self.window(), *self._styles))
         lay.addWidget(b)
         lay.addStretch(1)
@@ -7473,7 +8017,7 @@ def _hauteur_ecran(fen):
         pass
 
 
-class FenetreCategories(QDialog):
+class FenetreCategories(_FenetreReglages):
     """[AGENDA-CATEGORIES] [AGENDA-REGLAGES] 09/12 : fenêtre RÉGLAGES (ancien bouton
     CATÉGORIES) : jours de repos par demi-journée et leur couleur, puis les catégories
     (cocher/décocher, couleur, renommer, retirer)."""
@@ -7496,6 +8040,13 @@ class FenetreCategories(QDialog):
         externe = QVBoxLayout(self)
         externe.setContentsMargins(0, 0, 0, 10)
         externe.setSpacing(6)
+        le = QHBoxLayout()
+        titre = QLabel(_T("Réglages de l'Agenda"))
+        titre.setStyleSheet("color:white;font-family:Verdana;font-size:15px;font-weight:bold;")
+        le.addWidget(titre, 1)
+        le.addWidget(self._bouton_enregistrer(self.f.style_jaune, _T("Enregistrer tous les réglages de l'agenda")))
+        le.setContentsMargins(10, 10, 10, 0)      # hors ascenseur : toujours visible
+        externe.addLayout(le)
         defil_tout = QScrollArea()
         defil_tout.setWidgetResizable(True)
         defil_tout.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -7595,41 +8146,12 @@ class FenetreCategories(QDialog):
         self.carre_minical.setToolTip(_T('Changer la couleur des jours de repos hebdomadaire dans le mini calendrier'))
         self.carre_minical.clicked.connect(
             lambda: self.f._choisir_couleur(self.carre_minical,
-                                            lambda c: self.f.regler_minical(couleur_minical=c)))
+                                            lambda c: self.f.regler_minical(couleur_minical=c or "#000000")))
         lm.addWidget(self.carre_minical)
         lbl_m = QLabel(_T('Couleur des jours de repos hebdomadaire dans le mini calendrier'))
         lbl_m.setStyleSheet("color:white;font-family:Verdana;font-size:11px;")
         lm.addWidget(lbl_m, 1)
         lay.addLayout(lm)
-        # ── [AGENDA-JOURS-PASSES] 09/12 (demandé) ──
-        # [VERSION-SANS-TABLEUR] 18/12 : rubrique cachée quand le TABLEUR l'est (maj)
-        self.bloc_passes = QWidget()
-        lay_p = QVBoxLayout(self.bloc_passes)
-        lay_p.setContentsMargins(0, 0, 0, 0)
-        lay_p.setSpacing(6)
-        lay.addWidget(self.bloc_passes)
-        lay_p.addSpacing(6)
-        lay_p.addWidget(_barre_section(_T('JOURS PASSÉS (DANS LE TABLEUR)')))
-        self.cb_passes = QCheckBox(_T('Colorier automatiquement les jours passés dans le tableur'))
-        self.cb_passes.setToolTip(_T("TABLEUR : les colonnes de date (mois, jour, numéro)\ndes jours avant aujourd'hui prennent les couleurs ci-dessous"
-))
-        self.cb_passes.toggled.connect(lambda on: self.f.regler_jours_passes(actif=on))
-        lay_p.addWidget(self.cb_passes)
-        self.carres_passes = {}
-        for cle, texte in (("bg", _T('Couleur de la case')), ("fg", _T('Couleur du texte'))):
-            lp = QHBoxLayout()
-            lp.setSpacing(6)
-            carre = QPushButton()
-            carre.setFixedSize(34, 18)
-            carre.setCursor(Qt.CursorShape.PointingHandCursor)
-            carre.setToolTip(_TF('Jours passés : {0}', (texte.lower())))
-            carre.clicked.connect(lambda _=False, c=cle, w=carre: self.f.couleur_jours_passes(c, w))
-            lp.addWidget(carre)
-            lbl = QLabel(texte)
-            lbl.setStyleSheet("color:white;font-family:Verdana;font-size:11px;")
-            lp.addWidget(lbl, 1)
-            lay_p.addLayout(lp)
-            self.carres_passes[cle] = carre
         # ── [AGENDA-JOUR-ACTUEL] 18/12 (demandé) : cadre et fond du jour actuel ──
         self.r_auj = self._rubrique_cadre_fond(
             lay, _T('JOUR ACTUEL (SEMAINE, SEMAINES, MOIS)'), _T('du jour actuel'),
@@ -7638,6 +8160,30 @@ class FenetreCategories(QDialog):
         self.r_journee = self._rubrique_cadre_fond(
             lay, _T('LIGNE JOURNÉE (JOUR, SEMAINE)'), _T('de la ligne JOURNÉE'),
             _T('Couleur du cadre'), self.f.regler_ligne_journee)
+        # ── [AGENDA-OUVERTURE] 19/12 (demandé) : vue affichée à l'ouverture ──
+        from PySide6.QtWidgets import QComboBox
+        lay.addSpacing(6)
+        lay.addWidget(_barre_section(_T("OUVERTURE DE L'AGENDA")))
+        lo = QHBoxLayout()
+        lo.setSpacing(6)
+        lbl_o = QLabel(_T("Ouvrir l'agenda sur :"))
+        lbl_o.setStyleSheet("color:white;font-family:Verdana;font-size:11px;")
+        lo.addWidget(lbl_o)
+        self.choix_ouverture = QComboBox()
+        for texte, cle in ((_T('DERNIÈRE VUE UTILISÉE'), ""), (_T('JOUR'), "jour"), (_T('SEMAINE'), "semaine"),
+                           (_T('SEMAINES'), "semaines"), (_T('MOIS'), "mois")):
+            self.choix_ouverture.addItem(texte, cle)
+        self.choix_ouverture.setToolTip(_T("Vue affichée à chaque ouverture de l'agenda\nDernière vue utilisée : celle qui était affichée à la fermeture"
+))
+        self.choix_ouverture.setStyleSheet(STYLE_CHAMP_TABLEUR)
+        self.choix_ouverture.setMinimumWidth(200)
+        self.choix_ouverture.setMinimumHeight(self.choix_ouverture.sizeHint().height())
+        self.choix_ouverture.wheelEvent = lambda e: e.ignore()   # la roulette fait défiler la fenêtre
+        self.choix_ouverture.activated.connect(
+            lambda _i: self.f.regler_ouverture(self.choix_ouverture.currentData()))
+        lo.addWidget(self.choix_ouverture)
+        lo.addStretch(1)
+        lay.addLayout(lo)
         # ── [AGENDA-AFFICHAGE-JOURNEE] 12/12 (demandé) : heures des vues JOUR et SEMAINE ──
         lay.addSpacing(6)
         lay.addWidget(_barre_section(_T('AFFICHAGE DE LA JOURNÉE')))
@@ -7806,15 +8352,16 @@ class FenetreCategories(QDialog):
             lj.addWidget(lbl_j, 1)
             lay.addLayout(lj)
             carres[cle] = carre
-        ligne_couleur("couleur", texte_cadre, lambda c: regler(couleur=c))
+        ligne_couleur("couleur", texte_cadre, lambda c: regler(couleur=c) if c else regler(couleur="", cadre=0))
         case = QCheckBox(_TF('Colorier le fond {0}', (sujet)))
         case.setToolTip(_T('Les évènements gardent leur couleur'))
         case.toggled.connect(lambda on: regler(fond=on))
         lay.addWidget(case)
         # choisir une couleur de fond coche aussi la case
-        ligne_couleur("couleur_fond", _T('Couleur du fond'), lambda c: regler(couleur_fond=c, fond=True))
+        ligne_couleur("couleur_fond", _T('Couleur du fond'), lambda c: regler(couleur_fond=c, fond=True) if c else regler(fond=False))
         return choix, case, carres
 
+    @_maj_d_un_coup("zone")
     def maj(self):
         from PySide6.QtWidgets import QCheckBox
         # [AGENDA-REPOS] cases et couleur des jours de repos
@@ -7837,14 +8384,6 @@ class FenetreCategories(QDialog):
         self.cb_minical.blockSignals(False)
         self.carre_minical.setStyleSheet(f"QPushButton{{background:{m_coul};border:1px solid #888;}}"
                                          "QPushButton:hover{border:2px solid white;}")
-        actif, p_bg, p_fg = self.f.base.jours_passes()        # [AGENDA-JOURS-PASSES]
-        self.cb_passes.blockSignals(True)
-        self.cb_passes.setChecked(actif)
-        self.cb_passes.blockSignals(False)
-        for cle, coul in (("bg", p_bg), ("fg", p_fg)):
-            self.carres_passes[cle].setStyleSheet(
-                f"QPushButton{{background:{coul};border:1px solid #888;}}"
-                "QPushButton:hover{border:2px solid white;}")
         # [AGENDA-JOUR-ACTUEL] [AGENDA-LIGNE-JOURNEE]
         for (choix, case, carres), r in ((self.r_auj, self.f.base.reglage_jour_actuel()),
                                          (self.r_journee, self.f.base.reglage_ligne_journee())):
@@ -7853,8 +8392,10 @@ class FenetreCategories(QDialog):
             case.setChecked(r["fond"])
             case.blockSignals(False)
             for cle, carre in carres.items():
-                carre.setStyleSheet(f"QPushButton{{background:{r[cle]};border:1px solid #888;}}"
+                carre.setStyleSheet(f"QPushButton{{background:{r[cle] or 'transparent'};border:1px solid #888;}}"
                                     "QPushButton:hover{border:2px solid white;}")
+        self.choix_ouverture.setCurrentIndex(                  # [AGENDA-OUVERTURE]
+            max(0, self.choix_ouverture.findData(self.f.ouverture)))
         toute, h0, h1 = self.f.base.affichage_journee()      # [AGENDA-AFFICHAGE-JOURNEE]
         self.cb_toute_journee.blockSignals(True)
         self.cb_toute_journee.setChecked(toute)
@@ -7864,7 +8405,6 @@ class FenetreCategories(QDialog):
             cb.setCurrentIndex(cb.findData(h))
         self.cb_un_an.blockSignals(True)                       # [AGENDA-UN-AN-OPTION]
         self.cb_un_an.setChecked(self.f.base.fiche_un_an())
-        self.bloc_passes.setVisible(not TABLEUR_MASQUE)       # [VERSION-SANS-TABLEUR]
         self.cb_un_an.blockSignals(False)
         _vider_layout(self.zone)
         caches = self.f.base.caches()
@@ -7923,8 +8463,17 @@ class FenetreCategories(QDialog):
             rangee.setMinimumHeight(rangee.sizeHint().height())   # [AGENDA-REGLAGES-ASCENSEUR]
         self.zone.addStretch(1)
 
-    def closeEvent(self, e):
-        super().closeEvent(e)
+    def _etat_reglages(self):
+        return _etat_reglages_agenda(self.f)
+
+    def _erreur_reglages(self):
+        return self.f.base.erreur
+
+    def _ecrire_reglages(self):
+        self.f.base.enregistrer()
+
+    def done(self, r):
+        super().done(r)
         QTimer.singleShot(0, self.f._maj_bouton_categories)
 
 
@@ -7934,10 +8483,218 @@ class FenetreCategories(QDialog):
 # période de la carte (semaine, mois, année), plafond par période (décompteur :
 # repart de zéro à chaque période), ordre (▲ ▼). La valeur reste toujours tapée
 # (fenêtre Évènement, fiche du jour) : aucune règle automatique.
-PERIODES_COMPTEUR = [("semaine", _T('par semaine')), ("mois", _T('par mois')), ("an", _T('par année'))]
-NOMS_PERIODE = {"semaine": _T('semaine', 'week'), "mois": _T('mois', 'month'), "an": _T('an', 'year')}
+PERIODES_COMPTEUR = [("jour", "par jour"), ("semaine", _T('par semaine')), ("mois", _T('par mois')), ("an", _T('par année'))]
+NOMS_PERIODE = {"jour": "jour", "semaine": _T('semaine', 'week'), "mois": _T('mois', 'month'), "an": _T('an', 'year')}
 UNITES_COMPTEUR = [("", _T('sans unité')), ("j", _T('jours', 'days')), ("½ j", _T('1/2 journées')),   # 17/12 (demandé) : 1/2 journée
                    ("h", _T('heures', 'hours')), ("km", "km"), ("€", "€")]
+
+
+# ── [AGENDA-UNITES-PERIODES] 19/12/2026 (demandé) : unités et périodes ajoutées par l'utilisateur, en plus de celles
+# d'origine. donnees["unites_compteurs"] = ["repas", …] ; donnees["periodes_compteurs"] = clés « P|3|mois|2026-01-01|trimestre »
+# (durée, unité de durée, début d'une des périodes, nom). Le compteur porte la clé entière : retirée de la liste,
+# la période d'un compteur qui s'en sert marche toujours. Mêmes clés et même calcul dans CompteursAgenda.kt (téléphone).
+BASES_PERIODE = [("jour", "jour(s)"), ("semaine", "semaine(s)"), ("mois", "mois"), ("an", "année(s)")]
+
+
+def lire_periode(cle):
+    """(nombre, base, début, nom) d'une période ajoutée, ou None."""
+    m = re.fullmatch(r"P\|([1-9]\d{0,2})\|(jour|semaine|mois|an)\|(\d{4}-\d{2}-\d{2})\|([^|\x00-\x1f]{1,30})", str(cle or ""))
+    if not m:
+        return None
+    try:
+        debut = date.fromisoformat(m.group(3))
+    except ValueError:
+        return None
+    return (int(m.group(1)), m.group(2), debut, m.group(4)) if 1950 <= debut.year <= 2150 else None
+
+
+def nom_periode(per):
+    """« mois », « an », « trimestre »…"""
+    p = lire_periode(per)
+    return p[3] if p else NOMS_PERIODE.get(per or "an", "an")
+
+
+def _plus_mois(d, n):
+    m = d.year * 12 + d.month - 1 + n
+    an, mois = m // 12, m % 12 + 1
+    return date(an, mois, min(d.day, calendar.monthrange(an, mois)[1]))
+
+
+def bornes_periode(per, d):
+    """(premier jour, dernier jour) de la période ajoutée « per » qui contient le jour d."""
+    n, base, debut, _nom = lire_periode(per)
+    if base in ("jour", "semaine"):
+        lg = n * (7 if base == "semaine" else 1)
+        d0 = debut + timedelta(days=(d - debut).days // lg * lg)
+        return d0, d0 + timedelta(days=lg - 1)
+    lg = n * (12 if base == "an" else 1)
+    k = ((d.year * 12 + d.month) - (debut.year * 12 + debut.month)) // lg
+    if _plus_mois(debut, k * lg) > d:
+        k -= 1
+    return _plus_mois(debut, k * lg), _plus_mois(debut, (k + 1) * lg) - timedelta(days=1)
+
+
+def unite_valide(u):
+    return isinstance(u, str) and u == u.strip() and re.fullmatch(r"[^|\x00-\x1f]{1,20}", u) is not None
+
+
+def unites_ajoutees(donnees):
+    return [u for u in (donnees or {}).get("unites_compteurs") or [] if unite_valide(u)]
+
+
+def periodes_ajoutees(donnees):
+    return [p for p in (donnees or {}).get("periodes_compteurs") or [] if lire_periode(p)]
+
+
+def choix_unites(donnees, actuelle=""):
+    """Choix de la liste UNITÉ ; l'unité en cours y est toujours, même retirée."""
+    r = UNITES_COMPTEUR + [(u, u) for u in unites_ajoutees(donnees)]
+    return r if any(c == actuelle for c, _n in r) else r + [(actuelle, actuelle)]
+
+
+def choix_periodes(donnees, actuelle="an"):
+    r = PERIODES_COMPTEUR + [(p, "par " + nom_periode(p)) for p in periodes_ajoutees(donnees)]
+    return r if any(c == actuelle for c, _n in r) or not lire_periode(actuelle) else r + [(actuelle, "par " + nom_periode(actuelle))]
+
+
+class FenetreAjoutCompteur(QDialog):
+    """[AGENDA-UNITES-PERIODES] Ajouter une unité (« unites ») ou une période (« periodes »), et retirer celles ajoutées."""
+
+    def __init__(self, parent, fenetre, sorte):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QDateEdit, QSpinBox
+        self.f, self.sorte = fenetre, sorte
+        self.setWindowTitle("AGENDA — " + ("UNITÉS" if sorte == "unites" else "PÉRIODES"))
+        self.setStyleSheet(FenetreEvenement.STYLE + fenetre.style_scrollbar)
+        self.setMinimumWidth(430)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+        lay.addWidget(_barre_section("AJOUTER UNE UNITÉ" if sorte == "unites" else "AJOUTER UNE PÉRIODE"))
+        aide = QLabel("Exemples : repas, nuits, séances." if sorte == "unites" else
+                      "Exemples : trimestre = 3 mois à partir du 1er janvier ; quinzaine = 2 semaines à partir\n"
+                      "d'un lundi ; année de congés = 12 mois à partir du 1er juin.")
+        aide.setStyleSheet("color:#BBBBBB;")
+        lay.addWidget(aide)
+        lg = QHBoxLayout()
+        lg.addWidget(QLabel("Nom"))
+        self.nom = QLineEdit()
+        self.nom.setMaxLength(20 if sorte == "unites" else 30)
+        lg.addWidget(self.nom, 1)
+        lay.addLayout(lg)
+        if sorte == "periodes":
+            lg = QHBoxLayout()
+            lg.addWidget(QLabel("Durée"))
+            self.nb = QSpinBox()
+            self.nb.setRange(1, 999)
+            lg.addWidget(self.nb)
+            self.cb = QComboBox()
+            for cle, n in BASES_PERIODE:
+                self.cb.addItem(n, cle)
+            self.cb.setCurrentIndex(2)
+            lg.addWidget(self.cb)
+            lg.addSpacing(12)
+            lg.addWidget(QLabel("à partir du"))
+            self.debut = QDateEdit()
+            self.debut.setDisplayFormat("dd/MM/yyyy")
+            self.debut.setCalendarPopup(True)
+            self.debut.setDateRange(QDate(1950, 1, 1), QDate(2150, 12, 31))
+            lg.addWidget(self.debut)
+            lg.addStretch(1)
+            lay.addLayout(lg)
+            self._touche = False
+            self._defaut()
+            self.debut.dateChanged.connect(lambda _d: setattr(self, "_touche", True))
+            self.cb.currentIndexChanged.connect(lambda _i: self._defaut())
+        self.erreur = QLabel("")
+        self.erreur.setWordWrap(True)
+        self.erreur.setStyleSheet("color:#FF8080;font-weight:bold;")
+        lay.addWidget(self.erreur)
+        self.zone = QVBoxLayout()
+        self.zone.setSpacing(3)
+        lay.addLayout(self.zone)
+        lk = QHBoxLayout()
+        b = QPushButton("AJOUTER")
+        b.setStyleSheet(fenetre.style_jaune)
+        b.setDefault(True)
+        b.clicked.connect(lambda _=False: self._ajouter())
+        lk.addWidget(b)
+        lk.addStretch(1)
+        b = QPushButton(_T('FERMER'))
+        b.setStyleSheet(fenetre.style_bouton)
+        b.setAutoDefault(False)
+        b.clicked.connect(self.accept)
+        lk.addWidget(b)
+        lay.addLayout(lk)
+        self._liste()
+        self.nom.setFocus()
+
+    def _defaut(self):
+        """Début proposé : 1er janvier de cette année ; pour des semaines, le lundi de cette semaine-là."""
+        if self._touche:
+            return
+        d = date(date.today().year, 1, 1)
+        if self.cb.currentData() == "semaine":
+            d -= timedelta(days=d.weekday())
+        self.debut.blockSignals(True)
+        self.debut.setDate(QDate(d.year, d.month, d.day))
+        self.debut.blockSignals(False)
+
+    def _ajoutees(self):
+        d = self.f.base.donnees
+        return unites_ajoutees(d) if self.sorte == "unites" else periodes_ajoutees(d)
+
+    def _enregistrer(self, liste):
+        self.f.base.memoriser(self.f.cur.year, self.f.cur.month)
+        self.f.base.donnees[self.sorte + "_compteurs"] = liste
+        self.f._apres_categories()
+        self._liste()
+
+    def _ajouter(self):
+        nom = " ".join(self.nom.text().replace("|", " ").split())
+        if self.sorte == "periodes" and nom.lower().startswith("par "):
+            nom = nom[4:].strip()
+        if not nom:
+            self.erreur.setText("Tapez un nom.")
+            return
+        d = self.f.base.donnees
+        if self.sorte == "unites":
+            cle, pris = nom, [x for c in choix_unites(d) for x in c]
+        else:
+            q = self.debut.date()
+            cle = f"P|{self.nb.value()}|{self.cb.currentData()}|{date(q.year(), q.month(), q.day()).isoformat()}|{nom}"
+            pris = [nom_periode(c) for c, _n in choix_periodes(d)] + ["année"]
+        if nom.lower() in [p.lower() for p in pris]:
+            self.erreur.setText(f"« {nom} » existe déjà.")
+            return
+        self.erreur.setText("")
+        self.nom.clear()
+        self._enregistrer(self._ajoutees() + [cle])
+
+    @_maj_d_un_coup("zone")
+    def _liste(self):
+        _vider_layout(self.zone)
+        for cle in self._ajoutees():
+            w = QWidget()
+            h = QHBoxLayout(w)
+            h.setContentsMargins(0, 0, 0, 0)
+            texte = cle
+            p = lire_periode(cle) if self.sorte == "periodes" else None
+            if p:
+                d0, d1 = bornes_periode(cle, date.today())
+                texte = (f"{p[3]} : {p[0]} {dict(BASES_PERIODE)[p[1]]}  ·  en ce moment du "
+                         f"{d0.strftime('%d/%m/%Y')} au {d1.strftime('%d/%m/%Y')}")
+            h.addWidget(QLabel(texte), 1)
+            b = QPushButton("✕")
+            b.setFixedSize(26, 22)
+            b.setAutoDefault(False)
+            b.setToolTip("Retirer de la liste (les compteurs qui s'en servent la gardent)")
+            b.setStyleSheet("QPushButton{background:#A52A2A;color:white;border:none;font-weight:bold;}"
+                            f"QPushButton:hover{{background:{OR};color:black;}}")
+            b.clicked.connect(lambda _=False, c=cle: QTimer.singleShot(
+                0, lambda: self._enregistrer([x for x in self._ajoutees() if x != c])))
+            h.addWidget(b)
+            self.zone.addWidget(w)
 
 
 def avec_unite(texte, unite):
@@ -7960,7 +8717,20 @@ def sommes_entre(base, d0, d1):
     return s
 
 
-class FenetreReglagesCompteurs(QDialog):
+BULLE_SYNCHRO_AGENDA = ("Synchroniser les évènements, les catégories et les compteurs\n"
+                        "avec COURRIER ADRIEN ANDROID")
+
+
+class FenetreReglagesCompteurs(_FenetreReglages):
+    def _etat_reglages(self):
+        return _etat_reglages_agenda(self.f)
+
+    def _erreur_reglages(self):
+        return self.f.base.erreur
+
+    def _ecrire_reglages(self):
+        self.f.base.enregistrer()
+
     def __init__(self, fenetre):
         super().__init__(fenetre)
         self.f = fenetre
@@ -7974,12 +8744,16 @@ class FenetreReglagesCompteurs(QDialog):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(10, 10, 10, 10)
         lay.setSpacing(6)
-        lay.addWidget(_barre_section(_T('COMPTEURS')))
-        aide = QLabel(_T("Case cochée = carte affichée en haut de l'agenda  ·  carré = couleur  ·  ✎ = renommer\nPériode : ce que montre la carte (la semaine, le mois ou l'année)\nPlafond : la carte décompte ce qui reste sur la période (ex. 25 jours de congés par an) ;\nil repart de zéro à chaque période. ▲ ▼ = ordre des cartes  ·  ✕ = supprimer (compteur ajouté)\nLes nombres se tapent dans la fenêtre Évènement ou dans la fiche du jour."
-
-
-
-))
+        le = QHBoxLayout()
+        le.setSpacing(10)
+        le.addWidget(_barre_section(_T('COMPTEURS')), 1)
+        le.addWidget(self._bouton_enregistrer(self.f.style_jaune, _T('Enregistrer les réglages des compteurs')))
+        lay.addLayout(le)
+        aide = QLabel("Case cochée = carte affichée en haut de l'agenda  ·  carré = couleur  ·  ✎ = renommer\n"
+                      "Période : ce que montre la carte (le jour, la semaine, le mois, l'année, ou une période ajoutée)\n"
+                      "Plafond : la carte décompte ce qui reste sur la période (ex. 25 jours de congés par an) ;\n"
+                      "il repart de zéro à chaque période. ▲ ▼ = ordre des cartes  ·  ✕ = supprimer\n"
+                      "Les nombres se tapent dans la fenêtre Évènement ou dans la fiche du jour.")
         aide.setStyleSheet("color:#bbb;font-family:Verdana;font-size:10px;")
         lay.addWidget(aide)
         self.zone = QVBoxLayout()
@@ -7991,7 +8765,31 @@ class FenetreReglagesCompteurs(QDialog):
         b_ajout.clicked.connect(lambda _=False: self.f.ajouter_compteur())
         lk = QHBoxLayout()
         lk.addWidget(b_ajout)
+        # [AGENDA-UNITES-PERIODES] 19/12/2026 (demandé)
+        # (puis, demandé : boutons rouges et courts, et un bouton « - » pour supprimer)
+        for texte, sorte, bulle in (("+ UNITÉ", "unites", "Ajouter une unité"),
+                                    ("- UNITÉ", "unites", "Supprimer une unité ajoutée"),
+                                    ("+ PÉRIODE", "periodes", "Ajouter une période"),
+                                    ("- PÉRIODE", "periodes", "Supprimer une période ajoutée")):
+            b = QPushButton(texte)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setStyleSheet(self.f.style_bouton)
+            b.setToolTip(bulle)
+            b.setAutoDefault(False)
+            if texte[0] == "+":
+                b.clicked.connect(lambda _=False, s=sorte: FenetreAjoutCompteur(self, self.f, s).exec())
+            else:
+                b.clicked.connect(lambda _=False, s=sorte, w=b: self._menu_supprimer(s, w))
+            lk.addWidget(b)
         lk.addStretch(1)
+        # [AGENDA-BOUTON-SYNCHRO] 19/12/2026 (demandé) : comme RÉGLAGES TÂCHES et NOTES
+        synchro = QPushButton(_T('SYNCHRO TÉL.'))
+        synchro.setStyleSheet(self.f.style_bouton)
+        synchro.setCursor(Qt.CursorShape.PointingHandCursor)
+        synchro.setAutoDefault(False)
+        synchro.setToolTip(BULLE_SYNCHRO_AGENDA)
+        synchro.clicked.connect(lambda _=False: self.f.synchro_tel(self))
+        lk.addWidget(synchro)
         fermer = QPushButton(_T('FERMER'))
         fermer.setStyleSheet(self.f.style_bouton)
         fermer.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -8000,6 +8798,27 @@ class FenetreReglagesCompteurs(QDialog):
         lay.addStretch(1)
         lay.addLayout(lk)
         self.maj()
+
+    def _menu_supprimer(self, sorte, bouton):
+        """[AGENDA-UNITES-PERIODES] - UNITÉ / - PÉRIODE : celles ajoutées, un clic supprime. Un compteur qui s'en
+        sert la garde (il la porte lui-même) jusqu'à ce qu'on lui en choisisse une autre."""
+        d = self.f.base.donnees
+        menu = QMenu(bouton)
+        cles = unites_ajoutees(d) if sorte == "unites" else periodes_ajoutees(d)
+        for cle in cles:
+            nom = cle if sorte == "unites" else nom_periode(cle)
+            menu.addAction(f"Supprimer « {nom} »").triggered.connect(
+                lambda _=False, c=cle: QTimer.singleShot(0, lambda: self.supprimer_ajout(sorte, c)))
+        if not cles:
+            menu.addAction("Aucune unité ajoutée" if sorte == "unites" else "Aucune période ajoutée").setEnabled(False)
+        menu.exec(bouton.mapToGlobal(bouton.rect().bottomLeft()))
+
+    def supprimer_ajout(self, sorte, cle):
+        self.f.base.memoriser(self.f.cur.year, self.f.cur.month)
+        d = self.f.base.donnees
+        ajoutees = unites_ajoutees(d) if sorte == "unites" else periodes_ajoutees(d)
+        d[sorte + "_compteurs"] = [x for x in ajoutees if x != cle]
+        self.f._apres_categories()
 
     def _combo(self, choix, actuel, bulle, rappel):
         cb = QComboBox()
@@ -8012,6 +8831,7 @@ class FenetreReglagesCompteurs(QDialog):
         cb.activated.connect(lambda _i, w=cb: rappel(w.currentData()))
         return cb
 
+    @_maj_d_un_coup("zone")
     def maj(self):
         """17/12 (demandé) : tableau aéré, rubriques alignées en colonnes (grille)."""
         from PySide6.QtWidgets import QGridLayout
@@ -8050,16 +8870,16 @@ class FenetreReglagesCompteurs(QDialog):
             lbl.setMinimumWidth(110)
             lbl.setStyleSheet("color:white;font-family:Verdana;font-size:11px;font-weight:bold;")
             g.addWidget(lbl, r, 2)
-            cu = self._combo(UNITES_COMPTEUR, e.get("unite") or "", _T('Unité affichée sur la carte'),
+            cu = self._combo(choix_unites(self.f.base.donnees, e.get("unite") or ""), e.get("unite") or "", _T('Unité affichée sur la carte'),
                              lambda u, c=col: self.f.regler_compteur(c, unite=u))
             cu.setFixedWidth(120)
             g.addWidget(cu, r, 3)
-            cp = self._combo(PERIODES_COMPTEUR, per, _T("Ce que montre la carte : la semaine, le mois ou l'année"),
+            cp = self._combo(choix_periodes(self.f.base.donnees, per), per, "Ce que montre la carte : le jour, la semaine, le mois…",
                              lambda p, c=col: self.f.regler_compteur(c, periode=p))
-            cp.setFixedWidth(110)
+            cp.setFixedWidth(140)
             g.addWidget(cp, r, 4)
             tot = e.get("total")
-            b_tot = QPushButton(f"{fmt_nombre(tot)} / {NOMS_PERIODE[per]}" if tot is not None else _T('sans plafond'))
+            b_tot = QPushButton(f"{fmt_nombre(tot)} / {nom_periode(per)}" if tot is not None else _T('sans plafond'))
             b_tot.setFixedWidth(120)
             b_tot.setCursor(Qt.CursorShape.PointingHandCursor)
             b_tot.setToolTip(_T('Plafond par période : la carte montre ce qui reste (vide = simple compteur)'))
@@ -8071,10 +8891,10 @@ class FenetreReglagesCompteurs(QDialog):
             boutons = [("▲", _T('Monter (carte plus à gauche)'), lambda _=False, c=col: self.f.deplacer_compteur(c, -1), i > 0),
                        ("▼", _T('Descendre (carte plus à droite)'), lambda _=False, c=col: self.f.deplacer_compteur(c, 1),
                         i < len(liste) - 1),
-                       ("✎", _T('Renommer'), lambda _=False, c=col: self.f.renommer_compteur(c), True)]
-            if col not in COLS_ORIGINE:
-                boutons.append(("✕", _T('Supprimer ce compteur (sa colonne et ses nombres)'),
-                                lambda _=False, c=col: self.f.supprimer_compteur(c), True))
+                       ("✎", _T('Renommer'), lambda _=False, c=col: self.f.renommer_compteur(c), True),
+                       # [AGENDA-SUPPRIMER-TOUS-COMPTEURS] 19/12/2026 (demandé) : ceux d'origine aussi
+                       ("✕", _T('Supprimer ce compteur (sa colonne et ses nombres)'),
+                        lambda _=False, c=col: self.f.supprimer_compteur(c), True)]
             for k, (texte, bulle, action, actif) in enumerate(boutons):
                 b = QPushButton(texte)
                 b.setFixedSize(26, 22)
@@ -8086,7 +8906,12 @@ class FenetreReglagesCompteurs(QDialog):
                 g.addWidget(b, r, 6 + k)
         g.setColumnStretch(2, 1)
         self.zone.addWidget(fond)
-        self.adjustSize()
+        # [MAJ-D-UN-COUP] la taille ne change que si le nombre de compteurs a changé (les
+        # lignes neuves sont montrées avant, sinon la fenêtre était mesurée sans elles)
+        if len(liste) != getattr(self, "_nb_lignes", None) or not self.isVisible():
+            self._nb_lignes = len(liste)
+            _montrer_layout(self.zone)
+            self.adjustSize()
 
 
 MIME_COMPTEUR = "application/x-agenda-compteur"      # [AGENDA-GLISSER-COMPTEUR]
@@ -8261,6 +9086,7 @@ class PanneauFiche(QScrollArea):
         b.clicked.connect(slot)
         return b
 
+    @_maj_d_un_coup("lay")
     def afficher(self, d_iso, lid=None):
         self._fiche_affichee = (d_iso, lid)     # [AGENDA-EMAILS-PAR-COMPTE]
         garder, self._garder_mails = getattr(self, "_garder_mails", False), False
@@ -8393,6 +9219,7 @@ class PanneauFiche(QScrollArea):
             return
         grille = QGridLayout()
         grille.setSpacing(4)
+        reglages = {e["col"]: e for e in compteurs_de(self.f.base.donnees)}   # [AGENDA-KM-SANS-VIRGULE]
         for i, col in enumerate(cols):
             bg, fg = COULEURS_COMPTEURS.get(col, ("#2e2e2e", "#FFFFFF"))
             nom = titre_colonne(self.f.base.donnees, col)
@@ -8406,7 +9233,7 @@ class PanneauFiche(QScrollArea):
             v.setContentsMargins(6, 2, 6, 2)
             v.setSpacing(0)
             for t, css in ((nom, "font-size:10px;"),
-                           (fmt_nombre(s[col]) if s[col] else "–", "font-size:15px;font-weight:bold;")):
+                           (fmt_compteur(s[col], reglages.get(col, {})) if s[col] else "–", "font-size:15px;font-weight:bold;")):
                 q = QLabel(t)
                 q.setAlignment(Qt.AlignmentFlag.AlignCenter)
                 q.setStyleSheet(css)
@@ -9032,7 +9859,7 @@ class FenetreEvenement(QDialog):
         # [AGENDA-COULEUR-TEXTE] 10/12 (demandé) : couleur des caractères au choix
         self.cb_fg = QComboBox()
         self.cb_fg.setToolTip(_T("Couleur des caractères dans l'agenda"))      # 18/12 : sans « tableur »
-        for nom, coul in ((_T('Automatique (noir sur fond clair, blanc sur fond foncé)'), None),
+        for nom, coul in ((_T('Sans couleur (automatique : noir ou blanc selon le fond)'), None),
                           (_T('Noir'), "#000000"), (_T('Blanc'), "#FFFFFF"), (_T('Autre couleur…'), "__autre__")):
             self.cb_fg.addItem(_pastille(coul if coul != "__autre__" else None), nom, coul)
         self._fg_index = 0
@@ -9111,11 +9938,13 @@ class FenetreEvenement(QDialog):
 
         # [AGENDA-ALARME] 14/12/2026 (demandé) : pop-up de COURRIER avant le rendez-vous
         # 16/12/2026 (demandé) : « Alarme » retirée, même présentation que TÂCHES et NOTES :
-        # case « Aucun rappel », « Rappel : », « Son de rappel : »
-        self.ck_sans_rappel = QCheckBox(_T('Aucun rappel'))
-        self.ck_sans_rappel.setToolTip(_T("Décocher pour être prévenu avant l'évènement"))
-        g.addWidget(self.ck_sans_rappel, lig, 1, 1, 3)
+        # [CASE-RAPPEL] 20/12/2026 (demandé) : case « Rappel » au lieu de « Aucun rappel » ;
+        # pas cochée = délai et son cachés
+        self.ck_rappel = QCheckBox(_T('Rappel'))
+        self.ck_rappel.setToolTip(_T("Cocher pour être prévenu avant l'évènement"))
+        g.addWidget(self.ck_rappel, lig, 1, 1, 3)
         lig += 1
+        self.bloc_son = QWidget()
         self.cb_rappel = QComboBox()
         for m, nom in DELAIS_RAPPEL:
             self.cb_rappel.addItem(nom, m)
@@ -9128,9 +9957,11 @@ class FenetreEvenement(QDialog):
         self._rappel_jours_choisi = False
         self.ck_rappel_jours.clicked.connect(lambda _=False: setattr(self, "_rappel_jours_choisi", True))
         g.addWidget(self.ck_rappel_jours, lig, 2, 1, 2)
-        ligne(_T('Rappel :'), self.cb_rappel, etendre=False)
-        self.ck_sans_rappel.toggled.connect(self._maj_rappel)
-        self.ck_sans_rappel.setChecked(True)
+        self.lbl_rappel = QLabel(_T('Rappel :'))
+        g.addWidget(self.lbl_rappel, lig, 0)
+        g.addWidget(self.cb_rappel, lig, 1)
+        lig += 1
+        self.ck_rappel.toggled.connect(self._maj_rappel)
         for sig in (self.cb_rep.currentIndexChanged, self.de_du.dateChanged, self.de_au.dateChanged):
             sig.connect(self._maj_rappel)
         self._maj_rappel()
@@ -9140,7 +9971,8 @@ class FenetreEvenement(QDialog):
         self.ck_son.setToolTip(_T('Son du rappel de ce rendez-vous'))
         self.ed_son = QLineEdit(son["chemin"])
         self.ed_son.setPlaceholderText(_T('Aucun fichier sélectionné'))
-        hs = QHBoxLayout()
+        hs = QHBoxLayout(self.bloc_son)
+        hs.setContentsMargins(0, 0, 0, 0)
         hs.setSpacing(8)
         hs.addWidget(self.ck_son)
         hs.addWidget(self.ed_son, 1)
@@ -9153,7 +9985,7 @@ class FenetreEvenement(QDialog):
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             b.clicked.connect(lambda _=False, s=slot: s())
             hs.addWidget(b)
-        g.addLayout(hs, lig, 0, 1, 4)
+        g.addWidget(self.bloc_son, lig, 0, 1, 4)
         lig += 1
 
         # [AGENDA-CALCULS-EVENEMENT] 10/12 (demandé) : l'évènement participe aux
@@ -9242,7 +10074,7 @@ class FenetreEvenement(QDialog):
                 bg = e_c["bg"]
                 i = next((k for k in range(self.cb_cat.count())
                           if str(self.cb_cat.itemData(k) or "").upper() == bg.upper()), -1)
-                if i < 0 and bg.upper() not in ("#FFFFFF", VERT_NEUTRE):
+                if i < 0 and bg.upper() not in ("#FFFFFF", VERT_NEUTRE) and not est_sans_couleur(bg):
                     self.cb_cat.addItem(_pastille(bg), bg, bg)
                     i = self.cb_cat.count() - 1
                 if i >= 0:
@@ -9252,7 +10084,7 @@ class FenetreEvenement(QDialog):
                     if nom_cat and nom_cat.upper() != bg.upper():
                         self.ed_titre.setText(nom_cat)
                 fg = e_c["fg"].upper()
-                if fg != ("#FFFFFF" if couleur_texte_auto(bg) == "#FFFFFF" else "#000000"):
+                if not est_sans_couleur(bg) and fg != ("#FFFFFF" if couleur_texte_auto(bg) == "#FFFFFF" else "#000000"):
                     self._fg_index = self._index_fg(fg)
                     self.cb_fg.setCurrentIndex(self._fg_index)
             self.cb_h_du.setFocus()
@@ -9294,7 +10126,7 @@ class FenetreEvenement(QDialog):
         self.ck_desc_plage.setChecked(bool(ev.get("desc_plage")))     # [AGENDA-DESC-PLAGE]
         m = ev.get("rappel")                                          # [AGENDA-ALARME]
         sans = m is None or m < 0
-        self.ck_sans_rappel.setChecked(sans)
+        self.ck_rappel.setChecked(not sans)
         if not sans:
             if self.cb_rappel.findData(m) < 0:      # délai venu d'ailleurs : gardé tel quel
                 self.cb_rappel.addItem(_TF('{0} minutes avant', (m)), m)
@@ -9311,10 +10143,11 @@ class FenetreEvenement(QDialog):
     def _maj_rappel(self, *_):
         """[AGENDA-RAPPEL-CHAQUE-JOUR] case proposée pour « Chaque jour » (cochée d'office)
         et pour un évènement du … au … (décochée d'office) ; un choix fait à la main reste."""
-        sans = self.ck_sans_rappel.isChecked()
-        self.cb_rappel.setEnabled(not sans)
+        avec = self.ck_rappel.isChecked()
+        for w in (self.lbl_rappel, self.cb_rappel, self.bloc_son):      # [CASE-RAPPEL]
+            w.setVisible(avec)
         quotidien = self.cb_rep.currentData() == "j"
-        self.ck_rappel_jours.setVisible(not sans and (quotidien or self._qd(self.de_au) > self._qd(self.de_du)))
+        self.ck_rappel_jours.setVisible(avec and (quotidien or self._qd(self.de_au) > self._qd(self.de_du)))
         if not self._rappel_jours_choisi:
             self.ck_rappel_jours.setChecked(quotidien)
 
@@ -9520,7 +10353,7 @@ class FenetreEvenement(QDialog):
                          "desc_plage": self.ck_desc_plage.isChecked(),     # [AGENDA-DESC-PLAGE]
                          "son": self.ed_son.text().strip() if self.ck_son.isChecked() else "",
                          "rappel_jours": self.ck_rappel_jours.isChecked(),   # [AGENDA-RAPPEL-CHAQUE-JOUR]
-                         "rappel": -1 if self.ck_sans_rappel.isChecked() else self.cb_rappel.currentData(),
+                         "rappel": self.cb_rappel.currentData() if self.ck_rappel.isChecked() else -1,
                          "taille": self.cb_taille.currentData(),        # [AGENDA-TAILLE-EVENEMENT]
                          "calculs": calculs,
                          # sans heure : l'après-midi modifié reste l'après-midi
@@ -9730,7 +10563,8 @@ class FenetreListeCompteur(QDialog):
             v = _valeur_num(l, col)
             if v:
                 dd = date.fromisoformat(l["date"])
-                cle = (dd - timedelta(days=dd.weekday())).isoformat() if per == "semaine" else int(l["date"][5:7])
+                cle = ((dd - timedelta(days=dd.weekday())).isoformat() if per == "semaine"
+                       else bornes_periode(per, dd)[0].isoformat() if lire_periode(per) else int(l["date"][5:7]))
                 par_mois.setdefault(cle, []).append((l["date"], l["id"], v, _resume_ligne(l)))
         t = self.table
         t.setRowCount(0)
@@ -9750,11 +10584,16 @@ class FenetreListeCompteur(QDialog):
                 lu = date.fromisoformat(m)
                 di = lu + timedelta(days=6)
                 lib = _TF('SEM. {0}  {1}/{2}–{3}/{4}', (lu.isocalendar()[1]), f"""{lu.day:02d}""", f"""{lu.month:02d}""", f"""{di.day:02d}""", f"""{di.month:02d}""")
+            elif lire_periode(per):                   # [AGENDA-UNITES-PERIODES]
+                d0, d1 = bornes_periode(per, date.fromisoformat(m))
+                lib = f"{nom_periode(per).upper()}  {d0.strftime('%d/%m/%y')}–{d1.strftime('%d/%m/%y')}"
+                # à cheval sur deux années : la somme est celle de la période entière
+                sous = sommes_entre(base, d0.isoformat(), d1.isoformat())[col]
             else:
                 lib = MOIS[m - 1].upper()
-            reste = (_TF('plafond {0} : restants {1}', (fmt_nombre(plaf)), (fmt_nombre(plaf - sous) or '0'))
-                     if plaf is not None and per != "an" else "")
-            for j, txt in enumerate((lib, avec_unite(fmt_nombre(sous), u), reste)):
+            reste = (_TF('plafond {0} : restants {1}', (fmt_nombre(plaf)), (fmt_compteur(plaf - sous, e_cpt) or '0'))
+                     if plaf is not None and per not in ("an", "jour") else "")
+            for j, txt in enumerate((lib, avec_unite(fmt_compteur(sous, e_cpt), u), reste)):
                 it = QTableWidgetItem(txt)
                 if j == 1:
                     it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -9770,7 +10609,7 @@ class FenetreListeCompteur(QDialog):
                 r = t.rowCount()
                 t.insertRow(r)
                 for j, txt in enumerate((f"{JOURS[d.weekday()][:3].lower()} {d.day:02d}/{d.month:02d}",
-                                         avec_unite(fmt_nombre(v), u), resume)):
+                                         avec_unite(fmt_compteur(v, e_cpt), u), resume)):
                     it = QTableWidgetItem(txt)
                     it.setData(Qt.ItemDataRole.UserRole, (d_iso, lid))
                     if j == 1:
@@ -9780,9 +10619,9 @@ class FenetreListeCompteur(QDialog):
             t.insertRow(0)
             t.setItem(0, 2, QTableWidgetItem(_T('Aucun jour compté cette année.')))
         tot = plaf if per == "an" else None
-        txt = _TF('Total {0} : {1}', (an), (avec_unite(fmt_nombre(total) or '0', u)))
+        txt = _TF('Total {0} : {1}', (an), (avec_unite(fmt_compteur(total, e_cpt) or '0', u)))
         if tot is not None:
-            txt += _TF('   ·   sur {0} : restants {1}', (fmt_nombre(tot) or '0'), (fmt_nombre(tot - total) or '0'))
+            txt += _TF('   ·   sur {0} : restants {1}', (fmt_nombre(tot) or '0'), (fmt_compteur(tot - total, e_cpt) or '0'))
         self.lbl_total.setText(txt)
 
     def _aller(self, row, _col=None):
@@ -9807,6 +10646,9 @@ def annoncer_sur(self, texte):
     message.setAlignment(Qt.AlignmentFlag.AlignCenter)
     message.setStyleSheet("background-color: #2a2a2a; color: white; border: 3px solid #A52A2A; "
                           "padding: 40px 70px; font-family: Verdana; font-size: 24px; font-weight: bold;")
+    if message.sizeHint().width() > self.width() - 30:      # fenêtre étroite (réglages)
+        message.setStyleSheet("background-color: #2a2a2a; color: white; border: 3px solid #A52A2A; "
+                              "padding: 26px 18px; font-family: Verdana; font-size: 16px; font-weight: bold;")
     lv.addWidget(message, 0, Qt.AlignmentFlag.AlignCenter)
     voile.show()
     voile.raise_()
@@ -9926,9 +10768,13 @@ class FenetreAgenda(QDialog):
         self.btn_categories = self._bouton(_T('RÉGLAGES AGENDA'), self.style_bouton, self._ouvrir_categories)
         self.btn_categories.setToolTip(_T('Jours de repos et catégories'))
         lh.addWidget(self.btn_categories)
+        # [AGENDA-BOUTON-SYNCHRO] 19/12/2026 (demandé)
+        self.btn_synchro_tel = self._bouton(_T('SYNCHRO TÉL.'), self.style_bouton, lambda: self.synchro_tel())
+        self.btn_synchro_tel.setToolTip(BULLE_SYNCHRO_AGENDA)
+        lh.addWidget(self.btn_synchro_tel)
         # [AGENDA-EXPORTER-XLSX] 14/12 (demandé) : remplace RÉIMPORTER LE .XLSX
         btn_export = self.btn_export = self._bouton(_T('EXPORTER EN .XLSX'), self.style_bouton, self._exporter_xlsx)
-        btn_export.setToolTip(_T("Enregistrer une copie de l'agenda en .xlsx (modèle d'AGENDA.xlsx),\nà ouvrir dans TABLEUR ou Excel ; l'agenda ouvert ne change pas"
+        btn_export.setToolTip(_T("Enregistrer une copie de l'agenda en .xlsx (modèle d'AGENDA.xlsx),\nà ouvrir dans Excel ou LibreOffice ; l'agenda ouvert ne change pas"
 ))
         lh.addWidget(btn_export)
         # [AGENDA-PLEIN-ECRAN] masque les colonnes de gauche et de droite. TABLEUR en
@@ -10227,7 +11073,10 @@ class FenetreAgenda(QDialog):
         self.v_tableur.appliquer_colonnes()
         self.v_tableur.an = None
         if self.fen_categories is not None:
+            self.fen_categories._etat_ouverture = None   # autre agenda : rien à annoncer
             self.fen_categories.close()
+        if self.fen_compteurs is not None and self.fen_compteurs.isVisible():
+            self.fen_compteurs.noter_etat_reglages()
         self._maj_bouton_categories()
         self.rafraichir(d_iso=self.cur.isoformat())
 
@@ -10239,6 +11088,19 @@ class FenetreAgenda(QDialog):
         """La synchro ne touche que AGENDA.json : un autre agenda ouvert ici n'est pas concerné."""
         return (os.path.normcase(os.path.abspath(self.base.chemin))
                 == os.path.normcase(os.path.abspath(os.path.join(dossier_agendas(self.dossier_app), NOM_DEFAUT))))
+
+    def synchro_tel(self, fenetre=None):
+        """[AGENDA-BOUTON-SYNCHRO] synchro de l'AGENDA, d'ici ou de RÉGLAGES COMPTEURS. L'agenda est relu
+        tout seul quand le téléphone a changé quelque chose (relire_apres_synchro)."""
+        fenetre = fenetre or self
+        if not hasattr(self._parent_courrier, "_synchro_android"):
+            QMessageBox.information(fenetre, _T('SYNCHRO TÉL.'), _T("Ouvrez l'AGENDA depuis COURRIER pour synchroniser."))
+            return
+        if not self._est_agenda_synchro():
+            QMessageBox.information(fenetre, _T('SYNCHRO TÉL.'),
+                                    "Cet agenda n'est pas celui du téléphone. Ouvrez l'agenda principal (AGENDA) pour synchroniser.")
+            return
+        self._parent_courrier._synchro_android(fenetre, ["agenda"])
 
     def enregistrer_pour_synchro(self):
         self._mtime_avant_synchro = None
@@ -10261,6 +11123,12 @@ class FenetreAgenda(QDialog):
     def relire_apres_synchro(self):
         if not self._est_agenda_synchro():
             return
+        # [AGENDA-SYNCHRO-REGLAGES] « Ouvrir l'agenda sur » est gardé avec la fenêtre, pas dans l'agenda
+        vue = _lire_fenetre_agenda(self.dossier_app).get("ouverture") or ""
+        if vue != self.ouverture and (vue == "" or vue in self.VUES_OUVERTURE):
+            self.ouverture = vue
+            if self.fen_categories is not None and self.fen_categories.isVisible():
+                QTimer.singleShot(0, self.fen_categories.maj)
         try:
             mtime = os.path.getmtime(self.base.chemin)
         except OSError:
@@ -10282,6 +11150,8 @@ class FenetreAgenda(QDialog):
         appliquer_compteurs(self.base.donnees)
         if self.fen_categories is not None and self.fen_categories.isVisible():
             QTimer.singleShot(0, self.fen_categories.maj)
+        if getattr(self, "fen_compteurs", None) is not None:   # [AGENDA-REGLAGES-COMPTEURS-TEL]
+            QTimer.singleShot(0, self.fen_compteurs.maj)
         self._maj_bouton_categories()
         avant = list(t.cols)
         t.appliquer_colonnes()
@@ -10300,9 +11170,12 @@ class FenetreAgenda(QDialog):
         return os.path.join(self.dossier_app, FICHIER_FENETRE)
 
     def _restaurer_geometrie(self):
+        self.ouverture = ""              # [AGENDA-OUVERTURE] "" = dernière vue utilisée
         try:
             with open(self._fichier_fenetre(), "r", encoding="utf-8") as f:
                 g = json.load(f)
+            if g.get("ouverture") in self.VUES_OUVERTURE:
+                self.ouverture = g["ouverture"]
             self.resize(int(g["l"]), int(g["h"]))
             self.move(int(g["x"]), int(g["y"]))
             if g.get("max"):
@@ -10313,6 +11186,16 @@ class FenetreAgenda(QDialog):
             self.nb_semaines = max(2, min(8, int(g.get("nb_semaines", 4))))
         except Exception:
             self.resize(1500, 900)
+        if self.ouverture:
+            self.vue = self.derniere_classique = self.ouverture
+
+    # [AGENDA-OUVERTURE] 19/12/2026 (demandé) : vue affichée à l'ouverture, choisie dans
+    # RÉGLAGES. Gardée avec la taille de la fenêtre (pas dans l'agenda : pas de Ctrl+Z ; synchro : reglages_pour_tel)
+    VUES_OUVERTURE = ("jour", "semaine", "semaines", "mois")
+
+    def regler_ouverture(self, cle):
+        self.ouverture = cle or ""
+        self._enregistrer_fenetre()
 
     def annoncer(self, texte):
         return annoncer_sur(self, texte)
@@ -10326,6 +11209,11 @@ class FenetreAgenda(QDialog):
             self.annoncer(_T('✓   Agenda sauvegardé'))   # 13/12 (demandé) : sans le nom
             QTimer.singleShot(DUREE_MESSAGE_SAUVEGARDE_MS, lambda: self.done(r))
             return
+        self._enregistrer_fenetre()
+        self._fermeture_prete = False
+        super().done(r)
+
+    def _enregistrer_fenetre(self):
         try:
             g = self.normalGeometry() if self.isMaximized() else self.geometry()
             with open(self._fichier_fenetre(), "w", encoding="utf-8") as f:
@@ -10334,13 +11222,12 @@ class FenetreAgenda(QDialog):
                            "classique": self.derniere_classique,
                            "compteurs": self.compteurs_visibles,
                            "nb_semaines": self.nb_semaines,
+                           "ouverture": self.ouverture,          # [AGENDA-OUVERTURE]
                            "fichier": self.base.chemin,
                            "recents": self.recents[:NB_RECENTS],
                            "taille_evenement": self.taille_evenement}, f)
         except Exception:
             pass
-        self._fermeture_prete = False
-        super().done(r)
 
     def noter_recent(self, chemin):
         """Derniers agendas ouverts (le plus récent en tête), pour OUVRIR ▲."""
@@ -10549,6 +11436,7 @@ class FenetreAgenda(QDialog):
         if rafraichir:
             self.rafraichir(ligne_id=self.sel_id, d_iso=self.sel_date)
 
+    @_maj_d_un_coup()
     def rafraichir(self, ligne_id=None, d_iso=None):
         if d_iso:
             self.sel_date, self.sel_id = d_iso, ligne_id
@@ -10678,7 +11566,7 @@ class FenetreAgenda(QDialog):
     def couleur_repos(self, widget):
         def appliquer(bg):
             self.base.memoriser(self.cur.year, self.cur.month)
-            self.base.changer_couleur_repos(bg)
+            self.base.changer_couleur_repos(bg or SANS_COULEUR_REPOS)
             self._apres_categories()
         self._choisir_couleur(widget, appliquer)
 
@@ -10686,12 +11574,6 @@ class FenetreAgenda(QDialog):
     def regler_minical(self, **k):
         self.base.memoriser(self.cur.year, self.cur.month)
         self.base.regler_minical(**k)
-        self._apres_categories()
-
-    # ── [AGENDA-JOURS-PASSES] ──
-    def regler_jours_passes(self, **k):
-        self.base.memoriser(self.cur.year, self.cur.month)
-        self.base.regler_jours_passes(**k)
         self._apres_categories()
 
     def regler_jour_actuel(self, **k):                # [AGENDA-JOUR-ACTUEL]
@@ -10738,7 +11620,8 @@ class FenetreAgenda(QDialog):
         self._enregistrer_compteurs(liste)
 
     def couleur_compteur(self, col, widget):
-        self._choisir_couleur(widget, lambda c: self.regler_compteur(col, bg=c, fg=texte_sur(c)))
+        self._choisir_couleur(widget, lambda c: self.regler_compteur(
+            col, bg=c or SANS_COULEUR_LIGNE, fg=texte_sur(c or SANS_COULEUR_LIGNE)))
 
     def renommer_compteur(self, col):
         from PySide6.QtWidgets import QInputDialog
@@ -10773,7 +11656,7 @@ class FenetreAgenda(QDialog):
         e = next((x for x in compteurs_de(self.base.donnees) if x["col"] == col), None)
         if e is None:
             return
-        per = NOMS_PERIODE.get(e.get("periode") or "an", "an")     # [AGENDA-REGLAGES-COMPTEURS]
+        per = nom_periode(e.get("periode"))     # [AGENDA-REGLAGES-COMPTEURS]
         texte, ok = QInputDialog.getText(
             self._fen_cpt(), _T('COMPTEURS'),
             _TF('Plafond par {0} pour « {1} » (ex. 25 jours de congés par an,\n6 jours = 12 demi-journées par mois) : la carte montre ce qui reste,\net repart de zéro à chaque {2}. Vide = simple compteur, sans décompte.', (per), (e['nom']), (per)
@@ -10818,7 +11701,7 @@ class FenetreAgenda(QDialog):
 
     def supprimer_compteur(self, col):
         e = next((x for x in compteurs_de(self.base.donnees) if x["col"] == col), None)
-        if e is None or col in COLS_ORIGINE:
+        if e is None:
             return
         if QMessageBox.question(self._fen_cpt(), _T('COMPTEURS'),
                                 _TF("Supprimer le compteur « {0} » ?\n\nSa colonne et tous ses nombres, sur toutes les années, sont effacés (Ctrl+Z dans l'agenda pour les retrouver).", (e['nom'])
@@ -10827,20 +11710,14 @@ class FenetreAgenda(QDialog):
             return
         self.base.memoriser(self.cur.year, self.cur.month, tout=True)
         d = self.base.donnees
-        d["colonnes_sup"] = [c for c in d.get("colonnes_sup", []) if c["id"] != col]
-        if d.get("ordre_colonnes"):
-            d["ordre_colonnes"] = [c for c in d["ordre_colonnes"] if c != col]
-        for l in self.base.lignes:
-            l["c"].pop(col, None)
-        self._enregistrer_compteurs([x for x in compteurs_de(d) if x["col"] != col])
+        liste = compteurs_de(d)
+        retirer_colonne_compteur(d, self.base.lignes, col)
+        self._enregistrer_compteurs([x for x in liste if x["col"] != col])
 
     def regler_conges(self, annuel):                   # [AGENDA-CONGES-ANNUELS]
         self.base.memoriser(self.cur.year, self.cur.month)
         self.base.regler_conges(annuel)
         self._apres_categories()
-
-    def couleur_jours_passes(self, cle, widget):
-        self._choisir_couleur(widget, lambda c: self.regler_jours_passes(**{cle: c}))
 
     def basculer_categorie(self, bg):
         self.base.basculer_cache(bg)
@@ -10869,7 +11746,7 @@ class FenetreAgenda(QDialog):
         """Nuancier d'Excel 2003 sous le widget, + AUTRE COULEUR… (toutes les couleurs)."""
         from PySide6.QtWidgets import QWidgetAction
         menu = QMenu(widget)
-        pal = PanneauPalette([(_T('AUTRE COULEUR…'), "__autre__")], self.style_bouton)
+        pal = PanneauPalette([(SANS_COULEUR, None), (_T('AUTRE COULEUR…'), "__autre__")], self.style_bouton)
         act = QWidgetAction(menu)
         act.setDefaultWidget(pal)
         menu.addAction(act)
@@ -10881,12 +11758,19 @@ class FenetreAgenda(QDialog):
                 if not q.isValid():
                     return
                 c = q.name()
-            rappel(c.upper())
+            rappel(c.upper() if c else None)          # [SANS-COULEUR] None
         pal.choisi.connect(choix)
         menu.exec(widget.mapToGlobal(QPoint(0, widget.height())))
 
+    def _code_sans_couleur(self):
+        """[SANS-COULEUR] premier code libre : ni dans la liste, ni resté dans des cases."""
+        return next((c for c in SANS_COULEUR_AGENDA if self.base.categorie(c) is None
+                     and not self.base.compter_cases(c)), SANS_COULEUR_AGENDA[-1])
+
     def couleur_categorie(self, ancien, widget):
         def appliquer(nouveau):
+            if nouveau is None:                       # [SANS-COULEUR]
+                nouveau = ancien.upper() if est_sans_couleur(ancien) else self._code_sans_couleur()
             if nouveau == ancien.upper():
                 return
             if self.base.categorie(nouveau) is not None:
@@ -10920,6 +11804,7 @@ class FenetreAgenda(QDialog):
             return
 
         def appliquer(bg):
+            bg = bg or self._code_sans_couleur()      # [SANS-COULEUR]
             if self.base.categorie(bg) is not None:
                 QMessageBox.warning(self.fen_categories or self, _T('CATÉGORIES'),
                                     _TF('La couleur {0} est déjà celle de la catégorie « {1} ».', (bg), (self.base.categorie(bg).get('nom', ''))
@@ -11054,12 +11939,14 @@ class FenetreAgenda(QDialog):
         elif ancien and not meme:
             # déplacé vers un autre agenda : effacé de celui-ci (Ctrl+Z le remet ici)
             self.base.memoriser(0, 1, tout=True)
-            _ecrire_calculs(_vider_evenement(self.base, ancien), dict.fromkeys(ev["calculs"]))
+            l_anc = _retirer_evenement(self.base, ancien)
+            if l_anc is not None and not any(_txt(l_anc["c"], col) for col in "EFHI"):
+                _ecrire_calculs(l_anc, dict.fromkeys(ev["calculs"]))
             self.base.enregistrer()
         if ancien and meme and not ancien.get("repos"):
             # [AGENDA-MODIFIER-EVENEMENT] l'ancien est effacé, le nouveau écrit
             # à sa place (même ligne si la demi-journée est libre) : un seul Ctrl+Z
-            ligne_ancienne = _vider_evenement(base, ancien)
+            ligne_ancienne = _retirer_evenement(base, ancien)
         if manquantes and VERSION_UTILISATEURS:
             # [VERSION-SANS-TABLEUR] pas de question technique : l'année est créée
             for an in manquantes:
@@ -11086,10 +11973,19 @@ class FenetreAgenda(QDialog):
             return
         places = placer_evenement(base, ev, jours)
         # [AGENDA-CALCULS-EVENEMENT] les calculs suivent l'évènement
-        if ligne_ancienne is not None and ligne_ancienne["id"] not in {lid for _, lid in places}:
+        if (ligne_ancienne is not None and ligne_ancienne["id"] not in {lid for _, lid in places}
+                and not any(_txt(ligne_ancienne["c"], col) for col in "EFHI")):
             _ecrire_calculs(ligne_ancienne, dict.fromkeys(ev["calculs"]))
-        for lid in dict.fromkeys(lid for _, lid in places):
-            _ecrire_calculs(base.ligne(lid), ev["calculs"])
+        # [AGENDA-NOMBRES-PAR-EVENEMENT] à sa place, il reprend ses nombres ; ailleurs, ils s'ajoutent à ce qui
+        # est déjà compté ce jour-là (avant : un nouvel évènement effaçait le nombre du jour)
+        for (_d, demi, _h), (_j, lid) in zip(jours, places):
+            l = base.ligne(lid)
+            en_place = ligne_ancienne is not None and ligne_ancienne["id"] == lid
+            for col, v in ev["calculs"].items():
+                if en_place:
+                    _poser_nombre_demi(l, demi, col, v)
+                elif v:
+                    _poser_nombre_demi(l, demi, col, _nombre_demi(l, demi, col) + v)
         if (ligne_ancienne is not None and not ligne_ancienne.get("jour")
                 and ligne_ancienne["id"] not in {lid for _, lid in places}
                 and not any(_txt(ligne_ancienne["c"], col) for col in "EFHI")):
@@ -11133,7 +12029,7 @@ class FenetreAgenda(QDialog):
                   desc=(l.get("ev") or {}).get(demi, {}).get("desc", ""),
                   desc_plage=bool((l.get("ev") or {}).get(demi, {}).get("desc_plage")),
                   taille=(l.get("ev") or {}).get(demi, {}).get("taille"),
-                  calculs={col: l["c"].get(col, {}).get("v") for col, _ in COMPTEURS})
+                  calculs={col: _nombre_demi(l, demi, col) or None for col, _ in COMPTEURS})
         self.nouvel_evenement(ev["date"], ancien=ev)
 
     def supprimer_evenement(self, ev):
@@ -11156,7 +12052,7 @@ class FenetreAgenda(QDialog):
         if l is None:
             return
         self.base.memoriser(0, 1, tout=True)      # un seul Ctrl+Z
-        _vider_evenement(self.base, ev)
+        _retirer_evenement(self.base, ev)
         ligne_vide = not any(_txt(l["c"], col) for col in "EFHI")     # une heure seule ne compte pas
         if ligne_vide:
             _ecrire_calculs(l, {col: None for col, _ in COMPTEURS})
@@ -11193,7 +12089,7 @@ class FenetreAgenda(QDialog):
             return
         self.base.memoriser(0, 1, tout=True)      # un seul Ctrl+Z
         for l, demi in cases:
-            _vider_evenement(self.base, {"ligne": l["id"], "demi": demi})
+            _retirer_evenement(self.base, {"ligne": l["id"], "demi": demi})
         for l in {id(l): l for l, _ in cases}.values():
             if not any(_txt(l["c"], col) for col in "EFHI"):
                 _ecrire_calculs(l, {col: None for col, _ in COMPTEURS})
@@ -11248,6 +12144,7 @@ class FenetreAgenda(QDialog):
         self.rafraichir(ligne_id=None, d_iso=None)
 
     # ── compteurs et barre du bas ──
+    @_maj_d_un_coup("lay_bande")
     def _compteurs(self):
         _vider_layout(self.lay_bande)
         an, mois = self.cur.year, self.cur.month
@@ -11270,11 +12167,18 @@ class FenetreAgenda(QDialog):
                 continue
             col, tot, u = e["col"], e.get("total"), e.get("unite") or ""
             per = e.get("periode") or "an"
-            n = lambda x: fmt_nombre(x) or "0"
+            n = lambda x: fmt_compteur(x, e) or "0"     # [AGENDA-KM-SANS-VIRGULE]
             if per == "semaine":
                 lib, somme, sous = sem, s_se[col], _TF('{0} : {1}', (nm), (n(s_mo[col])))
             elif per == "mois":
                 lib, somme, sous = nm, s_mo[col], _TF('{0} : {1}', (an), (n(s_an[col])))
+            elif per == "jour":                       # [AGENDA-UNITES-PERIODES]
+                lib = f"{j_ref.day} {nm}"
+                somme, sous = self.base.sommes(j_ref.isoformat())[col], _TF('{0} : {1}', (nm), (n(s_mo[col])))
+            elif lire_periode(per):
+                d0, d1 = bornes_periode(per, j_ref)
+                lib = nom_periode(per)
+                somme, sous = sommes_entre(self.base, d0.isoformat(), d1.isoformat())[col], _TF('{0} : {1}', (nm), (n(s_mo[col])))
             else:
                 lib, somme, sous = str(an), s_an[col], _TF('{0} : {1}', (nm), (n(s_mo[col])))
             if tot is not None:
@@ -11350,8 +12254,7 @@ class FenetreAgenda(QDialog):
     def _tic(self):
         """Barre du bas : prochain rendez-vous d'aujourd'hui avec une heure."""
         auj = date.today().isoformat()
-        # [AGENDA-JOURS-PASSES] passage à minuit, agenda ouvert : on redessine pour
-        # que le jour qui vient de passer se colorie (et l'or passe au nouveau jour),
+        # passage à minuit, agenda ouvert : on redessine pour que l'or passe au nouveau jour,
         # sauf pendant une saisie dans le tableur (ce sera fait à la minute suivante)
         if getattr(self, "_jour_dessine", auj) != auj:
             if self.v_tableur.state() != QAbstractItemView.State.EditingState:
@@ -11392,7 +12295,7 @@ class FenetreAgenda(QDialog):
         chemin, _ = QFileDialog.getSaveFileName(
             self, _T('EXPORTER EN .XLSX'),
             os.path.join(dossier_agendas(self.dossier_app), self.base.nom + ".xlsx"),
-            _T("Tableur au modèle d'AGENDA.xlsx (*.xlsx)"))
+            _T('Classeur Excel (*.xlsx)'))
         if not chemin:
             return
         if not chemin.lower().endswith(".xlsx"):
@@ -11434,7 +12337,7 @@ class FenetreAgenda(QDialog):
         # colonnes, jours de repos, cases passées et caches gardés aussi
         for k in ("formats", "colonnes_sup", "ordre_colonnes", "colonnes_cachees",
                   "palette", "titres_colonnes", "repos", "passes", "caches",
-                  "conges", "journee", "fiche", "compteurs", "jour_actuel",
+                  "conges", "journee", "fiche", "compteurs", "unites_compteurs", "periodes_compteurs", "jour_actuel",
                   "ligne_journee"):
             if self.base.donnees.get(k):          # réglages faits dans l'agenda : gardés
                 donnees[k] = self.base.donnees[k]
@@ -11488,6 +12391,54 @@ def _norm(ev):
 
 def _meme(a, b):
     return a is not None and b is not None and _norm(a) == _norm(b)
+
+
+# [AGENDA-SYNCHRO-JOURS-COULEUR] 19/12/2026 (demandé) : une journée comptée sans texte (en orange, DÉLÉGATION 1) est
+# un évènement pour l'utilisateur, mais la synchro ne lisait que les cases écrites : le téléphone ne la recevait pas.
+# Le temps de la synchro, elle porte le nom de sa couleur (catégorie, sinon compteur) ; l'agenda enregistré n'est pas
+# changé, sauf si le téléphone modifie ce jour-là : le nom y est alors écrit pour de bon.
+def _nommer_jours_comptes(base):
+    """Nomme en mémoire les demi-journées sans texte d'une ligne comptée. Rend [(ligne, sa copie d'avant)]."""
+    compteurs = compteurs_de(base.donnees)
+    noms = {e["bg"].upper(): e["nom"] for e in compteurs}
+    noms.update({e["bg"].upper(): e["nom"] for e in base.donnees.get("palette", []) if e.get("bg") and e.get("nom")})
+    repos, res = base.couleur_repos().upper(), []
+    for l in base.lignes:
+        comptees = {e["bg"].upper() for e in compteurs if _nombre(l, e["col"])}
+        texte = {x: _a_du_texte(l, x) for x in "MA"}
+        if not comptees or all(texte.values()):
+            continue
+        fond = {x: _fond_demi(l, x) for x in "MA"}
+        heure = {x: lire_heures(_txt(l["c"], DEMIS_COLS[x][0]))[0] is not None for x in "MA"}
+        if any(texte.values()):              # à côté d'un évènement écrit : seulement la couleur d'un compteur du jour
+            a_nommer = [x for x in "MA" if not texte[x] and fond[x] in comptees and fond["M"] != fond["A"]]
+        else:
+            a_nommer = [x for x in "MA" if fond[x] in noms and fond[x] != repos]
+            if len(a_nommer) == 2 and fond["M"] == fond["A"] and heure["M"] != heure["A"]:
+                a_nommer = ["M" if heure["M"] else "A"]       # une seule heure pour la journée : un seul évènement
+        if a_nommer:
+            res.append((l, copy.deepcopy(l)))
+            for x in a_nommer:
+                l["c"].setdefault(DEMIS_COLS[x][1], {})["v"] = noms[fond[x]]
+    return res
+
+
+def _retirer_noms(nommees):
+    """Avant d'enregistrer : les jours nommés que la synchro n'a pas touchés redeviennent comme avant (nombres à part)."""
+    def sans_nombres(l):
+        return {k: ({c: ({a: b for a, b in cd.items() if a not in ("v", "b")} if c in COLS_COMPTEURS else cd)
+                     for c, cd in v.items()} if k == "c" else v) for k, v in l.items()}
+    for l, avant in nommees:
+        apres = copy.deepcopy(l)
+        for x in "MA":
+            col = DEMIS_COLS[x][1]
+            if "v" not in avant["c"].get(col, {}) and "v" in apres["c"].get(col, {}):
+                if col in avant["c"]:
+                    del apres["c"][col]["v"]
+                else:
+                    del apres["c"][col]
+        if sans_nombres(apres) == sans_nombres(avant):
+            l["c"] = apres["c"]
 
 
 def _unites(base):
@@ -11708,13 +12659,126 @@ def _vider_unites(base, unites):
             base.supprimer(ligne)
 
 
-def _ecrire_au_tableur(base, i, ev, unites):
-    """Écrit (ou efface, ev None) l'évènement i dans le tableur. unites : ses demi-journées actuelles."""
+# [AGENDA-FICHE-TEL] 19/12/2026 (demandé) : la fiche du téléphone a les mêmes champs que la fenêtre
+# « NOUVEAU ». Pour chaque évènement, la réponse porte « aspect » {fg ("" = automatique), gras, taille,
+# evenement, desc_plage} et « calculs » {colonne: nombre} ; le téléphone renvoie « aspect_tel »
+# (seulement ce qu'il a choisi) et « calculs_tel » (seulement s'il a changé ces nombres).
+def _aspect_unite(base, u):
+    """Présentation d'une demi-journée, comme la fenêtre la montre."""
+    ligne = base.ligne(u["ligne"]) or {"c": {}}
+    _ch, ct, cl = DEMIS_COLS["M" if u["demi"] == "J" else u["demi"]]
+    fg = (ligne["c"].get(ct, {}).get("fg") or ligne["c"].get(cl, {}).get("fg") or "").upper()
+    if fg == couleur_texte_auto(u["bg"]).upper():
+        fg = ""
+    r = {"fg": fg, "gras": bool(u.get("gras")), "evenement": bool(u.get("evenement")),
+         "desc_plage": bool(u.get("desc_plage"))}
+    t = u.get("taille")
+    if isinstance(t, (int, float)) and not isinstance(t, bool):
+        r["taille"] = int(t)
+    return r
+
+
+def _lire_aspect_tel(a):
+    """« aspect_tel » reçu, sans ce qui n'est pas valable."""
+    r = {}
+    if not isinstance(a, dict):
+        return r
+    fg = a.get("fg")
+    if isinstance(fg, str) and (fg == "" or re.fullmatch(r"#[0-9A-Fa-f]{6}", fg)):
+        r["fg"] = fg.upper()
+    for k in ("gras", "evenement", "desc_plage"):
+        if isinstance(a.get(k), bool):
+            r[k] = a[k]
+    t = a.get("taille")
+    if isinstance(t, int) and not isinstance(t, bool) and 6 <= t <= 40:
+        r["taille"] = t
+    return r
+
+
+def _ecrire_aspect(base, unites, a):
+    """Change la présentation de ces demi-journées, à leur place ; le reste ne bouge pas."""
+    for u in unites:
+        ligne = base.ligne(u["ligne"])
+        if ligne is None:
+            continue
+        for x in (("M", "A") if u["demi"] == "J" else (u["demi"],)):
+            for col in DEMIS_COLS[x]:
+                cd = ligne["c"].setdefault(col, {})
+                if "fg" in a:
+                    if a["fg"] or couleur_texte_auto(u["bg"]) == "#FFFFFF":
+                        cd["fg"] = a["fg"] or "#FFFFFF"
+                    else:
+                        cd.pop("fg", None)
+                if a.get("gras"):
+                    cd["b"] = 1
+                elif "gras" in a:
+                    cd.pop("b", None)
+            infos = ligne.setdefault("ev", {}).setdefault(x, {})
+            if "taille" in a:
+                infos["taille"] = a["taille"]
+            for k in ("evenement", "desc_plage"):
+                if a.get(k) and (k != "desc_plage" or infos.get("desc")):
+                    infos[k] = True
+                elif k in a:
+                    infos.pop(k, None)
+            if not infos:
+                del ligne["ev"][x]
+            if not ligne["ev"]:
+                del ligne["ev"]
+
+
+def _calculs_evenement(base, cols, unites):
+    """Nombres de l'évènement {colonne: nombre}, les mêmes chaque jour ; {} s'ils diffèrent d'un jour à l'autre."""
+    vus = []
+    for u in unites:
+        ligne = base.ligne(u["ligne"])
+        n = {c: _nombre_demi(ligne, u["demi"], c) for c in cols} if ligne else {}
+        vus.append({c: v for c, v in n.items() if v})
+    return vus[0] if vus and all(v == vus[0] for v in vus) else {}
+
+
+def _placer_calculs(base, cols, unites, voulus):
+    """Donne à l'évènement les nombres voulus. Le total de chaque jour ne change pas (il est déjà juste, voir
+    compteurs_a_ecrire) : ce qui est pris ou rendu l'est ailleurs dans le même jour."""
+    for u in unites:
+        ligne, demi = base.ligne(u["ligne"]), u["demi"]
+        if ligne is None:
+            continue
+        # les autres places du jour : celle du jour d'abord
+        autres = [(l, x) for l in sorted(base.lignes_jour(u["date"]), key=lambda l: not l.get("jour"))
+                  for x in (("M", "A") if _partagee(l) else ("M",))
+                  if l is not ligne or (_partagee(l) and x != demi)]
+        if not autres:
+            continue
+        for col in cols:
+            v, ici = voulus.get(col, 0), _nombre_demi(ligne, demi, col)
+            total = ici + sum(_nombre_demi(l, x, col) for l, x in autres)
+            if v > 0 and total >= 0:
+                v = min(v, total)
+            ecart = round(v - ici, 4)
+            if abs(ecart) < 0.005:
+                continue
+            if abs(total - v) < 0.005:
+                for l, x in autres:
+                    _poser_nombre_demi(l, x, col, 0)
+            else:
+                l, x = next(((l, x) for l, x in autres if ecart > 0 and _nombre_demi(l, x, col) >= ecart), autres[0])
+                _poser_nombre_demi(l, x, col, _nombre_demi(l, x, col) - ecart)
+            _poser_nombre_demi(ligne, demi, col, v)
+
+
+def _ecrire_au_tableur(base, i, ev, unites, aspect=None):
+    """Écrit (ou efface, ev None) l'évènement i dans le tableur. unites : ses demi-journées actuelles.
+    aspect : présentation choisie sur le téléphone ; le reste garde celle d'ici."""
     if ev is None:
         _vider_unites(base, unites)
         return
+    for u in unites:                           # [AGENDA-NOMBRES-PAR-EVENEMENT]
+        if base.ligne(u["ligne"]) is not None:
+            _fixer_parts(base.ligne(u["ligne"]))
     w = _ev_w(ev)
     w["tid"] = w["serie"] = i
+    w.update(_aspect_unite(base, unites[0]) if unites else {"gras": True}, **(aspect or {}))     # [AGENDA-FICHE-TEL]
     # [AGENDA-RAPPEL-CHAQUE-JOUR] le téléphone ne connaît pas ce choix : celui du tableur est gardé
     if any(u.get("rappel_jours") is not None for u in unites):
         w["rappel_jours"] = True
@@ -11728,6 +12792,9 @@ def _ecrire_au_tableur(base, i, ev, unites):
         for k in ("desc", "rappel", "tid", "son"):
             if w.get(k) is not None and w.get(k) != "":
                 infos[k] = w[k]
+        for k in ("taille", "evenement", "desc_plage"):        # [AGENDA-FICHE-TEL]
+            if w.get(k) and (k != "desc_plage" or w.get("desc")):
+                infos[k] = w[k]
         if w["rappel_jours"] and w["rappel"] is not None and len(jours) > 1:
             infos["rappel_jours"] = w["deb"] if w["deb"] is not None else 9 * 60
         for d, demi, heure in jours:
@@ -11738,9 +12805,7 @@ def _ecrire_au_tableur(base, i, ev, unites):
             if lire_heures(u["heure"]) == lire_heures(heure):
                 heure = u["heure"]
             for x in (("M", "A") if demi == "J" else (demi,)):
-                ancien = (ligne.get("ev") or {}).get(x, {})
-                _ecrire_demi(ligne, x, heure, w, dict({k: v for k, v in ancien.items()
-                                                       if k in ("taille", "desc_plage", "evenement")}, **infos))
+                _ecrire_demi(ligne, x, heure, w, infos)
         return
     _vider_unites(base, unites)
     if jours:
@@ -11757,7 +12822,10 @@ def compteurs_pour_tel(agenda):
                   # [AGENDA-REGLAGES-COMPTEURS] 17/12 : le téléphone ne connaît que le plafond par an ;
                   # un plafond par mois ou par semaine ne lui est pas envoyé (il le prendrait pour un an)
                   total=e.get("total") if (e.get("periode") or "an") == "an" else None,
-                  periode=e.get("periode") or "an", unite=e.get("unite") or "")
+                  periode=e.get("periode") or "an", unite=e.get("unite") or "",
+                  # [AGENDA-REGLAGES-COMPTEURS-TEL] 19/12/2026 : plafond de la période, et compteur ajouté
+                  # (supprimable) ; « total » reste pour un téléphone plus ancien
+                  plafond=e.get("total"), sup=e["col"] not in COLS_ORIGINE)
              for e in compteurs_de(agenda.donnees)]
     jours = {}
     for l in agenda.lignes:
@@ -11766,10 +12834,166 @@ def compteurs_pour_tel(agenda):
             if isinstance(v, (int, float)) and not isinstance(v, bool) and v:
                 j = jours.setdefault(l["date"], {})
                 j[e["col"]] = round(j.get(e["col"], 0) + v, 4)
-    r = {"liste": liste, "jours": jours}
+    # [AGENDA-UNITES-PERIODES] celles ajoutées ici ou sur le téléphone
+    r = {"liste": liste, "jours": jours, "unites": unites_ajoutees(agenda.donnees), "periodes": periodes_ajoutees(agenda.donnees)}
     import hashlib
     r["empreinte"] = hashlib.sha1(json.dumps(r, sort_keys=True).encode("utf-8")).hexdigest()
     return r
+
+
+# [AGENDA-REGLAGES-COMPTEURS-TEL] 19/12/2026 (demandé) : les compteurs se règlent aussi sur le téléphone. Il envoie
+# {"base": la liste reçue à sa dernière synchro, "liste": la sienne, "ordre_modifie"} : ce qui diffère est ce qu'il a
+# changé. Réglage changé aussi ici depuis : le plus récent l'emporte (ici = la date du fichier de l'agenda).
+def _reglage_tel(champ, v):
+    """Valeur d'un réglage venue du téléphone, ou ValueError."""
+    if champ == "nom":
+        v = " ".join(str(v or "").split())[:60]
+        if v:
+            return v
+    elif champ == "bg":
+        if re.fullmatch(r"#[0-9A-Fa-f]{6}", str(v or "")):
+            return v.upper()
+    elif champ == "periode":
+        if v in NOMS_PERIODE or lire_periode(v):
+            return v
+    elif champ == "unite":
+        if v in dict(UNITES_COMPTEUR) or unite_valide(v):
+            return v
+    elif champ == "carte":
+        return bool(v)
+    elif champ == "plafond":
+        if v is None:
+            return None
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1e9:
+            return lire_total(v)
+    raise ValueError(champ)
+
+
+def _reglage_de(e, champ):
+    """Le même réglage dans un compteur d'ici ou du téléphone, sous une forme comparable."""
+    if champ == "plafond":
+        v = e["plafond"] if "plafond" in e else e.get("total")
+        t = lire_total(v)
+        return v if t is None else t          # valeur fausse gardée telle quelle : _reglage_tel la refuse
+    if champ == "bg":
+        return str(e.get("bg") or "").upper()
+    return {"nom": e.get("nom"), "periode": e.get("periode") or "an", "unite": e.get("unite") or "",
+            "carte": e.get("carte", True)}[champ]
+
+
+def _renommer_colonne_compteur(d, col, nom):
+    if col in COLONNES:
+        titres = d.setdefault("titres_colonnes", {})
+        if nom == ENTETES[COLONNES.index(col)]:
+            titres.pop(col, None)
+        else:
+            titres[col] = nom
+    for c in d.get("colonnes_sup", []):
+        if c["id"] == col:
+            c["titre"] = nom
+
+
+def regler_compteurs_du_tel(agenda, reglages, quand):
+    """Applique à agenda.donnees (en mémoire) les réglages changés sur le téléphone.
+    Rend (nombre de changements, {id du téléphone: colonne} des compteurs ajoutés là-bas)."""
+    if not isinstance(reglages, dict):
+        return 0, {}
+    def lire(cle):
+        return [e for e in (reglages.get(cle) or []) if isinstance(e, dict) and isinstance(e.get("col"), str)]
+    base, tel = {e["col"]: e for e in lire("base")}, lire("liste")
+    d = agenda.donnees
+    liste = compteurs_de(d)
+    ici = {e["col"]: e for e in liste}
+    n, nouveaux = 0, {}
+    for t in tel:
+        col, avant = t["col"], base.get(t["col"])
+        if avant is None:
+            # ajouté sur le téléphone ; « tel » : déjà créé si la réponse précédente s'est perdue
+            deja = next((c["id"] for c in d.get("colonnes_sup", []) if c.get("tel") == col), None)
+            if deja:
+                nouveaux[col] = deja
+                continue
+            try:
+                r = {k: _reglage_tel(k, _reglage_de(t, k)) for k in ("nom", "bg", "periode", "unite", "carte", "plafond")}
+            except ValueError:
+                continue
+            sup = d.setdefault("colonnes_sup", [])
+            k = 1
+            while any(c["id"] == f"S{k}" for c in sup):
+                k += 1
+            cid = f"S{k}"
+            # rangé après le dernier compteur, comme ajouter_compteur
+            connus = [c["id"] for c in sup]
+            ordre = [c for c in d.get("ordre_colonnes", []) if c in COLONNES or c in connus]
+            ordre += [c for c in COLONNES + connus if c not in ordre]
+            pos = max((i for i, c in enumerate(ordre) if c in ici), default=len(ordre) - 1) + 1
+            d["ordre_colonnes"] = ordre[:pos] + [cid] + ordre[pos:]
+            sup.append({"id": cid, "titre": r["nom"], "compteur": True, "tel": col})
+            e = {"col": cid, "nom": r["nom"], "bg": r["bg"], "fg": texte_sur(r["bg"]), "periode": r["periode"],
+                 "unite": r["unite"], "carte": r["carte"]}
+            if r["plafond"] is not None:
+                e["total"] = r["plafond"]
+            liste.append(e)
+            ici[cid] = e
+            nouveaux[col] = cid
+            n += 1
+            continue
+        e = ici.get(col)
+        if e is None:
+            continue                          # supprimé ici
+        for k in ("nom", "bg", "periode", "unite", "carte", "plafond"):
+            v, va, vi = _reglage_de(t, k), _reglage_de(avant, k), _reglage_de(e, k)
+            if v == va or v == vi or (vi != va and str(t.get("modifie") or "") <= quand):
+                continue
+            try:
+                v = _reglage_tel(k, v)
+            except ValueError:
+                continue
+            if k == "plafond":
+                e.pop("total", None)
+                if v is not None:
+                    e["total"] = v
+            else:
+                e[k] = v
+            if k == "nom":
+                _renommer_colonne_compteur(d, col, v)
+            n += 1
+    cols_tel = [t["col"] for t in tel]
+    for col, avant in base.items():
+        # supprimé sur le téléphone : toujours le même (pas un autre qui a repris sa place) ; une demande sans
+        # « liste » ne supprime rien ([AGENDA-SUPPRIMER-TOUS-COMPTEURS] ceux d'origine aussi)
+        if not isinstance(reglages.get("liste"), list) or col in cols_tel or col not in ici \
+                or ici[col]["nom"] != avant.get("nom"):
+            continue
+        retirer_colonne_compteur(d, agenda.lignes, col)
+        liste = [e for e in liste if e["col"] != col]
+        ici.pop(col)
+        n += 1
+    ordre_base = [c for c in base if c in cols_tel]
+    if cols_tel != ordre_base + [c for c in cols_tel if c not in base]:      # rangés autrement sur le téléphone
+        ordre_ici = [e["col"] for e in liste]
+        meme = [c for c in ordre_ici if c in base] == [c for c in base if c in ici]
+        voulu = [nouveaux.get(c, c) for c in cols_tel]
+        voulu = [c for c in voulu if c in ici] + [c for c in ordre_ici if c not in voulu]
+        if voulu != ordre_ici and (meme or str(reglages.get("ordre_modifie") or "") > quand):
+            liste = [ici[c] for c in voulu]
+            n += 1
+    # [AGENDA-UNITES-PERIODES] fusion à trois : ajouté ou retiré là-bas depuis la dernière synchro
+    for cle, valide, ajoutees in (("unites", unite_valide, unites_ajoutees), ("periodes", lire_periode, periodes_ajoutees)):
+        tel_l, base_l = reglages.get(cle), reglages.get(cle + "_base")
+        if not isinstance(tel_l, list) or not isinstance(base_l, list):
+            continue                          # téléphone plus ancien
+        av = ajoutees(d)
+        ap = [x for x in av if x in tel_l or x not in base_l]
+        ap += [x for x in tel_l[:100] if x not in ap and x not in base_l and valide(x)]
+        if ap != av:
+            d[cle + "_compteurs"] = ap
+            n += 1
+    if n:
+        d["compteurs"] = liste
+        k = next((e for e in liste if e["col"] == "K"), None)      # comme _enregistrer_compteurs
+        d.setdefault("conges", {})["annuel"] = k.get("total") if k else None
+    return n, nouveaux
 
 
 def compteurs_a_ecrire(agenda, modifs, jours, quand):
@@ -11806,6 +13030,141 @@ def ecrire_compteur(agenda, d_iso, col, v):
         cd.pop("v", None)
 
 
+# [AGENDA-SYNCHRO-REGLAGES] 20/12/2026 (demandé) : les réglages de l'agenda dans les deux sens (repos, jour actuel,
+# ligne JOURNÉE, ouverture, heures affichées, il y a un an, catégories cachées et leur ordre). Le téléphone envoie
+# {réglage: valeur} et « modifie » ; la base (agenda_synchro.json, « reglages ») dit qui a changé quoi.
+REGLAGES_TEL_DEFAUT = {"repos_demis": [], "repos_couleur": "#C0C0C0", "repos_libelle": "", "repos_case_entiere": False,
+                       "repos_numeros": False, "repos_couleur_numeros": "#CC2222", "ouverture": "", "toute": True,
+                       "debut": 7 * 60, "fin": 21 * 60, "un_an": True, "caches": []}
+REGLAGES_TEL_DEFAUT.update({f"{x}_{k}": v for x in ("jour_actuel", "ligne_journee")
+                            for k, v in (("cadre", 4), ("couleur", None), ("fond", True), ("couleur_fond", None))})
+
+
+def _lire_fenetre_agenda(dossier_app):
+    try:
+        with open(os.path.join(dossier_app, FICHIER_FENETRE), "r", encoding="utf-8") as f:
+            g = json.load(f)
+        return g if isinstance(g, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def reglages_pour_tel(base, dossier_app):
+    """{réglage: valeur} de cet agenda, au format du téléphone. Couleur None = celle d'origine."""
+    d = base.donnees
+    toute, h0, h1 = base.affichage_journee()
+    j = d.get("journee") or {}
+    # le téléphone règle à la minute près, ici à l'heure : sa valeur exacte est gardée à côté
+    mn0, mn1 = j.get("debut_mn"), j.get("fin_mn")
+    m_actif, m_coul, _ = base.reglage_minical()
+    r = {"repos_demis": sorted(base.repos_demis()), "repos_couleur": base.couleur_repos().upper(),
+         "repos_libelle": base.libelle_repos(), "repos_case_entiere": base.repos_case_entiere(),
+         "repos_numeros": m_actif, "repos_couleur_numeros": m_coul.upper(), "toute": toute,
+         "debut": mn0 if isinstance(mn0, int) and mn0 // 60 == h0 else h0 * 60,
+         "fin": mn1 if isinstance(mn1, int) and -(-mn1 // 60) == h1 else h1 * 60,
+         "un_an": base.fiche_un_an(), "caches": sorted({c.upper() for c in base.caches()}),
+         "ordre": [e["bg"].upper() for e in d.get("palette", []) if e.get("bg")]}
+    for nom, lu in (("jour_actuel", base.reglage_jour_actuel()), ("ligne_journee", base.reglage_ligne_journee())):
+        brut = d.get(nom) or {}
+        r[nom + "_cadre"] = 0 if brut.get("couleur") == "" else lu["cadre"]      # sans couleur = pas de cadre
+        r[nom + "_couleur"] = (brut.get("couleur") or "").upper() or None
+        r[nom + "_fond"] = lu["fond"]
+        r[nom + "_couleur_fond"] = (brut.get("couleur_fond") or "").upper() or None
+    vue = _lire_fenetre_agenda(dossier_app).get("ouverture") or ""
+    if vue in ("", "jour", "semaine", "mois"):               # SEMAINES n'existe pas sur le téléphone : chacun la sienne
+        r["ouverture"] = vue
+    return r
+
+
+def _reglage_valable(k, v):
+    if k == "repos_demis":
+        return isinstance(v, list) and all(isinstance(x, str) and re.match(r"^[0-6][MA]$", x) for x in v)
+    if k in ("caches", "ordre"):
+        return isinstance(v, list) and all(isinstance(x, str) and re.match(r"^#[0-9A-F]{6}$", x) for x in v)
+    if k.endswith("_cadre"):
+        return v in (0, 2, 4, 6) and not isinstance(v, bool)
+    if k in ("debut", "fin"):
+        return isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 24 * 60
+    if k == "repos_libelle":
+        return isinstance(v, str)
+    if k == "ouverture":
+        return v in ("", "jour", "semaine", "mois")
+    if "couleur" in k:
+        return (v is None and not k.startswith("repos")) or (isinstance(v, str) and bool(re.match(r"^#[0-9A-F]{6}$", v)))
+    return isinstance(v, bool)
+
+
+def fusionner_reglages(pc, tel, base, tel_plus_recent):
+    """Réglages à trois ; rend (résultat, {réglage: valeur} à changer ici). Sans base (1re fois) : ceux d'ici,
+    sauf un réglage jamais touché ici et choisi sur le téléphone."""
+    res, changes = dict(pc), {}
+    for k, p in pc.items():
+        if k not in tel:
+            continue
+        t = tel[k].upper() if isinstance(tel[k], str) and "couleur" in k else tel[k]
+        if t == p or not _reglage_valable(k, t):
+            continue
+        if k in (base or {}):
+            b = base[k]
+            du_tel = p == b or (t != b and tel_plus_recent)
+        else:
+            du_tel = k in REGLAGES_TEL_DEFAUT and p == REGLAGES_TEL_DEFAUT[k]
+        if du_tel:
+            res[k] = changes[k] = t
+    if res["fin"] <= res["debut"]:                           # un bout de chaque côté : ceux d'ici
+        for k in ("debut", "fin"):
+            res[k] = pc[k]
+            changes.pop(k, None)
+    return res, changes
+
+
+def appliquer_reglages_tel(base, dossier_app, changes):
+    """Écrit dans cet agenda les réglages venus du téléphone."""
+    d = base.donnees
+    for k, v in changes.items():
+        if k == "ouverture":
+            g = _lire_fenetre_agenda(dossier_app)
+            g["ouverture"] = v
+            with open(os.path.join(dossier_app, FICHIER_FENETRE), "w", encoding="utf-8") as f:
+                json.dump(g, f)
+        elif k == "caches":
+            exact = {e["bg"].upper(): e["bg"] for e in d.get("palette", []) if e.get("bg")}
+            d["caches"] = sorted(exact.get(c, c) for c in v)
+        elif k == "ordre":
+            rang = {bg: i for i, bg in enumerate(v)}
+            d["palette"] = sorted(d.get("palette", []), key=lambda e: rang.get((e.get("bg") or "").upper(), len(rang))
+                                  if e.get("bg") else len(rang) + 1)
+        elif k in ("toute", "debut", "fin"):
+            j = d.setdefault("journee", {})
+            if k == "toute":
+                j["toute"] = v
+            else:
+                j[k + "_mn"] = v
+                j[k] = v // 60 if k == "debut" else -(-v // 60)
+        elif k == "un_an":
+            base.regler_fiche(un_an=v)
+        elif k.startswith("repos_"):
+            cle = {"numeros": "minical", "couleur_numeros": "couleur_minical"}.get(k[6:], k[6:])
+            d.setdefault("repos", {})[cle] = v
+        else:
+            nom = "jour_actuel" if k.startswith("jour_actuel_") else "ligne_journee"
+            cle = k[len(nom) + 1:]
+            x = d[nom] = dict(d.get(nom) or {})
+            if v is None:
+                x.pop(cle, None)
+            else:
+                x[cle] = v
+            if cle == "cadre" and v and x.get("couleur") == "":
+                x.pop("couleur")
+
+
+def repos_sauf_pour_tel(base):
+    """Demi-journées où le repos ne se montre pas : retirées à la main, et jours fériés (d'il y a un an à dans trois ans)."""
+    an = date.today().year
+    feries = {f"{j.isoformat()}{x}" for a in range(an - 1, an + 4) for j in jours_feries(a) for x in "MA"}
+    return sorted(base.repos_sauf() | feries)
+
+
 def synchroniser_agenda(dossier_app, tel, ecrire=True):
     """Synchro avec le téléphone. tel : {"evenements": [...], "categories": [...]}. Rend
     {"evenements", "supprimes", "categories", "venus", "partis"} ; ecrire False = à blanc."""
@@ -11827,8 +13186,19 @@ def synchroniser_agenda(dossier_app, tel, ecrire=True):
         quand = datetime.fromtimestamp(os.path.getmtime(agenda.chemin)).isoformat(timespec="seconds")
     except OSError:
         quand = datetime.now().isoformat(timespec="seconds")
+    nommees = _nommer_jours_comptes(agenda)             # [AGENDA-SYNCHRO-JOURS-COULEUR]
     pc, groupes = evenements_du_tableur(agenda, base_evs, quand)
     tel_evs = {e["id"]: e for e in (tel.get("evenements") or []) if isinstance(e, dict) and e.get("id") and e.get("du")}
+    # [AGENDA-FICHE-TEL] retirés des évènements : ce ne sont pas des champs de la fusion
+    aspects, calculs_tel = {}, {}
+    for i, e in tel_evs.items():
+        a, c = _lire_aspect_tel(e.pop("aspect_tel", None)), e.pop("calculs_tel", None)
+        e.pop("aspect", None)
+        e.pop("calculs", None)
+        if a:
+            aspects[i] = a
+        if isinstance(c, dict):
+            calculs_tel[i] = c
     # [AGENDA-SON-SYNCHRO] 16/12/2026 (demandé) : avec ou sans son, comme ici sur le téléphone. Il n'envoie « son »
     # (vide) que pour un rendez-vous dont il vient de couper le son : coupé ici aussi
     sans_son = {i for i, e in tel_evs.items() if e.pop("son", None) == ""}
@@ -11847,22 +13217,68 @@ def synchroniser_agenda(dossier_app, tel, ecrire=True):
     partis += 1 if dict(cats) != tel_cats else 0
     # [AGENDA-COMPTEURS-SYNCHRO] téléphone plus ancien : pas de « compteurs », rien à faire
     cpt_tel = tel.get("compteurs") if isinstance(tel.get("compteurs"), dict) else None
-    cpt_ecrire = []
+    cpt_ecrire, cpt_regles, cpt_nouveaux = [], 0, {}
     if cpt_tel is not None:
         cpt = compteurs_pour_tel(agenda)
-        cpt_ecrire = compteurs_a_ecrire(agenda, cpt_tel.get("modifs"), cpt["jours"], quand)
-        venus += len(cpt_ecrire)
+        # [AGENDA-REGLAGES-COMPTEURS-TEL] les réglages d'abord : un compteur ajouté là-bas reçoit ses nombres
+        cpt_regles, cpt_nouveaux = regler_compteurs_du_tel(agenda, cpt_tel.get("reglages"), quand)
+        if cpt_regles and ecrire:
+            appliquer_compteurs(agenda.donnees)
+        modifs = {j: {cpt_nouveaux.get(c, c): x for c, x in m.items()} for j, m in (cpt_tel.get("modifs") or {}).items()}
+        cpt_ecrire = compteurs_a_ecrire(agenda, modifs, cpt["jours"], quand)
+        venus += len(cpt_ecrire) + cpt_regles
         partis += 1 if cpt["empreinte"] != cpt_tel.get("empreinte") else 0
+    # [AGENDA-SYNCHRO-REGLAGES] téléphone plus ancien : pas de « reglages », rien à faire
+    regl_tel = tel.get("reglages") if isinstance(tel.get("reglages"), dict) else None
+    regl, regl_changes = etat.get("reglages"), {}
+    if regl_tel is not None:
+        regl, regl_changes = fusionner_reglages(reglages_pour_tel(agenda, dossier_app), regl_tel,
+                                                regl if tel.get("deja_synchro") else None,
+                                                str(regl_tel.get("modifie") or "") > quand)
+        venus += len(regl_changes)
+        partis += sum(1 for k, v in regl.items() if k not in regl_tel or regl_tel[k] != v)
+        partis += 1 if regl_tel.get("repos_sauf") != repos_sauf_pour_tel(agenda) else 0
+    # [AGENDA-FICHE-TEL] présentation et nombres par évènement changés sur le téléphone
+    cols = [e["col"] for e in compteurs_de(agenda.donnees)]
+    aspects = {i: a for i, a in aspects.items() if i in res and (i in a_ecrire or any(
+        {k: v for k, v in _aspect_unite(agenda, u).items() if k in a} != a for u in groupes.get(i, [])))}
+    venus += sum(1 for i in aspects if i not in a_ecrire)
+    def _calculs(i):
+        return _calculs_evenement(agenda, cols, groupes.get(i, []))
+    calculs = {}
+    for i, c in calculs_tel.items():
+        c = {cpt_nouveaux.get(k, k): v for k, v in c.items()
+             if isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) <= 1e9}
+        c = {k: v for k, v in c.items() if k in cols and v}
+        if i in res and (i in a_ecrire or _calculs(i) != c):
+            calculs[i] = c
+    for i, ev in a_ecrire.items():             # évènement déplacé ou réécrit : ses nombres le suivent
+        if ev is not None and i not in calculs and _calculs(i):
+            calculs[i] = _calculs(i)
     if ecrire:
         for u in sons_coupes:                          # [AGENDA-SON-SYNCHRO]
             u["son"] = ""
             for x in (("M", "A") if u["demi"] == "J" else (u["demi"],)):
                 (((agenda.ligne(u["ligne"]) or {}).get("ev") or {}).get(x) or {}).pop("son", None)
-        if a_ecrire or cats_change or sons_coupes or cpt_ecrire:
+        if a_ecrire or cats_change or sons_coupes or cpt_ecrire or cpt_regles or aspects or calculs or regl_changes:
+            # [AGENDA-FICHE-TEL] jours dont le total change : la part de ces évènements est refaite plus bas
+            changes = {(j, c) for j, c, _v in cpt_ecrire}
+            for i in set(calculs) | set(a_ecrire):
+                for u in groupes.get(i, []):
+                    for c in cols:
+                        if (u["date"], c) in changes and agenda.ligne(u["ligne"]):
+                            _poser_nombre_demi(agenda.ligne(u["ligne"]), u["demi"], c, 0)
             for x in cpt_ecrire:                       # avant les évènements : une ligne qui a un nombre est gardée
                 ecrire_compteur(agenda, *x)
             for i, ev in a_ecrire.items():
-                _ecrire_au_tableur(agenda, i, ev, groupes.get(i, []))
+                _ecrire_au_tableur(agenda, i, ev, groupes.get(i, []), aspects.get(i))
+            for i, a in aspects.items():                   # [AGENDA-FICHE-TEL]
+                if i not in a_ecrire:
+                    _ecrire_aspect(agenda, groupes.get(i, []), a)
+            if calculs:
+                places = evenements_du_tableur(agenda, res, quand)[1]
+                for i, c in calculs.items():
+                    _placer_calculs(agenda, cols, places.get(i, []), c)
             if cats_change:
                 ici = {bg: nom for bg, nom in cats}
                 pal = [e for e in agenda.donnees.get("palette", []) if not e.get("bg") or e["bg"].upper() in ici]
@@ -11872,25 +13288,40 @@ def synchroniser_agenda(dossier_app, tel, ecrire=True):
                         e["nom"] = ici[e["bg"].upper()]
                 pal += [{"bg": bg, "nom": nom} for bg, nom in cats if bg not in connus]
                 agenda.donnees["palette"] = pal
+            if regl_changes:                               # après les catégories : leur ordre en dépend
+                appliquer_reglages_tel(agenda, dossier_app, regl_changes)
+            _retirer_noms(nommees)
             agenda.enregistrer(sauvegarde_forcee=True)
             # relu : la base est ce que le tableur dit maintenant (même traduction qu'à la prochaine synchro)
             agenda = BaseAgenda(dossier_app)
+            _nommer_jours_comptes(agenda)
             relu, groupes = evenements_du_tableur(agenda, res, quand)
             res = {i: relu.get(i, ev) for i, ev in res.items() if i in relu}
+        if regl_tel is not None:
+            regl = reglages_pour_tel(agenda, dossier_app)
         tmp = chemin_base + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"evenements": res, "categories": {bg: nom for bg, nom in cats}}, f, ensure_ascii=False)
+            json.dump({"evenements": res, "categories": {bg: nom for bg, nom in cats},
+                       **({"reglages": regl} if regl else {})}, f, ensure_ascii=False)
         os.replace(tmp, chemin_base)
     # [AGENDA-SON-SYNCHRO] « son » ajouté à la réponse seulement (pas dans la base) : fichier du PC, vide = sans son
     # [AGENDA-FG-TEL] 18/12/2026 (demandé) : la couleur du texte affichée ici, et le fond auquel elle va
     # (catégorie changée sur le téléphone depuis : il repasse en automatique) ; réponse seulement
     def _fg(i):
         us = groupes.get(i) or [{}]
-        return {"fg": (us[0].get("fg") or "").upper(), "fg_bg": (us[0].get("bg") or "").upper()}
+        r = {"fg": (us[0].get("fg") or "").upper(), "fg_bg": (us[0].get("bg") or "").upper()}
+        if us[0]:                                      # [AGENDA-FICHE-TEL]
+            r["aspect"] = _aspect_unite(agenda, us[0])
+            r["calculs"] = _calculs_evenement(agenda, cols, us)
+        return r
+    cols = [e["col"] for e in compteurs_de(agenda.donnees)]
     reponse = [dict(ev, son=next((u["son"] for u in groupes.get(i, []) if u.get("son")), ""), **_fg(i))
                for i, ev in res.items()]
     r = {"evenements": reponse, "supprimes": {},
          "categories": [{"bg": bg, "nom": nom} for bg, nom in cats], "venus": venus, "partis": partis}
     if cpt_tel is not None:
-        r["compteurs"] = compteurs_pour_tel(agenda)
+        # « reglages » : cet agenda sait recevoir les réglages du téléphone
+        r["compteurs"] = dict(compteurs_pour_tel(agenda), reglages=True, nouveaux=cpt_nouveaux)
+    if regl_tel is not None:
+        r["reglages"] = dict(regl, repos_sauf=repos_sauf_pour_tel(agenda))
     return r

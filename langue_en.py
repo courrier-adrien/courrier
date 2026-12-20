@@ -895,8 +895,8 @@ TEXTES = {
         'Copyright Adrien.\nadrienmel@gmail.com\n\nDistributed under the PolyForm Noncommercial License 1.0.0.\nFull text: https://polyformproject.org/licenses/noncommercial/1.0.0\n\nYou may freely read, use, modify and redistribute this software for any NONcommercial purpose (personal, educational, non-profit, governmental...). All commercial use is reserved to the author.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nThird-party software: the PHONE button uses scrcpy (Apache 2.0), FFmpeg and libusb (LGPL 2.1), SDL (zlib) and adb (Android), redistributed unmodified under their own licenses, which are not covered by the COURRIER license. Details: LICENCES_TIERS.txt file in the scrcpy folder.',
     'Client mail multi-comptes IMAP et POP':
         'Multi-account IMAP and POP mail client',
-    'Version 1.114 du 19/12/2026 à 10h45':
-        'Version 1.114 of 19/12/2026 at 10h45',
+    'Version 1.115 du 20/12/2026 à 02h40':
+        'Version 1.115 of 20/12/2026 at 02h40',
     'À PROPOS':
         'ABOUT',
     "Mode d'emploi introuvable :\n{0}":
@@ -1363,10 +1363,10 @@ TEXTES = {
         ' ▲ Move up ',
     'Texte à insérer…':
         'Text to insert…',
-    'Couleur par défaut':
-        'Default color',
-    'Clic : choisir la couleur du texte\n« × » à côté : revenir à la couleur par défaut':
-        'Click: choose the text color\n“×” next to it: back to the default color',
+    'Sans couleur':
+        'No color',
+    'Clic : choisir la couleur du texte\n« × » à côté : sans couleur':
+        'Click: choose the text color\n“×” next to it: no color',
     'Taille':
         'Size',
     'Police par défaut':
@@ -2673,10 +2673,10 @@ TEXTES = {
         'Invalid reminder time.',
     'Entrez un texte pour le rappel.':
         'Enter a text for the reminder.',
-    'Rappel :':
-        'Reminder:',
-    'Modifier le rappel sélectionné :':
-        'Edit the selected reminder:',
+    'Nouvelle tâche':
+        'New task',
+    'Modifier la tâche':
+        'Edit the task',
     'Fichier son introuvable : choisissez-en un avec « Fichier ».':
         'Sound file not found: choose one with “File”.',
     ' (aucun rappel)':
@@ -2697,6 +2697,10 @@ TEXTES = {
         'Reminder sound for this task',
     'Son de rappel :':
         'Reminder sound:',
+    "Décochée : la tâche reste dans la liste et dans l'agenda,\nsans fenêtre ni son à l'heure prévue":
+        'Unticked: the task stays in the list and in the calendar,\nwith no window or sound at the scheduled time',
+    'Rappel':
+        'Reminder',
     'Tous les ans':
         'Every year',
     'Tous les mois':
@@ -2707,14 +2711,12 @@ TEXTES = {
         'Every day',
     'Aucune (une seule fois)':
         'None (only once)',
-    'Périodicité :':
+    'Répétition :':
         'Repeat:',
+    'Date :':
+        'Date:',
     'Texte du rappel…':
         'Reminder text…',
-    "La tâche reste dans la liste et dans l'agenda,\nsans fenêtre ni son à l'heure prévue":
-        'The task stays in the list and in the calendar,\nwith no window or sound at the scheduled time',
-    'Aucun rappel':
-        'No reminder',
     '  Supprimer la tâche sélectionnée  ':
         '  Delete the selected task  ',
     'Échec du renommage : {0}':
@@ -3935,8 +3937,6 @@ TEXTES = {
         'EXPORT AS .XLSX',
     "AGENDA.xlsx n'est jamais remplacé : choisissez un autre nom.":
         'AGENDA.xlsx is never replaced: choose another name.',
-    "Tableur au modèle d'AGENDA.xlsx (*.xlsx)":
-        'Spreadsheet using the AGENDA.xlsx layout (*.xlsx)',
     "L'agenda est vide. Importer {0} ?\n\nLe fichier .xlsx n'est pas modifié.":
         'The calendar is empty. Import {0}?\n\nThe .xlsx file is not changed.',
     'Agenda vide, et {0} introuvable.':
@@ -4067,6 +4067,10 @@ TEXTES = {
         '✓   Calendar saved',
     'Synchro avec le téléphone : agenda mis à jour':
         'Phone sync: calendar updated',
+    'SYNCHRO TÉL.':
+        'PHONE SYNC',
+    "Ouvrez l'AGENDA depuis COURRIER pour synchroniser.":
+        'Open the CALENDAR from COURRIER to sync.',
     'AGENDA — {0}{1}':
         'CALENDAR — {0}{1}',
     '  (externe : {0})':
@@ -4079,8 +4083,8 @@ TEXTES = {
         'Set up your counters: name, color, unit,\nperiod (week, month, year), limit, order',
     'RÉGLAGES\nCOMPTEURS':
         'COUNTER\nSETTINGS',
-    "Enregistrer une copie de l'agenda en .xlsx (modèle d'AGENDA.xlsx),\nà ouvrir dans TABLEUR ou Excel ; l'agenda ouvert ne change pas":
-        'Save a copy of the calendar as .xlsx (AGENDA.xlsx layout),\nto open in SPREADSHEET or Excel; the open calendar does not change',
+    "Enregistrer une copie de l'agenda en .xlsx (modèle d'AGENDA.xlsx),\nà ouvrir dans Excel ou LibreOffice ; l'agenda ouvert ne change pas":
+        'Save a copy of the calendar as .xlsx (AGENDA.xlsx layout),\nto open in Excel or LibreOffice; the open calendar does not change',
     'Jours de repos et catégories':
         'Days off and categories',
     'Année suivante (même mois)':
@@ -4193,16 +4197,16 @@ TEXTES = {
         'Choose a sound file (.wav)',
     'Son du rappel de ce rendez-vous':
         'Reminder sound for this appointment',
+    'Rappel :':
+        'Reminder:',
     "Cochée : un rappel chaque jour de l'évènement ;\ndécochée : un seul rappel, le premier jour":
         'Ticked: one reminder on each day of the event;\nunticked: a single reminder, on the first day',
     'Prévenir chaque jour':
         'Remind me every day',
     "COURRIER affiche une fenêtre avant l'évènement ;\nsans heure de début, le rappel se compte à partir de 9 h ce jour-là":
         'COURRIER shows a window before the event;\nwithout a start time, the reminder is counted from 9:00 on that day',
-    "Décocher pour être prévenu avant l'évènement":
-        'Untick to be warned before the event',
-    'Répétition :':
-        'Repeat:',
+    "Cocher pour être prévenu avant l'évènement":
+        'Tick to be warned before the event',
     "jusqu'au :":
         'until:',
     'Au :':
@@ -4229,8 +4233,8 @@ TEXTES = {
         'White',
     'Noir':
         'Black',
-    'Automatique (noir sur fond clair, blanc sur fond foncé)':
-        'Automatic (black on light background, white on dark background)',
+    'Sans couleur (automatique : noir ou blanc selon le fond)':
+        'No color (automatic: black or white depending on the background)',
     "Couleur des caractères dans l'agenda":
         'Text color in the calendar',
     'Catégorie :':
@@ -4331,8 +4335,6 @@ TEXTES = {
         'Limit per period: the card shows what is left (empty = simple counter)',
     'sans plafond':
         'no limit',
-    "Ce que montre la carte : la semaine, le mois ou l'année":
-        'What the card shows: the week, the month or the year',
     'Unité affichée sur la carte':
         'Unit shown on the card',
     'Couleur de la carte « {0} »':
@@ -4355,8 +4357,8 @@ TEXTES = {
         'CARD',
     '+ AJOUTER UN COMPTEUR':
         '+ ADD A COUNTER',
-    "Case cochée = carte affichée en haut de l'agenda  ·  carré = couleur  ·  ✎ = renommer\nPériode : ce que montre la carte (la semaine, le mois ou l'année)\nPlafond : la carte décompte ce qui reste sur la période (ex. 25 jours de congés par an) ;\nil repart de zéro à chaque période. ▲ ▼ = ordre des cartes  ·  ✕ = supprimer (compteur ajouté)\nLes nombres se tapent dans la fenêtre Évènement ou dans la fiche du jour.":
-        'Ticked = card shown at the top of the calendar  ·  square = color  ·  ✎ = rename\nPeriod: what the card shows (the week, the month or the year)\nLimit: the card counts down what is left over the period (e.g. 25 days of leave per year);\nit starts again from zero each period. ▲ ▼ = order of the cards  ·  ✕ = delete (added counter)\nNumbers are typed in the Event window or in the day sheet.',
+    'Enregistrer les réglages des compteurs':
+        'Save the counter settings',
     'AGENDA — RÉGLAGES COMPTEURS':
         'CALENDAR — COUNTER SETTINGS',
     'demi-j.':
@@ -4421,6 +4423,14 @@ TEXTES = {
         'All day (from 0:00 to 24:00)',
     'AFFICHAGE DE LA JOURNÉE':
         'DAY DISPLAY',
+    "Vue affichée à chaque ouverture de l'agenda\nDernière vue utilisée : celle qui était affichée à la fermeture":
+        'View shown each time the calendar opens\nLast view used: the one shown when it was closed',
+    'DERNIÈRE VUE UTILISÉE':
+        'LAST VIEW USED',
+    "Ouvrir l'agenda sur :":
+        'Open the calendar on:',
+    "OUVERTURE DE L'AGENDA":
+        'OPENING THE CALENDAR',
     'Couleur du cadre':
         'Frame color',
     'de la ligne JOURNÉE':
@@ -4433,16 +4443,6 @@ TEXTES = {
         'of the current day',
     'JOUR ACTUEL (SEMAINE, SEMAINES, MOIS)':
         'CURRENT DAY (WEEK, WEEKS, MONTH)',
-    'Jours passés : {0}':
-        'Past days: {0}',
-    'Couleur de la case':
-        'Cell color',
-    "TABLEUR : les colonnes de date (mois, jour, numéro)\ndes jours avant aujourd'hui prennent les couleurs ci-dessous":
-        'SPREADSHEET: the date columns (month, day, number)\nof the days before today take the colors below',
-    'Colorier automatiquement les jours passés dans le tableur':
-        'Automatically color past days in the spreadsheet',
-    'JOURS PASSÉS (DANS LE TABLEUR)':
-        'PAST DAYS (IN THE SPREADSHEET)',
     'Couleur des jours de repos hebdomadaire dans le mini calendrier':
         'Color of the weekly days off in the mini calendar',
     'Changer la couleur des jours de repos hebdomadaire dans le mini calendrier':
@@ -4475,9 +4475,13 @@ TEXTES = {
         'Half-days off each week (click the day = both)',
     '1/2 JOURNÉES DE REPOS HEBDOMADAIRES':
         'WEEKLY HALF-DAYS OFF',
+    "Enregistrer tous les réglages de l'agenda":
+        'Save all calendar settings',
+    "Réglages de l'Agenda":
+        'Calendar settings',
     'AGENDA — RÉGLAGES':
         'CALENDAR — SETTINGS',
-    ' : créer, renommer, recolorer ou ranger les catégories':
+    ' : créer, renommer, recolorer ou trier les catégories':
         ': create, rename, recolor or sort the categories',
     'RÉGLAGES ':
         'SETTINGS ',
@@ -4489,14 +4493,20 @@ TEXTES = {
         'of the note',
     'Catégorie ':
         'Category ',
-    "Ranger toutes les notes par ordre alphabétique ?\n\nL'ordre actuel sera remplacé.":
+    "Trier toutes les notes par ordre alphabétique ?\n\nL'ordre actuel sera remplacé.":
         'Sort all notes alphabetically?\n\nThe current order will be replaced.',
-    'Ranger toutes les notes par ordre alphabétique\n(une note se déplace ensuite avec ▲ ▼, ou en la glissant)':
+    'Synchroniser les tâches et leurs catégories\navec COURRIER ADRIEN ANDROID':
+        'Sync the tasks and their categories\nwith COURRIER ADRIEN ANDROID',
+    'Synchroniser les notes, leurs catégories et la liste de courses\navec COURRIER ADRIEN ANDROID':
+        'Sync the notes, their categories and the shopping list\nwith COURRIER ADRIEN ANDROID',
+    'Enregistrer les réglages des tâches':
+        'Save the tasks settings',
+    'Enregistrer les réglages des notes':
+        'Save the notes settings',
+    'Trier les notes par ordre alphabétique':
+        'Sort the notes alphabetically',
+    'Trier toutes les notes par ordre alphabétique\n(une note se déplace ensuite avec ▲ ▼, ou en la glissant)':
         'Sort all notes alphabetically\n(a note can then be moved with ▲ ▼, or by dragging it)',
-    'RANGER LES NOTES DE A À Z':
-        'SORT NOTES FROM A TO Z',
-    'RANGEMENT':
-        'SORTING',
     'Choisir un fichier .wav':
         'Choose a .wav file',
     ' (chacune peut ensuite avoir le sien, dans sa fenêtre).':
@@ -4511,18 +4521,48 @@ TEXTES = {
         'TASKS SETTINGS',
     'RÉGLAGES NOTES':
         'NOTES SETTINGS',
+    '✓   Réglages enregistrés':
+        '✓   Settings saved',
+    'Retirer le produit « {0} » ?\n\nSa ligne disparaîtra de la note.':
+        'Remove the product “{0}”?\n\nIts line will disappear from the note.',
+    'ACHATS COURSES':
+        'SHOPPING LIST',
+    'RENOMMER':
+        'RENAME',
+    'NOUVEAU PRODUIT':
+        'NEW PRODUCT',
+    'Le produit « {0} » existe déjà.':
+        'The product “{0}” already exists.',
+    'Enregistrement impossible :\n{0}':
+        'Unable to save:\n{0}',
+    "La note ACHATS COURSES est en cours de modification dans la fenêtre NOTES : enregistrez-la d'abord.":
+        'The SHOPPING LIST note is being edited in the NOTES window: save it first.',
+    "Cocher = mettre le produit dans la liste des courses\nDécocher = l'en retirer":
+        'Tick = put the product on the shopping list\nUntick = take it off',
+    'Case cochée = produit affiché dans la liste des courses\n':
+        'Ticked box = product shown on the shopping list\n',
+    'sa ligne disparaît de la note':
+        'its line disappears from the note',
+    'Descendre le produit choisi':
+        'Move the chosen product down',
+    'Monter le produit choisi':
+        'Move the chosen product up',
+    'Nom du produit :':
+        'Product name:',
+    'Couleur du produit':
+        'Product color',
+    '+ NOUVEAU PRODUIT':
+        '+ NEW PRODUCT',
+    'COULEURS CATÉGORIES NOTES':
+        'NOTES CATEGORY COLORS',
     'ses notes restent, sans catégorie':
         'its notes stay, without a category',
     'à la note':
         'to the note',
     'Retirer la catégorie « {0} » ?\n\n{1}.':
         'Remove the category “{0}”?\n\n{1}.',
-    'RENOMMER':
-        'RENAME',
     'Cette couleur est déjà celle de la catégorie « {0} ».':
         'This color is already used by the category “{0}”.',
-    'Enregistrement impossible :\n{0}':
-        'Unable to save:\n{0}',
     'Retirer ({0})':
         'Remove ({0})',
     'Clic = choisir (puis MONTER / DESCENDRE) · glisser = changer de place':
@@ -4531,18 +4571,18 @@ TEXTES = {
         'Change the color of “{0}”',
     'Cocher = donner cette catégorie {0}':
         'Tick = give this category {0}',
-    'Descendre la catégorie choisie':
-        'Move the chosen category down',
+    'Case cochée = catégorie {0}\n':
+        'Ticked = category {0}\n',
     '▼  DESCENDRE':
         '▼  MOVE DOWN',
-    'Monter la catégorie choisie':
-        'Move the chosen category up',
     '▲  MONTER':
         '▲  MOVE UP',
     'Carré de couleur = changer la couleur  ·  ✎ = renommer  ·  ✕ = retirer\nOrdre : clic sur le nom puis MONTER / DESCENDRE, ou glisser par le nom':
         'Color square = change the color  ·  ✎ = rename  ·  ✕ = remove\nOrder: click the name then MOVE UP / MOVE DOWN, or drag it by the name',
-    'Case cochée = catégorie {0}\n':
-        'Ticked = category {0}\n',
+    'Descendre la catégorie choisie':
+        'Move the chosen category down',
+    'Monter la catégorie choisie':
+        'Move the chosen category up',
     'ses tâches restent, sans catégorie':
         'its tasks stay, without a category',
     'à la tâche':
@@ -4569,6 +4609,8 @@ TEXTES = {
         'Saved as .xlsx: {0}',
     'Enregistrement impossible : {0}\n\n(Le fichier est peut-être ouvert ?)':
         'Unable to save: {0}\n\n(Is the file open elsewhere?)',
+    "Tableur au modèle d'AGENDA.xlsx (*.xlsx)":
+        'Spreadsheet using the AGENDA.xlsx layout (*.xlsx)',
     'Agenda de COURRIER, tout est gardé (*.json)':
         'COURRIER calendar, everything is kept (*.json)',
     "« {0} » n'est pas un agenda (aucune feuille « 2026 », « 2027 »… avec un jour par ligne).\n\nL'ouvrir dans TABLEUR ?":
@@ -4699,14 +4741,12 @@ TEXTES = {
         'Bold (Ctrl+G)',
     'Couleur du texte des cases choisies':
         'Text color of the chosen cells',
-    'AUTOMATIQUE (NOIR)':
-        'AUTOMATIC (BLACK)',
+    'SANS COULEUR (NOIR)':
+        'NO COLOR (BLACK)',
     'TEXTE':
         'TEXT',
     'Couleur de fond des cases choisies':
         'Background color of the chosen cells',
-    'AUCUN REMPLISSAGE':
-        'NO FILL',
     'FOND':
         'FILL',
     'Rendre les cases choisies égales à une autre :\ncliquer sur « = », puis sur la case à recopier\n(« = » à nouveau pour annuler)':
@@ -4815,8 +4855,8 @@ TEXTES = {
         '\n\n(not in the CALENDAR yet)',
     'CACHE':
         'COVER',
-    'Choisir la couleur du cache, FLOU TOTAL ou FLOU TEXTE':
-        'Choose the cover color, FULL BLUR or TEXT BLUR',
+    'Choisir la couleur du cache, FLOU TOTAL ou FLOU TEXTE\nSANS COULEUR : découvrir les cases':
+        'Choose the cover color, FULL BLUR or TEXT BLUR\nNO COLOR: uncover the cells',
     "Cacher le contenu des cases sélectionnées :\nles recouvrir d'une couleur, ou les flouter\nFlèche ▾ : couleur, FLOU TOTAL ou FLOU TEXTE\nSur des cases déjà cachées ainsi : les découvrir\n(le contenu reste visible dans la barre de formule)":
         'Hide the contents of the selected cells:\ncover them with a color, or blur them\nArrow ▾: color, FULL BLUR or TEXT BLUR\nOn cells already hidden this way: uncover them\n(the contents stay visible in the formula bar)',
     'Choisir la couleur':
@@ -4925,8 +4965,8 @@ TEXTES = {
         'Edit the task…',
     "\n(aussi : double-clic sur l'onglet)":
         '\n(also: double-click the tab)',
-    ', rangement A → Z':
-        ', A → Z sorting',
+    ', tri alphabétique, achats courses':
+        ', alphabetical sorting, shopping list',
     ' : catégories, son proposé':
         ': categories, suggested sound',
     "Descendre {0} sélectionnée d'un cran":
@@ -4937,16 +4977,16 @@ TEXTES = {
         'Delete the selected {0} (also: Del key or right-click)',
     'Nouvelle {0}':
         'New {0}',
-    'Modifier {0} sélectionnée (aussi : double-clic ou clic droit)':
-        'Edit the selected {0} (also: double-click or right-click)',
     'MODIF.':
         'EDIT',
+    'Modifier {0} sélectionnée (aussi : double-clic ou clic droit)':
+        'Edit the selected {0} (also: double-click or right-click)',
     '\n(aussi : double-clic sur le bouton ':
         '\n(also: double-click the button ',
     'RÉGLAGES TÂCHES : catégories, son proposé':
         'TASKS SETTINGS: categories, suggested sound',
-    'RÉGLAGES NOTES : catégories, son proposé, rangement A → Z':
-        'NOTES SETTINGS: categories, suggested sound, A → Z sorting',
+    'RÉGLAGES NOTES : catégories, son proposé, tri alphabétique, achats courses':
+        'NOTES SETTINGS: categories, suggested sound, alphabetical sorting, shopping list',
     'RÉGLAGES':
         'SETTINGS',
     'LMMJVSD':
@@ -5101,6 +5141,8 @@ TEXTES = {
         'TEXT BLUR',
     'FLOU TOTAL':
         'FULL BLUR',
+    'SANS COULEUR':
+        'NO COLOR',
     '{0} à {1}':
         '{0} to {1}',
     '✓   Notes sauvegardées':
@@ -5111,22 +5153,28 @@ TEXTES = {
         'Note changed.',
     'Entrez un titre ou un texte pour la note.':
         'Enter a title or a text for the note.',
-    'Nouvelle note :':
-        'New note:',
+    'Nouvelle note':
+        'New note',
     'Modifiée le %d/%m/%Y à %H:%M':
         'Edited on %d/%m/%Y at %H:%M',
-    'Modifier la note sélectionnée :':
-        'Edit the selected note:',
+    'Modifier la note':
+        'Edit the note',
+    'Enregistrement impossible.':
+        'Could not save.',
     'Vide le formulaire sans rien enregistrer':
         'Clears the form without saving anything',
+    'Choisir les produits de la liste et leurs couleurs':
+        'Choose the products on the list and their colors',
+    'LISTE DES COURSES':
+        'SHOPPING LIST',
     'Texte de la note…':
         'Note text…',
-    'Titre (facultatif : sinon, la première ligne du texte)':
-        'Title (optional: otherwise, the first line of the text)',
     'Son du rappel de cette note':
         'Reminder sound for this note',
-    "Décocher pour être prévenu à la date et à l'heure choisies":
-        'Untick to be warned at the chosen date and time',
+    "Cocher pour être prévenu à la date et à l'heure choisies":
+        'Tick to be warned at the chosen date and time',
+    'Titre (facultatif : sinon, la première ligne du texte)':
+        'Title (optional: otherwise, the first line of the text)',
     '  Supprimer la note sélectionnée  ':
         '  Delete the selected note  ',
     '(note vide)':

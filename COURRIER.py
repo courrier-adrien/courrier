@@ -783,7 +783,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-19 10h45"
+VERSION_BUILD = "2026-12-20 02h40"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -5641,6 +5641,10 @@ def synchro_categories(genre, avant_pc, avant_tel, resultat, cats_tel, ecrire):
     toutes = _base_categories()
     base = toutes.get(genre) if isinstance(toutes.get(genre), dict) else None
     cats_pc, cats_tel = charger_categories(genre), _normaliser_categories(cats_tel)
+    if base and base.get("liste") and not {e["id"] for e in base["liste"]} & {e["id"] for e in cats_tel}:
+        # [CATEGORIES-REINSTALLE] 19/12/2026 (demandé) : le téléphone n'a plus aucune des catégories communes
+        # (neuf ou réinstallé) : rien n'est pris pour une suppression, le PC garde et renvoie les siennes
+        base = None
     liste = fusionner_listes_categories(cats_pc, cats_tel, base.get("liste") if base else None)
     ids = {e["id"] for e in liste}
     elts = base.get("elements") if base and isinstance(base.get("elements"), dict) else None
@@ -5673,6 +5677,66 @@ def synchro_categories(genre, avant_pc, avant_tel, resultat, cats_tel, ecrire):
             json.dump(toutes, f, ensure_ascii=False)
         os.replace(FICHIER_CATEGORIES_SYNCHRO + ".tmp", FICHIER_CATEGORIES_SYNCHRO)
     return liste, venus, partis
+
+def module_notes():
+    """notes_ag, ou None (version sans AGENDA)."""
+    if not module_local_present("notes_ag"):
+        return None
+    import notes_ag
+    return notes_ag
+
+def synchro_courses(notes_pc, notes_tel, notes, sup, tel, ecrire):
+    """[COURSES-SYNCHRO] 19/12/2026 (demandé) : la liste des courses. La note elle-même est dans « notes » ;
+    ici, ses produits et leurs couleurs, réglables des deux côtés, fusionnés comme les catégories.
+    tel : {"note": id ou null, "produits": [{"id", "bg", "nom"}]} (téléphone qui connaît la liste).
+    notes (déjà fusionnées) et sup sont corrigés sur place : un produit renommé ou retiré d'un côté l'est
+    aussi dans le texte. Rend ({"note", "produits"}, venus, partis)."""
+    notes_ag = module_notes()
+    pc = notes_ag.lire_courses(DOSSIER_APP)
+    prod_pc, recus = _normaliser_categories(pc["produits"]), _normaliser_categories(tel.get("produits"))
+    prod_tel = [dict(p, nom=" ".join(p["nom"].split())) for p in recus
+                if p["nom"].strip() and re.fullmatch(r"#[0-9A-F]{6}", p["bg"])]
+    toutes = _base_categories()
+    # téléphone neuf, réinstallé ou qui a fait sa propre liste : rien n'est pris pour une suppression
+    base = toutes.get("courses") if isinstance(toutes.get("courses"), list) and pc["note"] and tel.get("note") == pc["note"] else None
+    produits, noms = [], set()
+    for p in fusionner_listes_categories(prod_pc, prod_tel, base):
+        if p["nom"].casefold() not in noms:      # même nom créé des deux côtés : un seul
+            noms.add(p["nom"].casefold())
+            produits.append(p)
+    ids = {p["id"] for p in produits}
+    anciens = [p for p in prod_pc + prod_tel if p["id"] in ids or p["nom"].casefold() not in noms]
+    par_id = {n["id"]: n for n in notes}
+    n_pc, n_tel = pc["note"], str(tel.get("note") or "") or None
+    nid = next((i for i in (n_pc, n_tel) if i in par_id), None)
+    venus, partis = int(produits != prod_pc or nid != n_pc), int(produits != recus or nid != n_tel)
+    maintenant = datetime.datetime.now().isoformat(timespec="seconds")
+    if nid:
+        def _texte(liste, i):
+            return next((n.get("texte") for n in liste if isinstance(n, dict) and i and n.get("id") == i), "") or ""
+        note = par_id[nid]
+        # un produit que l'autre côté ne connaît pas encore : sa ligne vient du côté qui l'a créé
+        dans = (notes_ag.produits_du_texte(note.get("texte"), anciens + produits)
+                | (notes_ag.produits_du_texte(_texte(notes_tel, n_tel), prod_tel) - {p["id"] for p in prod_pc})
+                | (notes_ag.produits_du_texte(_texte(notes_pc, n_pc), prod_pc) - {p["id"] for p in prod_tel}))
+        texte = notes_ag.texte_courses(note.get("texte"), anciens, produits, dans)
+        if texte != (note.get("texte") or ""):
+            note.update(texte=texte, modifie=maintenant)
+            venus, partis = venus + 1, partis + 1
+        if n_tel in par_id and n_tel != nid and not notes_ag.texte_courses(
+                par_id[n_tel].get("texte"), anciens + produits, [], set()).strip():
+            # deux listes faites chacune de son côté : celle du PC reste (l'autre seulement si elle a du texte en plus)
+            notes.remove(par_id[n_tel])
+            sup[n_tel] = maintenant
+            venus, partis = venus + 1, partis + 1
+    if ecrire:
+        if produits != prod_pc or nid != n_pc:
+            notes_ag.ecrire_fichier_courses(DOSSIER_APP, nid, produits)
+        toutes["courses"] = produits
+        with open(FICHIER_CATEGORIES_SYNCHRO + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(toutes, f, ensure_ascii=False)
+        os.replace(FICHIER_CATEGORIES_SYNCHRO + ".tmp", FICHIER_CATEGORIES_SYNCHRO)
+    return {"note": nid, "produits": produits}, venus, partis
 
 def parser_mailto(uri):
     """Découpe un lien mailto: (RFC 6068) en ses composantes utiles
@@ -8206,6 +8270,9 @@ def _traiter_synchro_notes(d, secret):
     nonce, tel = lu
     notes_tel = tel.get("notes") if isinstance(tel.get("notes"), list) else []
     sup_tel = tel.get("supprimes") if isinstance(tel.get("supprimes"), dict) else {}
+    avec_courses = isinstance(tel.get("courses"), dict) and module_notes() is not None     # [COURSES-SYNCHRO]
+    if avec_courses:
+        module_notes().convertir_courses(DOSSIER_APP)
     pc, sup_pc, ordre_pc = charger_notes_synchro()
     rappels_tel = bool(tel.get("rappels"))      # [NOTES-RAPPELS-SYNCHRO]
     notes, sup, ordre, venus, partis = fusionner_notes(pc, sup_pc, ordre_pc, notes_tel, sup_tel, tel.get("ordre_modifie"),
@@ -8213,6 +8280,10 @@ def _traiter_synchro_notes(d, secret):
     liste_cats = None
     if isinstance(tel.get("categories"), list):      # [CATEGORIES-SYNCHRO] téléphone 1.35 et après
         liste_cats, v, p = synchro_categories("notes", pc, notes_tel, notes, tel["categories"], ecrire=True)
+        venus, partis = venus + v, partis + p
+    courses = None
+    if avec_courses:
+        courses, v, p = synchro_courses(pc, notes_tel, notes, sup, tel["courses"], ecrire=True)
         venus, partis = venus + v, partis + p
     sauvegarder_notes_synchro(notes, sup, ordre, ecrire_notes=bool(venus))
     if rappels_tel:
@@ -8223,6 +8294,8 @@ def _traiter_synchro_notes(d, secret):
     notes_rendues = {"notes": notes, "supprimes": sup, "ordre_modifie": ordre, "rappels": rappels_tel}
     if liste_cats is not None:
         notes_rendues["categories"] = liste_cats
+    if courses is not None:
+        notes_rendues["courses"] = courses
     return _reponse_scellee(secret, nonce, {"notes": notes_rendues, "venus": venus, "partis": partis})
 
 # [AGENDA-SYNCHRO] 15/12/2026 (demandé) : AGENDA du téléphone ↔ agenda principal (AGENDAS\AGENDA.json).
@@ -8616,6 +8689,9 @@ def _apercu_synchro(cle, tel):
             bool(tel.get("rappels")), charger_base_rappels_notes())
         if isinstance(tel.get("categories"), list):     # [CATEGORIES-SYNCHRO] à blanc
             _l, v, p = synchro_categories("notes", pc, notes_tel, _n2, tel["categories"], ecrire=False)
+            venus, partis = venus + v, partis + p
+        if isinstance(tel.get("courses"), dict) and module_notes() is not None:     # [COURSES-SYNCHRO] à blanc
+            _c, v, p = synchro_courses(pc, notes_tel, _n2, _s, tel["courses"], ecrire=False)
             venus, partis = venus + v, partis + p
         return venus, partis
     if cle == "macros":
@@ -26486,18 +26562,18 @@ class DialogueAgenda(QDialog):
         ligne_separation.setFrameShape(QFrame.Shape.HLine)
         ligne_separation.setStyleSheet("background-color: #5a5a5a;")
         layout.addWidget(ligne_separation)
+        self._partie_liste = (self.liste, btn_supprimer, ligne_separation)   # [MODIFICATION-SEULE]
 
-        # [TACHES-SANS-RAPPEL] 15/12/2026 (demandé) : tâche notée, jamais signalée ;
-        # case au-dessus de « Rappel : » (ancien « Nouveau rappel : »)
-        self._case_sans_rappel = QCheckBox(_T('Aucun rappel'))
-        self._case_sans_rappel.setToolTip(_T("La tâche reste dans la liste et dans l'agenda,\nsans fenêtre ni son à l'heure prévue"
-))
-        layout.addWidget(self._case_sans_rappel)
-
-        self.lbl_mode = QLabel(_T('Rappel :'))
-        layout.addWidget(self.lbl_mode)
+        # [TACHES-ORDRE-ANDROID] 20/12/2026 (demandé) : même ordre que la fiche du téléphone :
+        # texte, date, catégorie, répétition, aucun rappel, son ; ENREGISTRER en haut à droite
+        self.champ_texte = QLineEdit()
+        self.champ_texte.setPlaceholderText(_T('Texte du rappel…'))
+        # returnPressed retiré le 18/08/2026 (même correctif — doublon avec
+        # btn_valider.setDefault(True)).
+        layout.addWidget(self.champ_texte)
 
         ligne_date_heure = QHBoxLayout()
+        ligne_date_heure.addWidget(QLabel(_T('Date :')))
         self.champ_date = QDateEdit()
         self.champ_date.setCalendarPopup(True)
         self.champ_date.setDate(QDate.currentDate())
@@ -26518,18 +26594,28 @@ class DialogueAgenda(QDialog):
         ligne_date_heure.addStretch(1)
         layout.addLayout(ligne_date_heure)
 
-        self.champ_texte = QLineEdit()
-        self.champ_texte.setPlaceholderText(_T('Texte du rappel…'))
-        # returnPressed retiré le 18/08/2026 (même correctif — doublon avec
-        # btn_valider.setDefault(True)).
-        layout.addWidget(self.champ_texte)
+        # [AGENDA-TACHES-CATEGORIES] 15/12/2026 (demandé) : catégories propres aux
+        # tâches, gérées dans la section CATÉGORIES à droite de la fenêtre, où la
+        # case cochée donne la catégorie de la tâche (plus de liste ici) ;
+        # rien d'affiché dans un COURRIER sans AGENDA
+        self._module_ag, self._palette_ag = _categories_taches()
+        # [REGLAGES-TACHES-NOTES] 18/12/2026 (demandé) : « Catégorie : [liste] ⚙ » ici ; les
+        # catégories se règlent dans RÉGLAGES TÂCHES (plus de section CATÉGORIES à droite)
+        if self._module_ag is not None and hasattr(self._module_ag, "ChoixCategorie"):
+            self._section_categories = self._module_ag.ChoixCategorie(
+                DOSSIER_APP, STYLE_BOUTON, STYLE_BOUTON_JAUNE, STYLE_SCROLLBAR)
+            self._section_categories.change.connect(self._categories_changees)
+            ligne_categorie = QHBoxLayout()
+            ligne_categorie.addWidget(self._section_categories)
+            ligne_categorie.addStretch(1)
+            layout.addLayout(ligne_categorie)
 
-        # Périodicité (13/08/2026, demandé) : un rappel récurrent se
-        # réarme automatiquement à la prochaine échéance dès qu'il se
+        # Répétition (13/08/2026, demandé ; « Périodicité » jusqu'au 20/12/2026) : un
+        # rappel récurrent se réarme automatiquement à la prochaine échéance dès qu'il se
         # déclenche, au lieu de rester figé "signalé" indéfiniment (voir
         # _verifier_rappels_agenda et prochaine_occurrence).
         ligne_periodicite = QHBoxLayout()
-        ligne_periodicite.addWidget(QLabel(_T('Périodicité :')))
+        ligne_periodicite.addWidget(QLabel(_T('Répétition :')))
         self.combo_periodicite = QComboBox()
         for libelle, cle in [
             (_T('Aucune (une seule fois)'), "aucune"),
@@ -26540,24 +26626,23 @@ class DialogueAgenda(QDialog):
         ]:
             self.combo_periodicite.addItem(libelle, cle)
         ligne_periodicite.addWidget(self.combo_periodicite)
-        # [AGENDA-TACHES-CATEGORIES] 15/12/2026 (demandé) : catégories propres aux
-        # tâches, gérées dans la section CATÉGORIES à droite de la fenêtre, où la
-        # case cochée donne la catégorie de la tâche (plus de liste ici) ;
-        # rien d'affiché dans un COURRIER sans AGENDA
-        self._module_ag, self._palette_ag = _categories_taches()
-        # [REGLAGES-TACHES-NOTES] 18/12/2026 (demandé) : « Catégorie : [liste] ⚙ » ici ; les
-        # catégories se règlent dans RÉGLAGES TÂCHES (plus de section CATÉGORIES à droite)
-        if self._module_ag is not None and hasattr(self._module_ag, "ChoixCategorie"):
-            ligne_periodicite.addSpacing(12)
-            self._section_categories = self._module_ag.ChoixCategorie(
-                DOSSIER_APP, STYLE_BOUTON, STYLE_BOUTON_JAUNE, STYLE_SCROLLBAR)
-            self._section_categories.change.connect(self._categories_changees)
-            ligne_periodicite.addWidget(self._section_categories)
         ligne_periodicite.addStretch(1)
         layout.addLayout(ligne_periodicite)
 
+        # [TACHES-SANS-RAPPEL] 15/12/2026 (demandé) : tâche notée, jamais signalée
+        # [CASE-RAPPEL] 20/12/2026 (demandé) : « Rappel » au lieu de « Aucun rappel » ;
+        # décochée, le son de rappel est caché (la date reste : une tâche en a toujours une)
+        self._case_rappel = QCheckBox(_T('Rappel'))
+        self._case_rappel.setToolTip(_T("Décochée : la tâche reste dans la liste et dans l'agenda,\nsans fenêtre ni son à l'heure prévue"
+))
+        self._case_rappel.setChecked(True)
+        layout.addWidget(self._case_rappel)
+
         # Son de notification agenda
-        ligne_son = QHBoxLayout()
+        self._bloc_son = QWidget()
+        ligne_son = QHBoxLayout(self._bloc_son)
+        ligne_son.setContentsMargins(0, 0, 0, 0)
+        self._case_rappel.toggled.connect(self._bloc_son.setVisible)     # [CASE-RAPPEL]
         # [AGENDA-SON-PAR-RAPPEL] 16/12/2026 (demandé) : le son est celui de la tâche du
         # formulaire. Ancien réglage commun recopié une fois dans les tâches déjà là ;
         # son_agenda.json ne garde plus que le dernier fichier choisi
@@ -26599,15 +26684,22 @@ class DialogueAgenda(QDialog):
                     pass
         btn_son_lire.clicked.connect(_lire_son)
         ligne_son.addWidget(btn_son_lire)
-        layout.addLayout(ligne_son)
-        self._case_son.clicked.connect(self._son_change)         # [AGENDA-SON-PAR-RAPPEL]
+        layout.addWidget(self._bloc_son)
+        self._case_son.clicked.connect(self._son_change)        # [AGENDA-SON-PAR-RAPPEL]
         self._champ_son.editingFinished.connect(self._son_change)
 
         ligne_btns = QHBoxLayout()
-        self.btn_valider = QPushButton(_T('  Ajouter  '))
-        self.btn_valider.setStyleSheet(STYLE_BOUTON)
+        # [TACHES-ORDRE-ANDROID] remplace Ajouter / Modifier, en bas auparavant
+        self.lbl_mode = QLabel(_T('Nouvelle tâche'))
+        self.lbl_mode.setStyleSheet("font-size: 13px; font-weight: bold;")
+        self.btn_valider = QPushButton(_T('  Enregistrer  '))
+        self.btn_valider.setStyleSheet(STYLE_BOUTON_JAUNE)
         self.btn_valider.setDefault(True)
-        self.btn_valider.clicked.connect(self._valider_rappel)
+        self.btn_valider.clicked.connect(self._clic_enregistrer)
+        ligne_haut = QHBoxLayout()
+        ligne_haut.addWidget(self.lbl_mode, 1)
+        ligne_haut.addWidget(self.btn_valider)
+        cadre.insertLayout(0, ligne_haut)
         btn_annuler_edit = QPushButton(_T('  Annuler modification  '))
         btn_annuler_edit.setStyleSheet(STYLE_BOUTON)
         btn_annuler_edit.clicked.connect(self._annuler_edition)
@@ -26619,34 +26711,62 @@ class DialogueAgenda(QDialog):
         btn_synchro_tel.setStyleSheet(STYLE_BOUTON)
         btn_synchro_tel.clicked.connect(self._synchro_android_todo)
         ligne_btns.addWidget(btn_synchro_tel)   # 18/11/2026 (demandé) : Synchro tout à gauche
-        ligne_btns.addWidget(self.btn_valider)
         ligne_btns.addWidget(btn_annuler_edit)
+        ligne_btns.addWidget(btn_fermer)        # 20/12/2026 (demandé) : à droite d'Annuler
         # 15/12/2026 (demandé) : pas de ressort, les boutons s'étirent sur toute la ligne
         layout.addLayout(ligne_btns)
 
-        # 15/12/2026 (demandé) : Fermer en bas à droite de la fenêtre, sous
-        # + NOUVELLE CATÉGORIE, elle-même à la hauteur de la ligne Synchro / Ajouter
         self.lbl_statut = QLabel("")
-        ligne_fermer = QHBoxLayout()
-        ligne_fermer.addWidget(self.lbl_statut, 1)
-        ligne_fermer.addWidget(btn_fermer)
-        cadre.addLayout(ligne_fermer)
+        cadre.addWidget(self.lbl_statut)
+        self._vide_bas = QSpacerItem(0, 0, QSizePolicy.Policy.Minimum, QSizePolicy.Policy.Minimum)
+        layout.addItem(self._vide_bas)
 
-
-        self._ecrit = False              # [ENREGISTREMENT-AUTO] quelque chose a été enregistré
+        self._ecrit = False             # [ENREGISTREMENT-AUTO] quelque chose a été enregistré
         self._fermeture_prete = False
         self._origine = self._formulaire()
         self._charger_liste()
+        # [CASE-RAPPEL] différé : après la mise en page de la ligne montrée ou cachée
+        self._case_rappel.toggled.connect(
+            lambda _on: QTimer.singleShot(0, self, self._ajuster_hauteur) if self.liste.isHidden() else None)
 
     # ── [ENREGISTREMENT-AUTO] 16/12/2026 (demandé) : comme NOTES et l'AGENDA, la saisie en
     # cours est enregistrée sans rien demander (fermeture, autre tâche choisie), et un grand
     # message « ✓ Tâches sauvegardées » le signale à la fermeture ──
     DUREE_MESSAGE_SAUVEGARDE_MS = 2500
 
+    def _clic_enregistrer(self):
+        """Tâche ouverte seule depuis l'AGENDA : enregistrée puis fermée, comme sur le
+        téléphone ; avec la liste : enregistrée, formulaire prêt pour la suivante."""
+        if self.liste.isHidden() and self._id_en_cours_edition:
+            self.close()                 # → done() : enregistre, ou reste si c'est impossible
+        else:
+            self._valider_rappel()
+
+    def montrer_liste(self, oui):
+        """[MODIFICATION-SEULE] 20/12/2026 (demandé) : tâche ouverte depuis l'AGENDA
+        (double-clic, MODIF.) = ni la liste ni « Supprimer », le formulaire seul."""
+        if oui != self.liste.isHidden():
+            return                       # déjà dans cet état
+        for w in self._partie_liste:
+            w.setVisible(oui)
+        # sans la liste, c'est le bas qui prend la place en trop (fenêtre agrandie)
+        self._vide_bas.changeSize(0, 0, QSizePolicy.Policy.Minimum,
+                                  QSizePolicy.Policy.Minimum if oui else QSizePolicy.Policy.Expanding)
+        self._ajuster_hauteur()
+
+    def _ajuster_hauteur(self, *_):
+        """Sans la liste, la fenêtre a juste la hauteur du formulaire (suit la case Rappel)."""
+        oui = not self.liste.isHidden()
+        self.setMinimumHeight(520 if oui else 0)
+        self.layout().invalidate()
+        self.layout().activate()
+        if not self.isMaximized():
+            self.resize(self.width(), max(520, self.sizeHint().height()) if oui else self.sizeHint().height())
+
     def _formulaire(self):
         return (self.champ_texte.text().strip(), self.champ_date.date().toString("yyyy-MM-dd"),
                 self.combo_heure.text().strip(), self.combo_periodicite.currentData(),
-                self._case_sans_rappel.isChecked(),
+                not self._case_rappel.isChecked(),
                 self._section_categories.choisie() if self._section_categories is not None else None)
 
     def _enregistrer_en_cours(self):
@@ -26851,10 +26971,9 @@ class DialogueAgenda(QDialog):
         self.combo_periodicite.setCurrentIndex(max(idx, 0))
         if self._section_categories is not None:   # [AGENDA-TACHES-CATEGORIES]
             self._section_categories.choisir(r.get("categorie"))
-        self._case_sans_rappel.setChecked(bool(r.get("sans_rappel")))   # [TACHES-SANS-RAPPEL]
+        self._case_rappel.setChecked(not r.get("sans_rappel"))          # [TACHES-SANS-RAPPEL]
         self._poser_son(son_de_tache(r))                                # [AGENDA-SON-PAR-RAPPEL]
-        self.lbl_mode.setText(_T('Modifier le rappel sélectionné :'))
-        self.btn_valider.setText(_T('  Modifier  '))
+        self.lbl_mode.setText(_T('Modifier la tâche'))
         self.lbl_statut.setText("")
         self._origine = self._formulaire()         # [ENREGISTREMENT-AUTO]
 
@@ -26864,10 +26983,9 @@ class DialogueAgenda(QDialog):
         self.combo_periodicite.setCurrentIndex(0)
         if self._section_categories is not None:   # [AGENDA-TACHES-CATEGORIES]
             self._section_categories.choisir(None)
-        self._case_sans_rappel.setChecked(False)   # [TACHES-SANS-RAPPEL]
+        self._case_rappel.setChecked(True)         # [TACHES-SANS-RAPPEL]
         self._poser_son("")                        # [AGENDA-SON-PAR-RAPPEL]
-        self.lbl_mode.setText(_T('Rappel :'))
-        self.btn_valider.setText(_T('  Ajouter  '))
+        self.lbl_mode.setText(_T('Nouvelle tâche'))
         self.lbl_statut.setText("")
         self.liste.clearSelection()
 
@@ -26913,7 +27031,7 @@ class DialogueAgenda(QDialog):
                         r["vu"] = False  # idem pour le marquage "vu" (14/08/2026)
                     # [TACHES-SANS-RAPPEL] déjà « signalée » et « vue » : le téléphone,
                     # qui ne connaît pas cette case, ne la signale pas non plus
-                    r["sans_rappel"] = self._case_sans_rappel.isChecked()
+                    r["sans_rappel"] = not self._case_rappel.isChecked()
                     if r["sans_rappel"]:
                         r["declenche"] = r["vu"] = True
                     r["modifie"] = maintenant_ms()  # synchro avec le téléphone (16/11/2026)
@@ -26933,7 +27051,7 @@ class DialogueAgenda(QDialog):
             })
             if self._section_categories is not None:           # [AGENDA-TACHES-CATEGORIES]
                 rappels[-1]["categorie"] = self._section_categories.choisie()
-            if self._case_sans_rappel.isChecked():             # [TACHES-SANS-RAPPEL]
+            if not self._case_rappel.isChecked():              # [TACHES-SANS-RAPPEL]
                 rappels[-1].update(sans_rappel=True, declenche=True, vu=True)
             self.lbl_statut.setStyleSheet("color: #80c080;")
             self.lbl_statut.setText(_T('Rappel ajouté.'))
@@ -33825,6 +33943,51 @@ class DialogueTraductionLecture(QDialog):
         self.accept()
 
 
+# [SANS-COULEUR] 19/12/2026 (demandé) : « Sans couleur » dans les choix de couleur du texte.
+# La sélection est d'abord mise dans une couleur repère, puis cette couleur est retirée : le texte
+# reprend celle du mail, sans rien imposer au destinataire. Sans sélection : couleur par défaut
+# pour la suite de la frappe.
+JS_SANS_COULEUR = """(function() {
+  var z = document.getElementById('zone-edition');
+  if (!z) return;
+  z.focus();
+  var defaut = getComputedStyle(z).color, s = window.getSelection();
+  if (!s.rangeCount || s.isCollapsed) { document.execCommand('foreColor', false, defaut); return; }
+  document.execCommand('styleWithCSS', false, false);
+  document.execCommand('foreColor', false, '#010203');
+  var marques = Array.prototype.filter.call(z.querySelectorAll('[color],[style]'), function(e) {
+    return (e.getAttribute('color') || '').toLowerCase() === '#010203' || e.style.color === 'rgb(1, 2, 3)';
+  });
+  marques.forEach(function(e) {
+    e.removeAttribute('color');
+    e.style.removeProperty('color');
+    if (!e.getAttribute('style')) e.removeAttribute('style');
+    if (getComputedStyle(e).color !== defaut) e.style.color = defaut;
+  });
+})();"""
+
+def demander_couleur(parent, depart=None):
+    """Fenêtre de choix d'une couleur avec un bouton « Sans couleur ». Rend « #rrggbb », « » (sans
+    couleur) ou None (annulé)."""
+    from PySide6.QtWidgets import QColorDialog, QDialogButtonBox
+    dlg = QColorDialog(depart or QColor("white"), parent)
+    dlg.setOption(QColorDialog.ColorDialogOption.DontUseNativeDialog, True)   # le bouton s'ajoute à celle de Qt
+    dlg.setStyleSheet("QDialog, QColorDialog { background-color: #f0f0f0; } QLabel { color: black; background: transparent; }"
+                      " QSpinBox, QLineEdit { background-color: white; color: black; }" + STYLE_BOUTON)
+    sans = []
+    btn = QPushButton(_T('Sans couleur'))
+    btn.setAutoDefault(False)
+    btn.clicked.connect(lambda: (sans.append(True), dlg.reject()))
+    boite = dlg.findChild(QDialogButtonBox)
+    if boite is not None:
+        boite.addButton(btn, QDialogButtonBox.ButtonRole.ActionRole)
+    else:
+        dlg.layout().addWidget(btn)
+    accepte = dlg.exec()
+    couleur = dlg.currentColor().name()
+    dlg.deleteLater()
+    return "" if sans else couleur if accepte else None
+
 def js_taille_police_px(px):
     """JavaScript qui applique une taille de police EXACTE en pixels dans
     l'éditeur 'zone-edition' (13/10/2026, demandé par l'utilisateur — les
@@ -35632,10 +35795,11 @@ class FenetreRedaction(QDialog):
             self.webview.page().runJavaScript(js_taille_police_px(px))
 
     def _choisir_couleur(self):
-        from PySide6.QtWidgets import QColorDialog
-        couleur = QColorDialog.getColor(parent=self)
-        if couleur.isValid():
-            self._executer_commande_editeur("foreColor", couleur.name())
+        couleur = demander_couleur(self)
+        if couleur:
+            self._executer_commande_editeur("foreColor", couleur)
+        elif couleur == "" and self._chargement_termine:      # [SANS-COULEUR]
+            self.webview.page().runJavaScript(JS_SANS_COULEUR)
 
     def executer_macro(self, macro_id):
         """Insère le contenu d'une macro (définie dans macros.json) dans le
@@ -37398,12 +37562,12 @@ class GestionnaireMacros(QDialog):
             self.btns_forme[cle] = b
         self._couleur_etape = ""
         self.btn_couleur_etape = QPushButton(_T(' Couleur '))
-        self.btn_couleur_etape.setToolTip(_T('Clic : choisir la couleur du texte\n« × » à côté : revenir à la couleur par défaut'
+        self.btn_couleur_etape.setToolTip(_T('Clic : choisir la couleur du texte\n« × » à côté : sans couleur'
 ))
         self.btn_couleur_etape.clicked.connect(self._choisir_couleur_etape)
         barre_forme.addWidget(self.btn_couleur_etape)
         btn_sans_couleur = QPushButton(" × ")
-        btn_sans_couleur.setToolTip(_T('Couleur par défaut'))
+        btn_sans_couleur.setToolTip(_T('Sans couleur'))
         btn_sans_couleur.clicked.connect(lambda: self._fixer_couleur_etape(""))
         barre_forme.addWidget(btn_sans_couleur)
         colonne_droite.addWidget(conteneur_forme)
@@ -37644,11 +37808,10 @@ class GestionnaireMacros(QDialog):
             self._sur_modif_forme()
 
     def _choisir_couleur_etape(self):
-        from PySide6.QtWidgets import QColorDialog
         depart = QColor(self._couleur_etape) if self._couleur_etape else QColor("black")
-        couleur = QColorDialog.getColor(depart, self)
-        if couleur.isValid():
-            self._fixer_couleur_etape(couleur.name())
+        couleur = demander_couleur(self, depart)
+        if couleur is not None:
+            self._fixer_couleur_etape(couleur)
 
     def _sur_changement_etape(self, index):
         """Une étape texte sélectionnée : la barre de mise en forme affiche
@@ -38187,10 +38350,11 @@ class GestionnaireModeles(QDialog):
             self.webview.page().runJavaScript(js_taille_police_px(px))
 
     def _choisir_couleur(self):
-        from PySide6.QtWidgets import QColorDialog
-        couleur = QColorDialog.getColor(parent=self)
-        if couleur.isValid():
-            self._executer_commande_editeur("foreColor", couleur.name())
+        couleur = demander_couleur(self)
+        if couleur:
+            self._executer_commande_editeur("foreColor", couleur)
+        elif couleur == "" and self._chargement_termine:      # [SANS-COULEUR]
+            self.webview.page().runJavaScript(JS_SANS_COULEUR)
 
     def _inserer_curseur(self):
         if not self._chargement_termine:
@@ -39769,7 +39933,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.114")
+        self.setWindowTitle("COURRIER ADRIEN 1.115")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -45668,6 +45832,7 @@ if (typeof module === 'object') {
                 dlg.liste.setCurrentItem(it)
                 dlg.liste.scrollToItem(it)
                 dlg._charger_en_edition(it)
+                dlg.montrer_liste(False)          # [MODIFICATION-SEULE]
                 dlg.champ_texte.setFocus()
                 return
 
@@ -45723,6 +45888,10 @@ if (typeof module === 'object') {
                 if id_modifier and dlg._enregistrer_en_cours():     # [ENREGISTREMENT-AUTO]
                     dlg._charger_liste()
                     self._taches_charger_en_edition(dlg, id_modifier)
+                elif not id_modifier and dlg.liste.isHidden() and dlg._enregistrer_en_cours():
+                    # [MODIFICATION-SEULE] + : la fenêtre repasse en nouvelle tâche
+                    dlg._annuler_edition()
+                    dlg.montrer_liste(True)
                 return
         except RuntimeError:   # fenêtre déjà détruite côté Qt
             pass
@@ -46195,7 +46364,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel(_T('Version 1.114 du 19/12/2026 à 10h45'))
+        lbl_version = QLabel(_T('Version 1.115 du 20/12/2026 à 02h40'))
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
