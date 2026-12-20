@@ -783,7 +783,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-20 23h40"
+VERSION_BUILD = "2026-12-21 00h43"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -13333,20 +13333,37 @@ def _parser_csv_foxmail(chemin, encodage):
 # possible — seul le portable sert aux SMS. Une colonne "Téléphone" sans
 # précision est rangée en fixe. Un contact peut n'avoir qu'un numéro, sans
 # adresse mail.
-COLONNES_NOM = ("nom", "name")
+# [IMPORT-THUNDERBIRD] 21/12/2026 : export CSV de Thunderbird reconnu. Ses
+# en-têtes (lus dans Thunderbird 162, français et anglais, et anciennes
+# versions) n'étaient dans aucune liste : « Adresse e-mail principale » /
+# « Primary Email »… → « Aucun contact exploitable ». Le nom à afficher
+# passe avant « Nom », qui chez Thunderbird est le nom de famille.
+COLONNES_NOM = ("nom à afficher", "display name", "nom", "name")
+COLONNES_PRENOM_TB = ("prénom", "first name")
+COLONNES_NOM_FAMILLE_TB = ("nom de famille", "last name")
+COLONNES_SURNOM_TB = ("surnom", "nickname")
 COLONNES_EMAIL = ("email", "e-mail", "adresse courriel", "courriel",
-                  "adresse e-mail", "adresse email", "mail")
+                  "adresse e-mail", "adresse email", "mail",
+                  "adresse e-mail principale", "primary email",
+                  "première adresse électronique", "adresse électronique principale",
+                  "adresse électronique")
 # 2e adresse mail d'un contact (16/11/2026, demandé : certaines personnes en ont deux)
 COLONNES_EMAIL2 = ("email 2", "e-mail 2", "mail 2", "email2", "courriel 2", "adresse email 2",
-                   "adresse e-mail 2", "deuxième email", "deuxieme email", "autre email")
+                   "adresse e-mail 2", "deuxième email", "deuxieme email", "autre email",
+                   "adresse e-mail secondaire", "secondary email",
+                   "adresse électronique secondaire")
 COLONNES_DOSSIER = ("groupe", "group", "dossier", "catégorie", "categorie", "folder")
 COLONNES_PORTABLE = ("téléphone portable", "telephone portable", "portable",
                      "mobile", "téléphone mobile", "telephone mobile", "mobile phone",
                      "tél portable", "tel portable", "tél. portable",
-                     "tél mobile", "tel mobile", "tél. mobile")
+                     "tél mobile", "tel mobile", "tél. mobile", "mobile number")
 COLONNES_FIXE = ("téléphone fixe", "landline", "landline phone", "home phone", "telephone fixe", "fixe",
                  "tél fixe", "tel fixe", "tél. fixe",
-                 "téléphone", "telephone", "tél", "tel", "phone")
+                 "téléphone", "telephone", "tél", "tel", "phone",
+                 "tél. personnel", "home phone")
+# Thunderbird : téléphone du travail, en fixe s'il n'y a pas de personnel,
+# sinon en « autres téléphones » [IMPORT-THUNDERBIRD]
+COLONNES_TEL_TRAVAIL_TB = ("tél. professionnel", "work phone")
 # Champs ajoutés le 17/10/2026 (import des contacts du téléphone) : les
 # numéros au-delà d'un fixe et d'un portable, et les notes du contact
 COLONNES_AUTRES_TEL = ("autres téléphones", "other phones", "autres telephones", "autres numéros",
@@ -13391,8 +13408,19 @@ def _parser_csv_generique(chemin, encodage, separateur=","):
         idx_fixe = trouver_colonne(*COLONNES_FIXE)
         idx_autres = trouver_colonne(*COLONNES_AUTRES_TEL)
         idx_notes = trouver_colonne(*COLONNES_NOTES)
+        # [IMPORT-THUNDERBIRD]
+        idx_prenom = trouver_colonne(*COLONNES_PRENOM_TB)
+        idx_nom_famille = trouver_colonne(*COLONNES_NOM_FAMILLE_TB)
+        idx_surnom = trouver_colonne(*COLONNES_SURNOM_TB)
+        idx_travail = trouver_colonne(*COLONNES_TEL_TRAVAIL_TB)
+        if idx_prenom is not None and idx_nom_famille is None and "nom" in entete_normalise:
+            # Ancien Thunderbird : « Nom » = nom de famille, à côté de « Prénom »
+            idx_nom_famille = entete_normalise.index("nom")
+            if idx_nom == idx_nom_famille:
+                idx_nom = None
 
-        if idx_email is None and idx_portable is None and idx_fixe is None and idx_autres is None:
+        if (idx_email is None and idx_portable is None and idx_fixe is None
+                and idx_autres is None and idx_travail is None):
             return [], []
 
         def _champ(idx):
@@ -13405,6 +13433,12 @@ def _parser_csv_generique(chemin, encodage, separateur=","):
             portable = formater_numero_telephone(_champ(idx_portable).rstrip(";, "))
             fixe = formater_numero_telephone(_champ(idx_fixe).rstrip(";, "))
             autres = formater_autres_telephones(_champ(idx_autres))
+            travail = formater_numero_telephone(_champ(idx_travail).rstrip(";, "))
+            if travail and travail not in (fixe, portable):
+                if not fixe:
+                    fixe = travail
+                else:
+                    autres = " ; ".join(x for x in (autres, travail) if x)
             email2 = _champ(idx_email2)
             if "@" not in email:
                 email = ""
@@ -13413,6 +13447,9 @@ def _parser_csv_generique(chemin, encodage, separateur=","):
             if not email and not portable and not fixe and not autres:
                 continue
             nom = _champ(idx_nom)
+            if not nom:  # [IMPORT-THUNDERBIRD] nom à afficher vide
+                nom = " ".join(x for x in (_champ(idx_prenom), _champ(idx_nom_famille)) if x) \
+                      or _champ(idx_surnom)
             dossier = _champ(idx_dossier)
             contacts.append({"nom": nom, "email": email, "email2": email2, "dossier": dossier,
                              "fixe": fixe, "portable": portable,
@@ -20302,6 +20339,65 @@ def enregistrer_limite_dossier(adresse, dossier, valeur):
             json.dump(donnees, f, ensure_ascii=False, indent=1)
     except OSError as exc:
         print(f"[PURGE] limite non enregistrée : {exc}")
+
+
+# [CORBEILLE-PROTECTION] 20/12/2026, demandé après la perte d'un article
+# FFM : supprimé par erreur à 23:44 (compte MOTO), il a été effacé pour de
+# bon 4 minutes plus tard par la purge, qui garde les N mails les plus
+# récents PAR DATE DU MAIL — daté du 16/12, il était le 301e. Désormais un
+# mail entré dans la corbeille depuis moins de JOURS_PROTECTION_CORBEILLE
+# jours n'est jamais purgé, quelle que soit sa date. L'heure de suppression
+# n'existe pas en IMAP (la COPY garde l'INTERNALDATE d'origine), mais l'UID
+# dans la corbeille croît avec l'ordre d'arrivée, d'où qu'elle vienne
+# (COURRIER, téléphone, webmail) : à chaque chargement on note l'UID le plus
+# haut avec l'heure ; tout mail d'UID supérieur au repère d'il y a plus de
+# N jours est arrivé depuis moins de N jours, donc protégé. La corbeille
+# peut ainsi dépasser un moment la limite « Garder ».
+JOURS_PROTECTION_CORBEILLE = 7
+FICHIER_REPERES_CORBEILLE = os.path.join(DOSSIER_APP, "reperes_corbeille.json")
+
+
+def uid_seuil_protection_corbeille(adresse, dossier, uids):
+    """Note le plus haut UID actuel de cette corbeille et renvoie le seuil :
+    les mails d'UID strictement supérieur sont protégés de la purge. None si
+    les UID ne sont pas des nombres (rien de protégé, comme avant)."""
+    try:
+        uid_max = max(int(u) for u in uids)
+    except (TypeError, ValueError):
+        return None
+    maintenant = time.time()
+    cle = f"{adresse}|{dossier}"
+    try:
+        with open(FICHIER_REPERES_CORBEILLE, encoding="utf-8") as f:
+            donnees = json.load(f)
+    except (OSError, ValueError):
+        donnees = {}
+    reperes = [r for r in donnees.get(cle, [])
+               if isinstance(r, list) and len(r) == 2 and r[1] <= uid_max]
+    # (des repères au-dessus de l'UID max = UIDVALIDITY changée : oubliés)
+    if not reperes:
+        reperes.append([maintenant, uid_max])
+    elif reperes[-1][1] != uid_max:
+        if len(reperes) >= 2 and maintenant - reperes[-1][0] < 3600:
+            reperes[-1][1] = uid_max  # au plus un repère par heure
+        else:
+            reperes.append([maintenant, uid_max])
+    limite_temps = maintenant - JOURS_PROTECTION_CORBEILLE * 86400
+    anciens = [r for r in reperes if r[0] <= limite_temps]
+    # Pas encore de repère assez vieux (première fois) : on protège ce qui
+    # est arrivé depuis le premier repère connu
+    seuil = anciens[-1][1] if anciens else reperes[0][1]
+    # Ménage : garder le dernier repère assez vieux et tous les plus récents
+    if anciens:
+        reperes = reperes[len(anciens) - 1:]
+    reperes = reperes[-400:]
+    donnees[cle] = reperes
+    try:
+        _ecrire_fichier_atomique(FICHIER_REPERES_CORBEILLE,
+                                 json.dumps(donnees, ensure_ascii=False, indent=1))
+    except OSError as exc:
+        print(f"[CORBEILLE-PROTECTION] repère non enregistré : {exc}")
+    return seuil
 
 
 def _est_dossier_a_purger(dossier):
@@ -40009,7 +40105,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.117")
+        self.setWindowTitle("COURRIER ADRIEN 1.118")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -46461,7 +46557,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel(_T('Version 1.117 du 20/12/2026 à 23h40'))
+        lbl_version = QLabel(_T('Version 1.118 du 21/12/2026 à 00h43'))
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -49147,6 +49243,20 @@ if (typeof module === 'object') {
             # on garde les _limite premiers
             a_supprimer = [m["uid"] for m in messages_pour_purge[_limite:]]
             dossier_imap = self._nom_imap(self.dossier_actif)
+            # [CORBEILLE-PROTECTION] mails entrés depuis moins de N jours épargnés
+            if est_corbeille and self.compte_actif.get("protocole") != "graph":
+                _seuil = uid_seuil_protection_corbeille(
+                    self.compte_actif.get("adresse", ""), dossier_imap,
+                    [m.get("uid") for m in messages])
+                if _seuil is not None:
+                    _avant = len(a_supprimer)
+                    a_supprimer = [u for u in a_supprimer if int(u) <= _seuil]
+                    if _avant != len(a_supprimer):
+                        print(f"[CORBEILLE-PROTECTION] {dossier_imap} : "
+                              f"{_avant - len(a_supprimer)} mail(s) mis à la corbeille depuis "
+                              f"moins de {JOURS_PROTECTION_CORBEILLE} jours épargné(s)")
+                if not a_supprimer:
+                    return
             if not hasattr(self, '_purgeurs_en_cours'):
                 self._purgeurs_en_cours = []
             # Une purge déjà en cours sur ce dossier : ne pas en relancer une
