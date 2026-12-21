@@ -790,7 +790,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-21 11h44"
+VERSION_BUILD = "2026-12-21 12h15"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -40112,7 +40112,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.119")
+        self.setWindowTitle("COURRIER ADRIEN 1.120")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -41906,6 +41906,22 @@ class ClientMail(QMainWindow):
         btn_url_firefox.setStyleSheet(STYLE_BOUTON_BARRE_URL)
         btn_url_firefox.setToolTip(_T('Ouvrir cette page dans un navigateur (menu de choix)'))
         btn_url_firefox.clicked.connect(self._ouvrir_url_menu_navigateurs)
+        # [IMPRIMER-PAPIER] IMPRIMER et PDF aussi pour une page web (21/12/2026,
+        # demandé : le bandeau du mail, qui les porte, disparaît dans le
+        # navigateur intégré). Visibles comme TRADUIRE : pages http(s) seulement.
+        self.btn_imprimer_url = QPushButton(_T('IMPRIMER'))
+        self.btn_imprimer_url.setFixedHeight(22)
+        self.btn_imprimer_url.setStyleSheet(STYLE_BOUTON_BARRE_URL)
+        self.btn_imprimer_url.setToolTip(_T("Imprimer cette page sur l'imprimante par défaut"))
+        self.btn_imprimer_url.clicked.connect(lambda: self._imprimer_mail_papier(depuis_barre=True))
+        self.btn_imprimer_url.hide()
+        self.btn_pdf_url = QPushButton("PDF")
+        self.btn_pdf_url.setFixedHeight(22)
+        self.btn_pdf_url.setStyleSheet(STYLE_BOUTON_BARRE_URL)
+        self.btn_pdf_url.setToolTip(_T('Enregistrer cette page en PDF'))
+        self.btn_pdf_url.clicked.connect(
+            lambda: self._imprimer_mail_pdf(self.webview.page().title(), depuis_barre=True))
+        self.btn_pdf_url.hide()
         # Indicateur "page bloquée" (15/09/2026, demandé par l'utilisateur
         # suite à un lien Dell renvoyant la page "Access Denied" d'Akamai
         # dans le panneau de lecture) : certains sites (protégés par Akamai
@@ -41968,6 +41984,8 @@ class ClientMail(QMainWindow):
         self._btn_plein_url.clicked.connect(self._basculer_plein_ecran_site)
         layout_url.addWidget(self.btn_corps_url)
         layout_url.addWidget(btn_url_firefox)
+        layout_url.addWidget(self.btn_imprimer_url)
+        layout_url.addWidget(self.btn_pdf_url)
         layout_url.addWidget(self.btn_page_bloquee_url)
         layout_url.addStretch(1)
         # COPIER à gauche de l'adresse, sur la 2e ligne (30/11/2026, demandé)
@@ -46564,7 +46582,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel(_T('Version 1.119 du 21/12/2026 à 11h44'))
+        lbl_version = QLabel(_T('Version 1.120 du 21/12/2026 à 12h15'))
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -53755,22 +53773,25 @@ if (typeof module === 'object') {
             self._item_a_afficher = item
             self._afficher_message_selectionne_differe()
 
-    def _imprimer_mail_pdf(self, sujet=""):
+    def _imprimer_mail_pdf(self, sujet="", depuis_barre=False):
         """Imprime le mail actuellement affiché dans un fichier PDF, via le
         moteur d'impression de QtWebEngine (printToPdf) : on obtient le
         rendu exact du panneau de lecture, bandeau De/À/Date compris. La
         ligne de boutons du bandeau (COPIER, RECHARGER, PDF...) est masquée
-        à l'impression par la règle @media print injectée dans le bandeau."""
+        à l'impression par la règle @media print injectée dans le bandeau.
+        depuis_barre : bouton PDF de la barre du navigateur intégré, pour une
+        page web [IMPRIMER-PAPIER] ; le retour s'affiche alors sur ce bouton."""
         from PySide6.QtWidgets import QFileDialog
+        self._pdf_depuis_barre = depuis_barre
         nom = re.sub(r'[\\/:*?"<>|\r\n\t]+', ' ', (sujet or "").strip())
-        nom = re.sub(r'\s+', ' ', nom).strip(' .')[:120] or "mail"
+        nom = re.sub(r'\s+', ' ', nom).strip(' .')[:120] or ("page" if depuis_barre else "mail")
         dossier = getattr(self, '_dernier_dossier_pdf', None)
         if not dossier or not os.path.isdir(dossier):
             dossier = os.path.join(os.path.expanduser("~"), "Documents")
             if not os.path.isdir(dossier):
                 dossier = os.path.expanduser("~")
         chemin, _ = QFileDialog.getSaveFileName(
-            self, _T('Enregistrer le mail en PDF'),
+            self, _T('Enregistrer la page en PDF') if depuis_barre else _T('Enregistrer le mail en PDF'),
             os.path.join(dossier, nom + ".pdf"), _T('Fichiers PDF (*.pdf)')
         )
         if not chemin:
@@ -53786,7 +53807,9 @@ if (typeof module === 'object') {
 
     def _impression_pdf_terminee(self, chemin, succes):
         from PySide6.QtWidgets import QMessageBox
-        if succes:
+        if succes and getattr(self, '_pdf_depuis_barre', False):
+            self._retour_bouton_barre_url(self.btn_pdf_url, _T('✓ Enregistré'), "PDF")
+        elif succes:
             # Même retour visuel que COPIER : le bouton affiche "✓ Enregistré"
             # pendant 2 s (pas de barre d'état dans la fenêtre principale).
             self.webview.page().runJavaScript(
@@ -53798,10 +53821,19 @@ if (typeof module === 'object') {
             QMessageBox.warning(self, "PDF",
                                 _TF("Échec de l'impression en PDF :\n{0}", (chemin)))
 
-    def _imprimer_mail_papier(self):
+    def _retour_bouton_barre_url(self, bouton, texte, texte_final=None, duree=2000):
+        """[IMPRIMER-PAPIER] Retour visuel sur un bouton de la barre du
+        navigateur intégré : texte affiché, puis texte_final après duree ms."""
+        bouton.setText(texte)
+        if texte_final is not None:
+            QTimer.singleShot(duree, lambda: bouton.setText(texte_final))
+
+    def _imprimer_mail_papier(self, depuis_barre=False):
         """[IMPRIMER-PAPIER] Imprime le mail affiché sur l'imprimante par
         défaut de Windows, directement (pas de fenêtre de choix). Même rendu
-        que PDF : la ligne de boutons du bandeau est masquée par @media print."""
+        que PDF : la ligne de boutons du bandeau est masquée par @media print.
+        depuis_barre : bouton IMPRIMER de la barre du navigateur intégré (page
+        web) ; le retour s'affiche sur ce bouton, jamais dans la page du site."""
         from PySide6.QtWidgets import QMessageBox
         from PySide6.QtPrintSupport import QPrinter, QPrinterInfo
         if getattr(self, '_imprimante_en_cours', None) is not None:
@@ -53815,10 +53847,14 @@ if (typeof module === 'object') {
         imprimante.setDocName(_T('Mail'))
         print(f"[IMPRIMER-PAPIER] envoi vers {info.printerName()!r}")
         self._imprimante_en_cours = imprimante   # gardée en vie jusqu'à la fin
-        self.webview.page().runJavaScript(
-            _T("var b=document.getElementById('__btn_imprimer__');if(b){b.innerText='… Impression';}"
+        self._papier_depuis_barre = depuis_barre
+        if depuis_barre:
+            self._retour_bouton_barre_url(self.btn_imprimer_url, _T('… Impression'))
+        else:
+            self.webview.page().runJavaScript(
+                _T("var b=document.getElementById('__btn_imprimer__');if(b){b.innerText='… Impression';}"
 )
-        )
+            )
         if not getattr(self, '_signal_papier_connecte', False):
             self.webview.printFinished.connect(self._impression_papier_terminee)
             self._signal_papier_connecte = True
@@ -53830,7 +53866,14 @@ if (typeof module === 'object') {
         self._imprimante_en_cours = None
         nom = imprimante.printerName() if imprimante is not None else ""
         print(f"[IMPRIMER-PAPIER] fin : {'OK' if succes else 'ÉCHEC'} ({nom!r})")
-        if succes:
+        if getattr(self, '_papier_depuis_barre', False):
+            if succes:
+                self._retour_bouton_barre_url(self.btn_imprimer_url, _T('✓ Imprimé'), _T('IMPRIMER'))
+            else:
+                self._retour_bouton_barre_url(self.btn_imprimer_url, _T('IMPRIMER'))
+                QMessageBox.warning(self, _T('Imprimer'),
+                                    _TF("Échec de l'impression sur l'imprimante :\n{0}", (nom)))
+        elif succes:
             self.webview.page().runJavaScript(
                 _T("var b=document.getElementById('__btn_imprimer__');if(b){b.innerText='✓ Imprimé';setTimeout(function(){b.innerText='IMPRIMER';},2000);}"
 
@@ -57829,6 +57872,8 @@ if (typeof module === 'object') {
         self._bouton_traduction_web(None, _T('TRADUIRE'), None, "")
         self.btn_traduire_url.setVisible(url.startswith(("http://", "https://")))
         self.btn_partager_url.setVisible(url.startswith(("http://", "https://")))
+        self.btn_imprimer_url.setVisible(url.startswith(("http://", "https://")))
+        self.btn_pdf_url.setVisible(url.startswith(("http://", "https://")))
         if url and not url.startswith("file:///") and url != "about:blank":
             self.label_url.setText(f" {url}")
             self.label_url.setCursorPosition(0)

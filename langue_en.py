@@ -599,18 +599,28 @@ TEXTES = {
         "var b=document.getElementById('__btn_imprimer__');if(b){b.innerText='PRINT';}",
     "var b=document.getElementById('__btn_imprimer__');if(b){b.innerText='✓ Imprimé';setTimeout(function(){b.innerText='IMPRIMER';},2000);}":
         "var b=document.getElementById('__btn_imprimer__');if(b){b.innerText='✓ Printed';setTimeout(function(){b.innerText='IMPRIMER';},2000);}",
+    'IMPRIMER':
+        'PRINT',
+    '✓ Imprimé':
+        '✓ Printed',
     "var b=document.getElementById('__btn_imprimer__');if(b){b.innerText='… Impression';}":
         "var b=document.getElementById('__btn_imprimer__');if(b){b.innerText='… Printing';}",
+    '… Impression':
+        '… Printing',
     "Aucune imprimante par défaut n'est réglée dans Windows.":
         'No default printer is set in Windows.',
     "Échec de l'impression en PDF :\n{0}":
         'Printing to PDF failed:\n{0}',
     "var b=document.getElementById('__btn_pdf__');if(b){b.innerText='✓ Enregistré';setTimeout(function(){b.innerText='PDF';},2000);}":
         "var b=document.getElementById('__btn_pdf__');if(b){b.innerText='✓ Saved';setTimeout(function(){b.innerText='PDF';},2000);}",
+    '✓ Enregistré':
+        '✓ Saved',
     'Fichiers PDF (*.pdf)':
         'PDF files (*.pdf)',
     'Enregistrer le mail en PDF':
         'Save the email as PDF',
+    'Enregistrer la page en PDF':
+        'Save the page as PDF',
     "La réponse « {0} » n'est pas partie :\n{1}":
         'The reply “{0}” was not sent:\n{1}',
     "Envoyer « {0} » à l'organisateur ?\n\n{1}":
@@ -907,8 +917,8 @@ TEXTES = {
         'Copyright Adrien.\nadrienmel@gmail.com\n\nDistributed under the PolyForm Noncommercial License 1.0.0.\nFull text: https://polyformproject.org/licenses/noncommercial/1.0.0\n\nYou may freely read, use, modify and redistribute this software for any NONcommercial purpose (personal, educational, non-profit, governmental...). All commercial use is reserved to the author.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nThird-party software: the PHONE button uses scrcpy (Apache 2.0), FFmpeg and libusb (LGPL 2.1), SDL (zlib) and adb (Android), redistributed unmodified under their own licenses, which are not covered by the COURRIER license. Details: LICENCES_TIERS.txt file in the scrcpy folder.',
     'Client mail multi-comptes IMAP et POP':
         'Multi-account IMAP and POP mail client',
-    'Version 1.119 du 21/12/2026 à 11h44':
-        'Version 1.119 of 21/12/2026 at 11h44',
+    'Version 1.120 du 21/12/2026 à 12h15':
+        'Version 1.120 of 21/12/2026 at 12h15',
     'À PROPOS':
         'ABOUT',
     "Mode d'emploi introuvable :\n{0}":
@@ -1067,6 +1077,10 @@ TEXTES = {
         'This site refused the built-in reading pane (Akamai error page detected) — click to open it in the Windows default browser.',
     '  ⚠ PAGE BLOQUÉE — OUVRIR EN EXTERNE  ':
         '  ⚠ PAGE BLOCKED — OPEN EXTERNALLY  ',
+    'Enregistrer cette page en PDF':
+        'Save this page as PDF',
+    "Imprimer cette page sur l'imprimante par défaut":
+        'Print this page on the default printer',
     'Ouvrir cette page dans un navigateur (menu de choix)':
         'Open this page in a browser (choice menu)',
     'NAVIGATEUR ▶':
@@ -4717,8 +4731,6 @@ TEXTES = {
         'Print the displayed month',
     "Imprimer avec PDF-XChange : le mois affiché ou toute l'année":
         'Print with PDF-XChange: the displayed month or the whole year',
-    'IMPRIMER':
-        'PRINT',
     "Enregistrer l'agenda :\n• .json (interne, ou ailleurs : clé USB…) : tout est gardé ;\n  il devient l'agenda ouvert\n• .xlsx au modèle d'AGENDA.xlsx (externe) : s'ouvre dans TABLEUR\n  ou Excel, et revient dans l'agenda par OUVRIR\n(AGENDA.xlsx n'est jamais remplacé)":
         'Save the calendar:\n• .json (internal, or elsewhere: USB key…): everything is kept;\n  it becomes the open calendar\n• .xlsx using the AGENDA.xlsx layout (external): opens in SPREADSHEET\n  or Excel, and comes back to the calendar with OPEN\n(AGENDA.xlsx is never replaced)',
     "L'agenda s'enregistre tout seul à chaque modification\n(ce bouton l'enregistre encore une fois)":
