@@ -921,8 +921,8 @@ TEXTES = {
         'Copyright Adrien.\nadrienmel@gmail.com\n\nDistributed under the PolyForm Noncommercial License 1.0.0.\nFull text: https://polyformproject.org/licenses/noncommercial/1.0.0\n\nYou may freely read, use, modify and redistribute this software for any NONcommercial purpose (personal, educational, non-profit, governmental...). All commercial use is reserved to the author.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nThird-party software: the PHONE button uses scrcpy (Apache 2.0), FFmpeg and libusb (LGPL 2.1), SDL (zlib) and adb (Android), redistributed unmodified under their own licenses, which are not covered by the COURRIER license. Details: LICENCES_TIERS.txt file in the scrcpy folder.',
     'Client mail multi-comptes IMAP et POP':
         'Multi-account IMAP and POP mail client',
-    'Version 1.121 du 22/12/2026 à 00h52':
-        'Version 1.121 of 22/12/2026 at 00h52',
+    'Version 1.122 du 22/12/2026 à 22h13':
+        'Version 1.122 of 22/12/2026 at 22h13',
     'À PROPOS':
         'ABOUT',
     "Mode d'emploi introuvable :\n{0}":
@@ -3683,10 +3683,6 @@ TEXTES = {
         'Calendar counters (hours, leave, expenses, miles…)',
     'COMPTEURS':
         'COUNTERS',
-    "Vue tableur de l'agenda (saisie case par case)":
-        'Spreadsheet view of the calendar (cell-by-cell entry)',
-    'TABLEUR':
-        'SPREADSHEET',
     "Bloc-notes, dans l'agenda":
         'Notepad, inside the calendar',
     'Rappels programmés':
@@ -3969,24 +3965,12 @@ TEXTES = {
         '{0}/{1}/{2} at {3}',
     "la synchro effacerait {0} évènements sur {1} dans l'AGENDA de COURRIER : refusée":
         'the sync would erase {0} events out of {1} in the COURRIER CALENDAR: refused',
-    'Import terminé.\n\n':
-        'Import complete.\n\n',
-    'Import impossible : {0}\n\n(Le fichier est peut-être ouvert dans TABLEUR ?)':
-        'Unable to import: {0}\n\n(Is the file open in SPREADSHEET?)',
-    "Réimporter {0} ?\n\nTout ce qui a été saisi dans COURRIER depuis l'import sera remplacé par le contenu du .xlsx.\nLes réglages (catégories, titres de colonnes, jours de repos, mises en forme) sont gardés.\nUne copie de l'agenda actuel est gardée dans AGENDAS/SAUVEGARDES.":
-        'Import {0} again?\n\nEverything entered in COURRIER since the import will be replaced by the contents of the .xlsx file.\nYour settings (categories, column titles, days off, formatting) are kept.\nA copy of the current calendar is kept in AGENDAS/SAUVEGARDES.',
     'Exporté en .xlsx : {0}':
         'Exported as .xlsx: {0}',
     'Export impossible : {0}\n\n(Le fichier est peut-être ouvert ?)':
         'Unable to export: {0}\n\n(Is the file open elsewhere?)',
     'EXPORTER EN .XLSX':
         'EXPORT AS .XLSX',
-    "AGENDA.xlsx n'est jamais remplacé : choisissez un autre nom.":
-        'AGENDA.xlsx is never replaced: choose another name.',
-    "L'agenda est vide. Importer {0} ?\n\nLe fichier .xlsx n'est pas modifié.":
-        'The calendar is empty. Import {0}?\n\nThe .xlsx file is not changed.',
-    'Agenda vide, et {0} introuvable.':
-        'Empty calendar, and {0} not found.',
     "Plus de rendez-vous à heure fixe aujourd'hui":
         'No more timed appointments today',
     '{0} dans {1}':
@@ -4003,6 +3987,14 @@ TEXTES = {
         'used ',
     'sem. {0}':
         'wk {0}',
+    'Agenda remis à la sauvegarde du {0}':
+        'Calendar restored to the backup of {0}',
+    'SAUVEGARDES':
+        'BACKUPS',
+    "ce n'est pas un agenda":
+        'this is not a calendar',
+    "Remettre l'agenda « {0} » tel qu'il était le {1} ?\n\nL'état actuel est gardé lui aussi dans les sauvegardes.\nÀ la prochaine synchro, le téléphone suivra ce retour en arrière.":
+        'Put the calendar “{0}” back as it was on {1}?\n\nThe current state is also kept in the backups.\nAt the next sync, the phone will follow this step back.',
     'Modification rétablie':
         'Change redone',
     'Rien à rétablir':
@@ -4063,8 +4055,8 @@ TEXTES = {
         'NEW CATEGORY',
     'Couleur de la catégorie changée (Ctrl+Z pour revenir)':
         'Category color changed (Ctrl+Z to go back)',
-    "{0} case{1} de l'agenda {2} la couleur de cette catégorie.\n\nLes recolorer aussi avec la nouvelle couleur ?\n(Non : seule la catégorie change de couleur)":
-        '{0} calendar cell{1} {2} the color of this category.\n\nRecolor them with the new color as well?\n(No: only the category changes color)',
+    "{0} demi-journée{1} de l'agenda {2} la couleur de cette catégorie.\n\nLes recolorer aussi avec la nouvelle couleur ?\n(Non : seule la catégorie change de couleur)":
+        '{0} calendar half-day{1} {2} the color of this category.\n\nRecolor them with the new color as well?\n(No: only the category changes color)',
     'ont':
         'have',
     'Couleur de la catégorie':
@@ -4099,10 +4091,6 @@ TEXTES = {
         'Week',
     '{0} SEMAINES':
         '{0} WEEKS',
-    ' : NOUVEAU ▾ → Année suivante pour la créer':
-        ': NEW ▾ → Next year to create it',
-    "Pas d'année {0} dans cet agenda":
-        'No year {0} in this calendar',
     "AUJOURD'HUI : {0} {1} {2}":
         'TODAY: {0} {1} {2}',
     'Plein écran : cache le calendrier de gauche et la fiche de droite':
@@ -4135,10 +4123,6 @@ TEXTES = {
         'Save a copy of the calendar as .xlsx (AGENDA.xlsx layout),\nto open in Excel or LibreOffice; the open calendar does not change',
     'Jours de repos et catégories':
         'Days off and categories',
-    'Année suivante (même mois)':
-        'Next year (same month)',
-    'Année précédente (même mois)':
-        'Previous year (same month)',
     'Rendez-vous, évènement, vacances… visible dans toutes les vues':
         'Appointment, event, holiday… visible in all views',
     'Afficher ou cacher la ligne des compteurs':
@@ -4155,8 +4139,6 @@ TEXTES = {
         'WEEK',
     'JOUR':
         'DAY',
-    'Vue agenda classique (la dernière utilisée : jour, semaine, mois ou année)':
-        'Classic calendar view (the last one used: day, week, month or year)',
     '   ·   sur {0} : restants {1}':
         '   ·   out of {0}: {1} left',
     'Total {0} : {1}':
@@ -4195,10 +4177,6 @@ TEXTES = {
         '{0} for {1} {2} {3} {4}:',
     '{0} : {1} {2} {3}':
         '{0}: {1} {2} {3}',
-    ' sur ce jour.':
-        ' on this day.',
-    'Clic : fiche du jour · double-clic : TABLEUR':
-        'Click: day sheet · double-click: SPREADSHEET',
     ' de ce jour.':
         ' of this day.',
     'Clic : fiche du jour · double-clic : vue JOUR':
@@ -4307,10 +4285,6 @@ TEXTES = {
         'COPY TO OTHER DATES',
     'MODIFIER TOUTE LA SÉRIE':
         'EDIT THE WHOLE SERIES',
-    'ligne vide (couleurs seulement)':
-        'empty line (colors only)',
-    "ligne du jour, rien d'écrit":
-        'day line, nothing written',
     'après-midi':
         'afternoon',
     'matin':
@@ -4369,8 +4343,6 @@ TEXTES = {
         'New event “{0}”…',
     'Double-clic = nouvel évènement ou modifier · clic droit = menu · Suppr = supprimer · Ctrl+Z = annuler · enregistré tout seul':
         'Double-click = new event or edit · right-click = menu · Del = delete · Ctrl+Z = undo · saved by itself',
-    'Double-clic ou frappe = écrire · clic droit = ajouter une ligne, couleur, supprimer · Suppr = effacer · Ctrl+Z = annuler · enregistré tout seul':
-        'Double-click or type = write · right-click = add a line, color, delete · Del = clear · Ctrl+Z = undo · saved by itself',
     'Supprimer ce compteur (sa colonne et ses nombres)':
         'Delete this counter (its column and its numbers)',
     'Renommer':
@@ -4505,6 +4477,26 @@ TEXTES = {
         'Frame thickness {0}',
     'Cadre :':
         'Frame:',
+    'Vue MOIS : couleur des caractères':
+        'MONTH view: text colour',
+    'Vue MOIS : couleur de fond':
+        'MONTH view: background colour',
+    'Vue SEMAINE : couleur des caractères':
+        'WEEK view: text colour',
+    'Vue SEMAINE : couleur de fond':
+        'WEEK view: background colour',
+    'Vue JOUR : couleur des caractères':
+        'DAY view: text colour',
+    'Vue JOUR : couleur de fond':
+        'DAY view: background colour',
+    'COULEURS DES VUES':
+        'VIEW COLOURS',
+    'Ouvrir le dossier des sauvegardes':
+        'Open the backup folder',
+    "(aucune sauvegarde pour l'instant)":
+        '(no backup yet)',
+    'Revenir à la sauvegarde du {0}':
+        'Go back to the backup of {0}',
     '+ NOUVELLE CATÉGORIE':
         '+ NEW CATEGORY',
     'TOUT CACHER':
@@ -4519,20 +4511,24 @@ TEXTES = {
         'Show “A year ago” (same day, the year before)',
     'IL Y A UN AN':
         'A YEAR AGO',
-    'Heure du bas de la grille':
-        'Time at the bottom of the grid',
-    'Heure du haut de la grille':
-        'Time at the top of the grid',
+    "Heure du bas de la grille à l'ouverture":
+        'Time at the bottom of the grid on opening',
+    "Heure du haut de la grille à l'ouverture":
+        'Time at the top of the grid on opening',
     'Fin de journée :':
         'End of day:',
     'Début de journée :':
         'Start of day:',
-    'Coché : les vues JOUR et SEMAINE montrent les 24 heures\nDécoché : seulement du début à la fin de journée choisis ci-dessous':
-        'Ticked: the DAY and WEEK views show all 24 hours\nUnticked: only from the start to the end of the day chosen below',
+    "Coché : les vues JOUR et SEMAINE montrent les 24 heures\nDécoché : elles s'ouvrent sur les heures choisies ci-dessous ;\nle reste se voit avec l'ascenseur, ou en tirant avec la souris":
+        'Ticked: the DAY and WEEK views show all 24 hours\nUnticked: they open on the hours chosen below;\nuse the scroll bar or drag with the mouse to see the rest',
     'Toute la journée (de 0 h à 24 h)':
         'All day (from 0:00 to 24:00)',
     'AFFICHAGE DE LA JOURNÉE':
         'DAY DISPLAY',
+    "Remettre l'agenda tel qu'il était à une date passée\n(une copie est faite toute seule pendant le travail et à la fermeture)":
+        'Put the calendar back as it was on a past date\n(a copy is made automatically while you work and on closing)',
+    'REVENIR À UNE SAUVEGARDE…':
+        'GO BACK TO A BACKUP…',
     "Vue affichée à chaque ouverture de l'agenda\nDernière vue utilisée : celle qui était affichée à la fermeture":
         'View shown each time the calendar opens\nLast view used: the one shown when it was closed',
     'DERNIÈRE VUE UTILISÉE':
@@ -4541,6 +4537,10 @@ TEXTES = {
         'Open the calendar on:',
     "OUVERTURE DE L'AGENDA":
         'OPENING THE CALENDAR',
+    "Coché : le bouton de cette vue est affiché en haut de l'agenda\nIl reste toujours au moins une vue":
+        "Ticked: this view's button is shown at the top of the calendar\nAt least one view always remains",
+    'VUES AFFICHÉES':
+        'VISIBLE VIEWS',
     'Couleur du cadre':
         'Frame color',
     'de la ligne JOURNÉE':
@@ -4699,278 +4699,6 @@ TEXTES = {
         'its tasks stay, without a category',
     'à la tâche':
         'to the task',
-    '{0} résultat{1} — F3 : suivant':
-        '{0} result{1} — F3: next',
-    '« {0} » est introuvable.':
-        '“{0}” cannot be found.',
-    "Texte à chercher dans l'année :":
-        'Text to search for in the year:',
-    'RECHERCHE':
-        'SEARCH',
-    'Agenda « {0} » enregistré':
-        'Calendar “{0}” saved',
-    'Cliquez sur la case à recopier (« = » pour annuler)':
-        'Click the cell to copy (“=” to cancel)',
-    'Affichage par défaut':
-        'Default display',
-    "Enregistré : {0} (c'est maintenant l'agenda ouvert)":
-        'Saved: {0} (it is now the open calendar)',
-    'ENREG. SOUS':
-        'SAVE AS',
-    'Enregistré en .xlsx : {0}':
-        'Saved as .xlsx: {0}',
-    'Enregistrement impossible : {0}\n\n(Le fichier est peut-être ouvert ?)':
-        'Unable to save: {0}\n\n(Is the file open elsewhere?)',
-    "Tableur au modèle d'AGENDA.xlsx (*.xlsx)":
-        'Spreadsheet using the AGENDA.xlsx layout (*.xlsx)',
-    'Agenda de COURRIER, tout est gardé (*.json)':
-        'COURRIER calendar, everything is kept (*.json)',
-    "« {0} » n'est pas un agenda (aucune feuille « 2026 », « 2027 »… avec un jour par ligne).\n\nL'ouvrir dans TABLEUR ?":
-        '“{0}” is not a calendar (no sheet “2026”, “2027”… with one day per line).\n\nOpen it in TABLEUR?',
-    'OUVRIR':
-        'OPEN',
-    "« {0} » est devenu l'agenda « {1} » (dossier AGENDAS).\nLe .xlsx n'a pas été modifié.\n\n":
-        '“{0}” has become the calendar “{1}” (AGENDAS folder).\nThe .xlsx file has not been changed.\n\n',
-    'OUVRIR — conversion en agenda':
-        'OPEN — conversion to a calendar',
-    'Lecture impossible : {0}\n\n(Le fichier est peut-être ouvert ?)':
-        'Unable to read: {0}\n\n(Is the file open elsewhere?)',
-    'Agenda « {0} » ouvert':
-        'Calendar “{0}” opened',
-    "Ce fichier .json n'est pas un agenda de COURRIER.":
-        'This .json file is not a COURRIER calendar.',
-    "Agendas (*.json *.xlsx *.xlsm);;Agenda de COURRIER (*.json);;Tableur au modèle d'AGENDA.xlsx (*.xlsx *.xlsm);;Tous les tableaux (*.xlsx *.xlsm *.xls *.csv)":
-        'Calendars (*.json *.xlsx *.xlsm);;COURRIER calendar (*.json);;Spreadsheet using the AGENDA.xlsx layout (*.xlsx *.xlsm);;All spreadsheets (*.xlsx *.xlsm *.xls *.csv)',
-    'OUVRIR un agenda':
-        'OPEN a calendar',
-    'Agenda remis à la sauvegarde du {0}':
-        'Calendar restored to the backup of {0}',
-    "ce n'est pas un agenda":
-        'this is not a calendar',
-    "Remettre l'agenda « {0} » tel qu'il était le {1} ?\n\nL'état actuel est gardé lui aussi dans les sauvegardes.":
-        'Put the calendar “{0}” back as it was on {1}?\n\nThe current state is also kept in the backups.',
-    'PARCOURIR…':
-        'BROWSE…',
-    'Ouvrir le dossier des sauvegardes':
-        'Open the backup folder',
-    "(aucune sauvegarde pour l'instant)":
-        '(no backup yet)',
-    'Revenir à la sauvegarde du {0}':
-        'Go back to the backup of {0}',
-    'SAUVEGARDES DE {0}':
-        'BACKUPS OF {0}',
-    '    (ouvert)':
-        '    (open)',
-    'Ouverture impossible : {0}':
-        'Unable to open: {0}',
-    'Agenda « {0} » créé ({1})':
-        'Calendar “{0}” created ({1})',
-    'NOUVEL AGENDA':
-        'NEW CALENDAR',
-    "L'agenda « {0} » existe déjà dans AGENDAS.\n\nLe remplacer ? (une copie est gardée dans SAUVEGARDES)":
-        'The calendar “{0}” already exists in AGENDAS.\n\nReplace it? (a copy is kept in SAUVEGARDES)',
-    "C'est l'agenda ouvert : choisissez un autre nom.":
-        'This is the open calendar: choose another name.',
-    "Nom de l'agenda :":
-        'Calendar name:',
-    'Année {0} créée':
-        'Year {0} created',
-    "Créer l'année {0} dans l'agenda ?\n\nUne ligne par jour, avec les couleurs de {1}.":
-        'Create the year {0} in the calendar?\n\nOne line per day, with the colors of {1}.',
-    'Effacer le contenu des cases sélectionnées (Suppr)':
-        'Clear the contents of the selected cells (Del)',
-    'SUPPRIMER':
-        'DELETE',
-    'Corriger le contenu de la case (F2)':
-        'Correct the cell contents (F2)',
-    'Tout sélectionner (Ctrl+A)':
-        'Select all (Ctrl+A)',
-    'Coller (Ctrl+V)':
-        'Paste (Ctrl+V)',
-    'Couper (Ctrl+X)':
-        'Cut (Ctrl+X)',
-    'Copier (Ctrl+C)':
-        'Copy (Ctrl+C)',
-    'Affichage par défaut : zoom 100 %, colonnes masquées réaffichées,\nlargeurs recalculées':
-        'Default display: 100% zoom, hidden columns shown again,\nwidths recalculated',
-    'Agrandir':
-        'Zoom in',
-    'Revenir à 100 %':
-        'Back to 100%',
-    'Réduire':
-        'Zoom out',
-    'Refaire ce qui a été annulé (Ctrl+Y)':
-        'Redo what was undone (Ctrl+Y)',
-    'Annuler la dernière modification (Ctrl+Z)':
-        'Undo the last change (Ctrl+Z)',
-    'Trier de Z à A':
-        'Sort Z to A',
-    'Trier de A à Z':
-        'Sort A to Z',
-    "Trier les lignes choisies selon la colonne de la case\nA → Z ou Z → A (à l'intérieur de chaque jour)":
-        "Sort the chosen lines by the cell's column\nA → Z or Z → A (within each day)",
-    'TRI ▾':
-        'SORT ▾',
-    "Imprimer toute l'année":
-        'Print the whole year',
-    'Imprimer le mois affiché':
-        'Print the displayed month',
-    "Imprimer avec PDF-XChange : le mois affiché ou toute l'année":
-        'Print with PDF-XChange: the displayed month or the whole year',
-    "Enregistrer l'agenda :\n• .json (interne, ou ailleurs : clé USB…) : tout est gardé ;\n  il devient l'agenda ouvert\n• .xlsx au modèle d'AGENDA.xlsx (externe) : s'ouvre dans TABLEUR\n  ou Excel, et revient dans l'agenda par OUVRIR\n(AGENDA.xlsx n'est jamais remplacé)":
-        'Save the calendar:\n• .json (internal, or elsewhere: USB key…): everything is kept;\n  it becomes the open calendar\n• .xlsx using the AGENDA.xlsx layout (external): opens in SPREADSHEET\n  or Excel, and comes back to the calendar with OPEN\n(AGENDA.xlsx is never replaced)',
-    "L'agenda s'enregistre tout seul à chaque modification\n(ce bouton l'enregistre encore une fois)":
-        'The calendar is saved by itself at each change\n(this button saves it once more)',
-    "Les {0} derniers agendas ouverts,\nles {1} dernières sauvegardes datées de l'agenda affiché,\nou PARCOURIR… :\n• .json : agenda de COURRIER (dossier AGENDAS, clé USB…), tout fonctionne\n• .xlsx au modèle d'AGENDA.xlsx : converti en agenda dans AGENDAS\n• autre tableur : proposé à TABLEUR":
-        'The last {0} calendars opened,\nthe last {1} dated backups of the displayed calendar,\nor BROWSE…:\n• .json: COURRIER calendar (AGENDAS folder, USB key…), everything works\n• .xlsx using the AGENDA.xlsx layout: converted to a calendar in AGENDAS\n• other spreadsheet: offered to TABLEUR',
-    'OUVRIR ▲':
-        'OPEN ▲',
-    'Nouvel agenda vide…':
-        'New empty calendar…',
-    'Année suivante dans cet agenda':
-        'Next year in this calendar',
-    "Créer l'année suivante dans cet agenda,\nou un nouvel agenda vide":
-        'Create the next year in this calendar,\nor a new empty calendar',
-    'NOUVEAU ▾':
-        'NEW ▾',
-    'Contenu de la case — Entrée pour valider':
-        'Cell contents — Enter to confirm',
-    'heure après-midi · 31/12':
-        'afternoon time · 31/12',
-    'Écrire, modifier ou supprimer le commentaire de la case\nUne case commentée porte un petit triangle rouge ; le survoler affiche le texte':
-        "Write, edit or delete the cell's comment\nA commented cell has a small red triangle; hover over it to show the text",
-    'COMMENTAIRE':
-        'COMMENT',
-    'BARRÉ':
-        'STRIKE',
-    'Souligné (Ctrl+U)':
-        'Underline (Ctrl+U)',
-    'Italique (Ctrl+I)':
-        'Italic (Ctrl+I)',
-    'Gras (Ctrl+G)':
-        'Bold (Ctrl+G)',
-    'Couleur du texte des cases choisies':
-        'Text color of the chosen cells',
-    'SANS COULEUR (NOIR)':
-        'NO COLOR (BLACK)',
-    'TEXTE':
-        'TEXT',
-    'Couleur de fond des cases choisies':
-        'Background color of the chosen cells',
-    'FOND':
-        'FILL',
-    'Rendre les cases choisies égales à une autre :\ncliquer sur « = », puis sur la case à recopier\n(« = » à nouveau pour annuler)':
-        'Make the chosen cells equal to another one:\nclick “=”, then the cell to copy\n(“=” again to cancel)',
-    "{0} les cases sélectionnées\n(le résultat s'écrit dessous ou à droite ;\nc'est un nombre fixe : refaire le calcul si les nombres changent)":
-        '{0} the selected cells\n(the result is written below or to the right;\nit is a fixed number: calculate again if the numbers change)',
-    'Diviser':
-        'Divide',
-    'Multiplier':
-        'Multiply',
-    'Soustraire':
-        'Subtract',
-    'Additionner':
-        'Add',
-    "Rechercher un texte dans l'année affichée\n(F3 : suivant)":
-        'Search for a text in the displayed year\n(F3: next)',
-    'Colonnes ajustées une fois':
-        'Columns fitted once',
-    'Colonnes : largeur manuelle (tirer sur les en-têtes)':
-        'Columns: manual width (drag the headers)',
-    'Colonnes : largeur automatique':
-        'Columns: automatic width',
-    'Ajuster une fois maintenant (puis garder)':
-        'Fit once now (then keep)',
-    'Manuelle : garder les largeurs tirées à la main':
-        'Manual: keep the widths dragged by hand',
-    'Automatique : ajustées au contenu à chaque changement':
-        'Automatic: fitted to the contents at each change',
-    'Largeur des colonnes :\nautomatique (ajustée au contenu à chaque changement)\nou manuelle (les largeurs tirées à la main sont gardées)':
-        'Column width:\nautomatic (fitted to the contents at each change)\nor manual (widths dragged by hand are kept)',
-    'AJUSTER ▾':
-        'FIT ▾',
-    "Mettre un lien (site ou adresse mail) sur la case (Ctrl+K)\nCtrl+clic sur la case pour l'ouvrir":
-        'Put a link (site or email address) on the cell (Ctrl+K)\nCtrl+click the cell to open it',
-    'LIEN':
-        'LINK',
-    'Aucune bordure':
-        'No border',
-    'Bordure à droite':
-        'Right border',
-    'Bordure à gauche':
-        'Left border',
-    'Bordure en haut':
-        'Top border',
-    'Bordure épaisse en bas':
-        'Thick bottom border',
-    'Bordure en bas':
-        'Bottom border',
-    'Contour épais':
-        'Thick outline',
-    'Contour':
-        'Outline',
-    'Toutes les bordures':
-        'All borders',
-    'Bordures des cases sélectionnées':
-        'Borders of the selected cells',
-    'BORDURES ▾':
-        'BORDERS ▾',
-    'DROITE':
-        'RIGHT',
-    'CENTRÉ':
-        'CENTER',
-    'GAUCHE':
-        'LEFT',
-    'Insérer une ligne au-dessus de la case choisie (comme TABLEUR),\navec les couleurs de la ligne du dessous':
-        'Insert a line above the chosen cell (like SPREADSHEET),\nwith the colors of the line below',
-    '+ LIGNE':
-        '+ LINE',
-    'Supprimer les lignes choisies\n(une ligne de jour est vidée, pas supprimée) — Ctrl+Z annule':
-        'Delete the chosen lines\n(a day line is emptied, not deleted) — Ctrl+Z undoes',
-    '− LIGNE':
-        '− LINE',
-    "Fusionner les cases sélectionnées d'une même ligne (ou les séparer)":
-        'Merge the selected cells of the same line (or split them)',
-    'FUSIONNER':
-        'MERGE',
-    'Décaler les cases vers le haut (même jour)':
-        'Shift the cells up (same day)',
-    'Décaler les cases vers la gauche':
-        'Shift the cells left',
-    'Supprimer les cases sélectionnées\n(au choix : décaler vers le haut, dans le même jour, ou vers la gauche)':
-        'Delete the selected cells\n(your choice: shift up, within the same day, or to the left)',
-    '− CELLULE':
-        '− CELL',
-    'Insérer une colonne libre à gauche de la case courante':
-        'Insert a free column to the left of the current cell',
-    '+ COLONNE':
-        '+ COLUMN',
-    "Retirer la colonne de la case courante :\nune colonne ajoutée est supprimée (Ctrl+Z possible),\nune colonne de l'agenda est seulement masquée\n(clic droit sur les en-têtes pour la réafficher)":
-        'Remove the column of the current cell:\nan added column is deleted (Ctrl+Z possible),\na calendar column is only hidden\n(right-click the headers to show it again)',
-    '− COLONNE':
-        '− COLUMN',
-    "{0} : pas encore dans l'AGENDA":
-        '{0}: not in the CALENDAR yet',
-    'Envoyé à {0}':
-        'Sent to {0}',
-    'l’imprimante':
-        'the printer',
-    "L'impression n'a pas pu démarrer":
-        'Printing could not start',
-    'le fichier':
-        'the file',
-    'Rien à imprimer':
-        'Nothing to print',
-    "\n\n(pas encore dans l'AGENDA)":
-        '\n\n(not in the CALENDAR yet)',
-    'CACHE':
-        'COVER',
-    'Choisir la couleur du cache, FLOU TOTAL ou FLOU TEXTE\nSANS COULEUR : découvrir les cases':
-        'Choose the cover color, FULL BLUR or TEXT BLUR\nNO COLOR: uncover the cells',
-    "Cacher le contenu des cases sélectionnées :\nles recouvrir d'une couleur, ou les flouter\nFlèche ▾ : couleur, FLOU TOTAL ou FLOU TEXTE\nSur des cases déjà cachées ainsi : les découvrir\n(le contenu reste visible dans la barre de formule)":
-        'Hide the contents of the selected cells:\ncover them with a color, or blur them\nArrow ▾: color, FULL BLUR or TEXT BLUR\nOn cells already hidden this way: uncover them\n(the contents stay visible in the formula bar)',
-    'Choisir la couleur':
-        'Choose the color',
     'Lavande':
         'Lavender',
     'Bleu pâle':
@@ -5039,6 +4767,8 @@ TEXTES = {
         'Separator: drag to move it, right-click to delete it',
     'Supprimer cette note ?\n\n{0}':
         'Delete this note?\n\n{0}',
+    'SUPPRIMER':
+        'DELETE',
     'Supprimer la note':
         'Delete the note',
     'Catégorie':
@@ -5099,16 +4829,16 @@ TEXTES = {
         'NOTES SETTINGS: categories, suggested sound, alphabetical sorting, shopping list',
     'RÉGLAGES':
         'SETTINGS',
-    'LMMJVSD':
-        'MTWTFSS',
     'Une case par jour : moitié haute = matin, moitié basse = après-midi. ':
         'One cell per day: top half = morning, bottom half = afternoon. ',
+    '\n(double-clic : modifier)':
+        '\n(double-click: edit)',
     '{0}\n(double-clic : modifier)':
         '{0}\n(double-click: edit)',
     'JOURNÉE':
         'ALL DAY',
-    '\n(double-clic : modifier)':
-        '\n(double-click: edit)',
+    'Faire défiler les heures : roulette ici,\nou bouton gauche enfoncé et tirer':
+        'Scroll the hours: mouse wheel here,\nor hold the left button and drag',
     '+ {0} autres':
         '+ {0} more',
     '\n\nDescription :\n':
@@ -5117,8 +4847,6 @@ TEXTES = {
         'Delete the event (Ctrl+Z undoes)',
     'Retirer le repos de ce jour (Ctrl+Z annule)':
         'Remove the rest time of this day (Ctrl+Z undoes)',
-    'Ouvrir dans TABLEUR':
-        'Open in SPREADSHEET',
     'Supprimer toute la série…':
         'Delete the whole series…',
     'Modifier toute la série…':
@@ -5133,84 +4861,6 @@ TEXTES = {
         'New event at {0}…',
     'Nouvel évènement…':
         'New event…',
-    'Couleur des cases':
-        'Cell color',
-    'Supprimer toute la série{0}…':
-        'Delete the whole series{0}…',
-    'Supprimer{0}':
-        'Delete{0}',
-    'Modifier{0}':
-        'Edit{0}',
-    'Créer un nouvel évènement ce jour-là…':
-        'Create a new event on that day…',
-    'Créer un évènement avec ces cases…':
-        'Create an event with these cells…',
-    'couleur des jours':
-        'day color',
-    'vide (fond du jour)':
-        'empty (day background)',
-    'Couleur des cases choisies':
-        'Color of the chosen cells',
-    'Effacer le texte des cases choisies (Suppr)':
-        'Clear the text of the chosen cells (Del)',
-    'Supprimer cette ligne':
-        'Delete this line',
-    'Vider la ligne du jour (couleurs gardées)':
-        "Empty the day's line (colors kept)",
-    'Ajouter une ligne sous le {0} {1}':
-        'Add a line below {0} {1}',
-    '   Somme : {0}   Moyenne : {1}':
-        '   Sum: {0}   Average: {1}',
-    'Nb : {0}':
-        'No.: {0}',
-    'Tri : les lignes choisies sont toutes de jours différents':
-        'Sort: the chosen lines are all from different days',
-    "Tri : choisissez plusieurs lignes d'un même jour":
-        'Sort: choose several lines of the same day',
-    'Fusion : seulement entre les colonnes heure … KM':
-        'Merge: only between the time … KM columns',
-    "Fusion : choisissez plusieurs cases d'une même ligne":
-        'Merge: choose several cells on the same line',
-    'Adresse du lien (vide = supprimer) :':
-        'Link address (empty = delete):',
-    'Résultat : {0}':
-        'Result: {0}',
-    'Aucun nombre à calculer dans la sélection':
-        'No number to calculate in the selection',
-    '  (pas de case libre dessous)':
-        '  (no free cell below)',
-    'Résultat : ':
-        'Result: ',
-    'Choisissez plusieurs cases, ou une case vide sous des nombres':
-        'Choose several cells, or an empty cell below numbers',
-    'Commentaire de la case (vide = supprimer) :':
-        'Cell comment (empty = delete):',
-    "Lien : {0}\n(Ctrl+clic pour l'ouvrir)":
-        'Link: {0}\n(Ctrl+click to open it)',
-    'Commentaire : ':
-        'Comment: ',
-    "Rien pour {0} : l'année n'existe pas encore dans l'agenda.":
-        'Nothing for {0}: the year does not exist yet in the calendar.',
-    'Titre de la colonne :':
-        'Column title:',
-    'COLONNE':
-        'COLUMN',
-    'Réafficher les colonnes masquées ({0})':
-        'Show the hidden columns again ({0})',
-    "Revenir au titre d'origine « {0} »":
-        'Go back to the original title “{0}”',
-    'Renommer cette colonne…':
-        'Rename this column…',
-    'Colonne supprimée (Ctrl+Z pour la retrouver)':
-        'Column deleted (Ctrl+Z to bring it back)',
-    'Supprimer la colonne « {0} » et tout son contenu, sur toutes les années ?':
-        'Delete the column “{0}” and all its contents, for all years?',
-    'Colonne « {0} » masquée (− COLONNE : clic droit pour la réafficher)':
-        'Column “{0}” hidden (− COLUMN: right-click to show it again)',
-    'Les colonnes du jour ne se retirent pas':
-        'The day columns cannot be removed',
-    'Titre de la nouvelle colonne :':
-        'Title of the new column:',
     'La veille':
         'The day before',
     '2 h avant':
@@ -5239,18 +4889,8 @@ TEXTES = {
         'Never',
     'Enregistrement impossible dans {0} : {1}':
         'Unable to save to {0}: {1}',
-    '{0} : {1} jours, {2} lignes ajoutées, {3} jour(s) de semaine différent(s)':
-        '{0}: {1} days, {2} lines added, {3} different weekday(s)',
-    '{0} ligne {1} : {2} {3} {4} ≠ {5}':
-        '{0} row {1}: {2} {3} {4} ≠ {5}',
-    '{0} ligne {1} : date impossible ({2} {3})':
-        '{0} line {1}: impossible date ({2} {3})',
     'Congés':
         'Time off',
-    'FLOU TEXTE':
-        'TEXT BLUR',
-    'FLOU TOTAL':
-        'FULL BLUR',
     'SANS COULEUR':
         'NO COLOR',
     '{0} à {1}':

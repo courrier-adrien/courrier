@@ -790,7 +790,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-22 00h52"
+VERSION_BUILD = "2026-12-22 22h13"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -6097,13 +6097,12 @@ BOUTONS_MODULABLES = [
     ("rss",      "RSS to Email", _T('Recevoir les nouveautés de sites internet sous forme de mails')),
     ("tel",      _T('TÉL'),          _T("Afficher et piloter l'écran du téléphone relié")),
     ("sms",      "SMS",          _T('Envoyer des SMS par le téléphone relié')),
-    # [MODE-AGENDA] 17/12/2026 (demandé) : AGENDA, TÂCHES, NOTES, TABLEUR
-    # (TÂCHES, NOTES et TABLEUR sont dans la fenêtre AGENDA : onglets de la
-    # colonne de gauche et vue TABLEUR ; sans agenda, TÂCHES = son bouton)
+    # [MODE-AGENDA] 17/12/2026 (demandé) : AGENDA, TÂCHES, NOTES (onglets de la
+    # colonne de gauche de l'agenda ; sans agenda, TÂCHES = son bouton). TABLEUR
+    # retiré le 22/12/2026 (demandé) [SANS-TABLEUR]
     ("agenda",   _T('AGENDA'),       _T('Agenda : jour, semaine, mois, année')),
     ("taches",   _T('TÂCHES'),       _T('Rappels programmés')),
     ("notes",    "NOTES",        _T("Bloc-notes, dans l'agenda")),
-    ("tableur",  _T('TABLEUR'),      _T("Vue tableur de l'agenda (saisie case par case)")),
     ("compteurs", _T('COMPTEURS'),   _T("Compteurs de l'agenda (heures, congés, frais, kilomètres…)")),
     ("console",  "CONSOLE",      _T('Fenêtre technique de diagnostic (barre du bas)')),
 ]
@@ -8206,12 +8205,24 @@ def _image_locale_en_donnees(html):
     import base64, re as _re, urllib.parse
     def _remplacer(m):
         chemin = urllib.parse.unquote(m.group(2)).replace("/", os.sep)
+        # Sécurité (22/12/2026, audit) : jamais un autre ordinateur (fuite NTLM),
+        # et seulement une vraie image, reconnue à son contenu : un modèle piégé
+        # pouvait faire partir n'importe quel fichier du PC vers le téléphone.
+        if chemin.startswith(("\\", "/")):
+            return m.group(0)
+        ext = os.path.splitext(chemin)[1].lower().lstrip(".")
         try:
             with open(chemin, "rb") as f:
                 donnees = f.read()
-        except OSError:
+        except (OSError, ValueError):
             return m.group(0)
-        ext = os.path.splitext(chemin)[1].lower().lstrip(".")
+        if not (donnees.startswith((b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"BM",
+                                    b"\x00\x00\x01\x00"))
+                or (donnees[:4] == b"RIFF" and donnees[8:12] == b"WEBP")
+                or donnees[4:12] in (b"ftypavif", b"ftypavis")
+                or (ext == "svg" and b"<svg" in donnees[:4096].lower())):
+            print("[SECURITE] Modèle : fichier local qui n'est pas une image, non envoyé au téléphone")
+            return m.group(0)
         mime = {"jpg": "jpeg", "svg": "svg+xml"}.get(ext, ext) or "png"
         return f'src={m.group(1)}data:image/{mime};base64,{base64.b64encode(donnees).decode("ascii")}{m.group(1)}'
     return _re.sub(r"""src\s*=\s*(["'])file:///([^"']+)\1""", _remplacer, html, flags=_re.IGNORECASE)
@@ -34652,8 +34663,11 @@ class InstallateurGrammalecte(QThread):
                     if total:
                         self.progression.emit(min(95, recu * 95 // total))
             brut = b"".join(morceaux)
-            empreinte = fichier.get("hash", "")
-            if empreinte.startswith("sha256:") and hashlib.sha256(brut).hexdigest() != empreinte[7:]:
+            empreinte = str(fichier.get("hash") or "")
+            # 22/12/2026 (audit) : sans empreinte publiée, rien n'est installé
+            if not empreinte.startswith("sha256:"):
+                raise ValueError("l'empreinte du fichier n'est pas publiée, vérification impossible")
+            if hashlib.sha256(brut).hexdigest() != empreinte[7:].strip().lower():
                 raise ValueError(_T("le fichier reçu ne correspond pas à l'empreinte publiée"))
             provisoire = DOSSIER_GRAMMALECTE + ".installation"
             shutil.rmtree(provisoire, ignore_errors=True)
@@ -40357,7 +40371,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.121")
+        self.setWindowTitle("COURRIER ADRIEN 1.122")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -46832,7 +46846,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel(_T('Version 1.121 du 22/12/2026 à 00h52'))
+        lbl_version = QLabel(_T('Version 1.122 du 22/12/2026 à 22h13'))
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 

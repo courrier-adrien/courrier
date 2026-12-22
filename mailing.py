@@ -3,7 +3,7 @@ MAILING — Outil d'envoi de newsletter
 Utilise la config SMTP de COURRIER (comptes.json)
 """
 from langue import _T, _TF, _TE, _TV, _TN, _TM, langue as _LANGUE  # [LANGUE] traduire.py
-import sys, os, json, csv, time, smtplib, threading
+import sys, os, json, csv, time, smtplib, ssl, threading
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.header import Header
@@ -137,6 +137,22 @@ def lire_classeur(chemin):
         classeur.close()
 
 
+def _contexte_ssl():
+    """Sécurité (22/12/2026, audit) : sans contexte, smtplib ne vérifie PAS le certificat
+    du serveur, et le mot de passe pouvait partir vers un faux serveur. Mêmes certificats
+    que COURRIER (_nouveau_contexte_ssl) : certifi + magasin Windows (antivirus)."""
+    try:
+        import certifi
+        contexte = ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        contexte = ssl.create_default_context()
+    try:
+        contexte.load_default_certs()
+    except Exception:
+        pass
+    return contexte
+
+
 def connexion_smtp(compte):
     if not compte.get("ssl_direct", False):
         serveur = smtplib.SMTP("127.0.0.1", 1587)
@@ -145,11 +161,11 @@ def connexion_smtp(compte):
         host = compte.get("smtp_host", "")
         port = compte.get("smtp_port", 587)
         serveur = smtplib.SMTP(host, port)
-        serveur.starttls()
+        serveur.starttls(context=_contexte_ssl())
     else:
         host = compte.get("smtp_host", "")
         port = compte.get("smtp_port", 465)
-        serveur = smtplib.SMTP_SSL(host, port)
+        serveur = smtplib.SMTP_SSL(host, port, context=_contexte_ssl())
     serveur.login(compte["adresse"], compte["mdp"])
     return serveur
 
