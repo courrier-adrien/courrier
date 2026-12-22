@@ -129,8 +129,8 @@ VERSION_UTILISATEURS = False
 
 
 def planning_disponible():
-    """[AGENDA-PLANNING] 22/12/2026 : à l'essai, pas encore dans la version des utilisateurs."""
-    return not VERSION_UTILISATEURS
+    """[AGENDA-PLANNING] 22/12/2026 (demandé) : pour tous les utilisateurs."""
+    return True
 
 
 COMPTEURS = []                       # [(identifiant, nom)] de l'agenda ouvert (appliquer_compteurs)
@@ -506,7 +506,7 @@ class Rangement:
     Ce qui est vide n'est pas écrit. « J », « S1 »… : identifiants des compteurs, connus du téléphone."""
 
     CLE = "fiches"                                            # la liste, dans AGENDA.json
-    DEMIS = {"M": _T('matin'), "A": "aprem"}
+    DEMIS = {"M": "matin", "A": "aprem"}
 
     # ── lecture ──
     @staticmethod
@@ -519,7 +519,29 @@ class Rangement:
         """Toutes les fiches d'un fichier d'agenda ; un ancien fichier est converti en mémoire."""
         if cls.CLE not in donnees and donnees.get("lignes"):
             donnees = convertir_en_fiches(donnees)[0]
+        cls.reparer_matins(donnees)
         return donnees.get(cls.CLE) or []
+
+    @classmethod
+    def reparer_matins(cls, donnees):
+        """[AGENDA-MATIN-ANGLAIS] 22/12/2026 : la version 1.122 en anglais rangeait le matin sous
+        « morning » (clé traduite par erreur). Remis sous « matin », sans rien perdre."""
+        liste = donnees.get(cls.CLE)
+        if not isinstance(liste, list) or not any("morning" in l for l in liste):
+            return
+        ident = max((l.get("id") or 0 for l in liste), default=0)
+        neuve = []
+        for l in liste:
+            neuve.append(l)
+            if "morning" not in l:
+                continue
+            ev, la = l.pop("morning"), l.get(cls.DEMIS["M"]) or {}
+            if not (la.get("titre") or la.get("lieu") or la.get("heure")):
+                l[cls.DEMIS["M"]] = ev
+            elif ev.get("titre") or ev.get("lieu") or ev.get("heure"):
+                ident += 1          # les deux sont remplis : une fiche de plus le même jour
+                neuve.append({**cls.neuve_ajoutee(ident, l["date"], None, None), cls.DEMIS["M"]: ev})
+        liste[:] = neuve
 
     @staticmethod
     def du_jour(l):
@@ -857,6 +879,7 @@ class BaseAgenda:
     def _mettre_au_format(self):
         """Mises à niveau de l'ancien format, puis [AGENDA-NOUVEAU-RANGEMENT] conversion. Écrit sur le
         disque à la prochaine modification seulement, après une copie qui n'est jamais effacée."""
+        Rangement.reparer_matins(self.donnees)
         if (self.donnees.get("version") or 1) >= VERSION_FICHIER:
             return
         if "lignes" in self.donnees:
@@ -3206,7 +3229,7 @@ class VuePlanning(_VueDessinee):
     SEP_JOUR, SEP_SEMAINE = 2, 26
     LARG_MOIS, LARG_JOUR = 36, 138      # LARG_JOUR comprend la colonne des mois
     LARG_FLECHE = 34                    # flèche des compteurs, au bout de l'en-tête LIEU (22/12, demandé : plus de colonne à elle)
-    MOIS_COURTS = ("Janv", "Févr", "Mars", "Avr", "Mai", "Juin", "Juil", "Août", "Sept", "Oct", "Nov", "Déc")
+    MOIS_COURTS = (_T('Janv', 'Jan'), _T('Févr', 'Feb'), _T('Mars', 'Mar'), _T('Avr', 'Apr'), _T('Mai', 'May'), _T('Juin', 'Jun'), _T('Juil', 'Jul'), _T('Août', 'Aug'), _T('Sept', 'Sep'), _T('Oct', 'Oct'), _T('Nov', 'Nov'), _T('Déc', 'Dec'))
     compteur = Signal(str, str)   # date ISO, colonne : changer la valeur
     mois_visible = Signal(int, int)
     barre = barre_h = None
@@ -3368,10 +3391,10 @@ class VuePlanning(_VueDessinee):
         b, zone = self.fleche, self.parentWidget()
         if b is None or zone is None or not hasattr(self, "x_fin"):
             return
-        b.setVisible(not COMPTEURS_MASQUES)
+        b.setVisible(not COMPTEURS_MASQUES and bool(COMPTEURS))
         b.setText("▶" if self.compteurs_montres else "◀")
-        b.setToolTip("Replier les colonnes des compteurs" if self.compteurs_montres
-                     else "Déplier les colonnes des compteurs")
+        b.setToolTip(_T('Replier les colonnes des compteurs') if self.compteurs_montres
+                     else _T('Déplier les colonnes des compteurs'))
         b.setGeometry(int(max(self.LARG_JOUR, min(self.x_fin - self.barre_h.value(), zone.width()) - self.LARG_FLECHE)) + 3, 3,
                       self.LARG_FLECHE - 6, self.TETE - 8)
         b.raise_()
@@ -3554,7 +3577,7 @@ class VuePlanning(_VueDessinee):
         for g, dr, nom in ((self.LARG_JOUR, self.x_midi, _T('MATIN')), (self.x_midi, self.x_fin, _T('APRÈS-MIDI'))):
             x1 = g + self.l_heure
             x2 = x1 + self.l_titre
-            for a, b, t in ((g, x1, "HEURE"), (x1, x2, nom), (x2, dr, "LIEU")):
+            for a, b, t in ((g, x1, _T('HEURE', 'TIME')), (x1, x2, nom), (x2, dr, _T('LIEU', 'PLACE'))):
                 p.drawText(QRectF(a, y, b - a, h), centre, t)
         p.setFont(_police(10, True))
         x = self.x_cpt
@@ -3563,8 +3586,8 @@ class VuePlanning(_VueDessinee):
                 e["nom"], Qt.TextElideMode.ElideRight, int(larg - 5)))
             x += larg
         if l["rappels"]:
-            texte = ("RESTE À CONSOMMER" if all(reste for _e, _v, reste, _p in l["rappels"])
-                     else "RESTE À CONSOMMER (sans plafond : consommé)")
+            texte = (_T('RESTE À CONSOMMER') if all(reste for _e, _v, reste, _p in l["rappels"])
+                     else _T('RESTE À CONSOMMER (sans plafond : consommé)'))
             self._bande_valeurs(p, y + h, w, l, texte, [(e, v) for e, v, _r, _p in l["rappels"]])
         else:
             self._nom_a_gauche(p, y, h, l)
@@ -3573,7 +3596,7 @@ class VuePlanning(_VueDessinee):
         an, mois = l["mois"]
         p.fillRect(QRectF(0, l["y"], w, l["h"]), QColor(self.coul["mois_fond"]))
         p.fillRect(QRectF(0, l["y"], w, 2), QColor(self.coul["trait_fort"]))
-        self._bande_valeurs(p, l["y"], w, l, f"CONSOMMÉ EN {MOIS[mois - 1]} {an}",
+        self._bande_valeurs(p, l["y"], w, l, _TF('CONSOMMÉ EN {0} {1}', (MOIS[mois - 1]), (an)),
                             [(e, self.totaux[(an, mois)][e["col"]]) for e, _l in self.cols])
 
     def _bande_valeurs(self, p, y, w, l, texte, valeurs):
@@ -3611,13 +3634,13 @@ class VuePlanning(_VueDessinee):
             vx, vl = self._vue_h()
             p.drawText(QRectF(vx + 6, l["y"], vl - 12, sep),
                        _flag(Qt.AlignmentFlag.AlignLeft) | _flag(Qt.AlignmentFlag.AlignVCenter),
-                       f"SEMAINE {d.isocalendar()[1]}")
+                       _TF('SEMAINE {0}', (d.isocalendar()[1])))
         y, h = l["y"] + sep, l["h"] - sep
         r = QRectF(0, y, w, h)
         ep, coul_auj, fond = self.base.jour_actuel() if est_auj else (0, None, None)
         if fond or d.weekday() >= 5:
             p.fillRect(r, QColor(fond or self.coul["weekend"]))
-        self._zones.append((QRectF(0, y, w, h), l["iso"], None, "Double-clic : nouvel évènement"))
+        self._zones.append((QRectF(0, y, w, h), l["iso"], None, _T('Double-clic : nouvel évènement')))
         p.setPen(QColor(self.coul["trait"]))
         xs = [self.LARG_JOUR + self.l_heure, self.x_midi + self.l_heure]
         xs += [x + self.l_titre for x in xs]
@@ -3631,8 +3654,8 @@ class VuePlanning(_VueDessinee):
             places[id(ev)] = (yy, hr)
             self._barre_ev(p, ev, l["iso"], self.LARG_JOUR, self.x_fin, yy, hr)
             yy += hr + 1
-        for g, dr, cle, hs in ((self.LARG_JOUR, self.x_midi, _T('matin'), l["hm"]),
-                               (self.x_midi, self.x_fin, "aprem", l["ha"])):
+        for g, dr, cle, hs in ((self.LARG_JOUR, self.x_midi, Rangement.DEMIS["M"], l["hm"]),
+                               (self.x_midi, self.x_fin, Rangement.DEMIS["A"], l["ha"])):
             yd = yy
             for ev, hr in zip(l[cle], hs):
                 places[id(ev)] = (yd, hr)
@@ -3651,7 +3674,7 @@ class VuePlanning(_VueDessinee):
             for yv, v in nombres.items():
                 self._nombre(p, QRectF(x + 2, yv, larg - 3, self.HL), fmt_compteur(v, e), e)
             self._zones.append((QRectF(x, y, larg, h), l["iso"], None,
-                                f"{e['nom']}\n(double-clic : changer la valeur)"))
+                                _TF('{0}\n(double-clic : changer la valeur)', (e['nom']))))
             x += larg
         if self.cols:
             p.setPen(QColor(self.coul["trait"]))
@@ -3672,7 +3695,11 @@ class VuePlanning(_VueDessinee):
         p.drawText(QRectF(gx, y, self.LARG_MOIS, h), _flag(Qt.AlignmentFlag.AlignCenter), self.MOIS_COURTS[d.month - 1])
         p.setFont(_police(12, True))
         p.setPen(QColor(self.coul["or_"] if est_auj and not fond else clair))
-        p.drawText(QRectF(gx + self.LARG_MOIS + 5, y, 70, h), _flag(Qt.AlignmentFlag.AlignLeft) | milieu, JOURS[d.weekday()])
+        nom_jour = JOURS[d.weekday()]
+        while p.font().pixelSize() > 9 and QFontMetrics(p.font()).horizontalAdvance(nom_jour) > 69:
+            p.setFont(_police(p.font().pixelSize() - 1, True))         # « Wednesday », plus long
+        p.drawText(QRectF(gx + self.LARG_MOIS + 5, y, 70, h), _flag(Qt.AlignmentFlag.AlignLeft) | milieu, nom_jour)
+        p.setFont(_police(12, True))
         p.drawText(QRectF(gx + self.LARG_JOUR - 32, y, 26, h), _flag(Qt.AlignmentFlag.AlignRight) | milieu, str(d.day))
         r = QRectF(gx, y, _gl, h)            # cadres : la partie visible
         if est_auj and coul_auj:
@@ -3729,8 +3756,8 @@ class VuePlanning(_VueDessinee):
             x1 = g + self.l_heure
             x2 = x1 + self.l_titre
             p.setFont(_police(14, True))
-            p.drawText(QRectF(g, y, self.l_heure, h - 2), centre, "HEURE")
-            p.drawText(QRectF(x2, y, dr - x2, h - 2), centre, "LIEU")
+            p.drawText(QRectF(g, y, self.l_heure, h - 2), centre, _T('HEURE', 'TIME'))
+            p.drawText(QRectF(x2, y, dr - x2, h - 2), centre, _T('LIEU', 'PLACE'))
             p.setFont(_police(17, True))
             p.drawText(QRectF(x1, y, x2 - x1, h - 2), centre, nom)
             p.fillRect(QRectF(g - 1, y, 2, h), QColor(self.coul["trait_fort"]))
@@ -3763,7 +3790,7 @@ class VuePlanning(_VueDessinee):
         p.setFont(_police(12, True))
         p.setPen(QColor(self.coul["texte"]))
         p.drawText(QRectF(0, y + 2, self.x_cpt - 10, h - 2), _flag(Qt.AlignmentFlag.AlignRight)
-                   | _flag(Qt.AlignmentFlag.AlignVCenter), f"TOTAL {MOIS[self.mois - 1]} {self.an}")
+                   | _flag(Qt.AlignmentFlag.AlignVCenter), _TF('TOTAL {0} {1}', (MOIS[self.mois - 1]), (self.an)))
         tot, x = self.totaux.get((self.an, self.mois), {}), self.x_cpt
         for e, larg in self.cols:
             if tot.get(e["col"]):
@@ -6784,11 +6811,11 @@ class FenetreCategories(_FenetreReglages):
         lay.addSpacing(6)
         lay.addWidget(_barre_section(_T('COULEURS DES VUES')))
         self.carres_vues = {}
-        for cle, texte, sans in (("jour_fond", _T('Vue JOUR : couleur de fond'), "couleur d'origine"),
+        for cle, texte, sans in (("jour_fond", _T('Vue JOUR : couleur de fond'), _T("couleur d'origine")),
                                  ("jour_texte", _T('Vue JOUR : couleur des caractères'), "noir ou blanc selon le fond"),
-                                 ("semaine_fond", _T('Vue SEMAINE : couleur de fond'), "couleur d'origine"),
+                                 ("semaine_fond", _T('Vue SEMAINE : couleur de fond'), _T("couleur d'origine")),
                                  ("semaine_texte", _T('Vue SEMAINE : couleur des caractères'), "noir ou blanc selon le fond"),
-                                 ("mois_fond", _T('Vue MOIS : couleur de fond'), "couleur d'origine"),
+                                 ("mois_fond", _T('Vue MOIS : couleur de fond'), _T("couleur d'origine")),
                                  ("mois_texte", _T('Vue MOIS : couleur des caractères'), "noir ou blanc selon le fond")):
             self.carres_vues[cle] = self._ligne_couleur(
                 lay, texte, lambda c, k=cle: self.f.regler_couleurs_vues(**{k: c or ""}), sans)
@@ -6807,11 +6834,11 @@ class FenetreCategories(_FenetreReglages):
         # [AGENDA-PLANNING-BANDEAUX] 22/12 (demandé) : chacun choisit de les afficher ou non
         self.cb_bandeaux = {}
         for cle, texte, bulle in (
-                ("bandeau_debut", "Début de mois : titres des colonnes et reste à consommer",
-                 "Sous le nom du mois : heure, matin, lieu… et, pour chaque compteur, ce qui reste\n"
-                 "sur sa période (mois, année…). Sans plafond : le consommé.\n"
-                 "Période et plafond se choisissent dans RÉGLAGES COMPTEURS."),
-                ("bandeau_fin", "Fin de mois : consommé du mois", "Sous le dernier jour : le total du mois de chaque compteur")):
+                ("bandeau_debut", _T('Début de mois : titres des colonnes et reste à consommer'),
+                 _T('Sous le nom du mois : heure, matin, lieu… et, pour chaque compteur, ce qui reste\nsur sa période (mois, année…). Sans plafond : le consommé.\nPériode et plafond se choisissent dans RÉGLAGES COMPTEURS.'
+
+)),
+                ("bandeau_fin", _T('Fin de mois : consommé du mois'), _T('Sous le dernier jour : le total du mois de chaque compteur'))):
             cb = QCheckBox(texte)
             cb.setToolTip(bulle)
             cb.toggled.connect(lambda on, k=cle: self.f.regler_planning(**{k: on}))
@@ -6821,24 +6848,24 @@ class FenetreCategories(_FenetreReglages):
         def ligne(cle, texte, appliquer, sans):
             self.carres_planning[cle] = self._ligne_couleur(lay, texte, appliquer, sans)
 
-        self.cb_passes = QCheckBox("Colorier automatiquement les jours passés")
-        self.cb_passes.setToolTip("Les colonnes de date (mois, jour, numéro) des jours avant\n"
-                                  "aujourd'hui prennent les couleurs ci-dessous")
+        self.cb_passes = QCheckBox(_T('Colorier automatiquement les jours passés'))
+        self.cb_passes.setToolTip(_T("Les colonnes de date (mois, jour, numéro) des jours avant\naujourd'hui prennent les couleurs ci-dessous"
+))
         self.cb_passes.toggled.connect(lambda on: self.f.regler_jours_passes(actif=on))
         lay.addWidget(self.cb_passes)
         # choisir une couleur coche aussi la case
-        ligne("passes_bg", "Couleur de fond des jours passés",
+        ligne("passes_bg", _T('Couleur de fond des jours passés'),
               lambda c: self.f.regler_jours_passes(**({"bg": c, "actif": True} if c else {"actif": False})),
-              "jours passés non coloriés")
-        ligne("passes_fg", "Couleur du texte des jours passés",
-              lambda c: self.f.regler_jours_passes(fg=c or "", **({"actif": True} if c else {})), "blanc")
-        for cle, texte in (("fond", "Couleur de fond du planning"),
-                           ("texte", "Couleur des caractères du planning"),
-                           ("mois_fond", "Séparation des mois : couleur de fond"),
-                           ("mois_texte", "Séparation des mois : couleur du texte"),
-                           ("semaine_fond", "Séparation des semaines : couleur de fond"),
-                           ("semaine_texte", "Séparation des semaines : couleur du texte")):
-            ligne(cle, texte, lambda c, k=cle: self.f.regler_planning(**{k: c or ""}), "couleur d'origine")
+              _T('jours passés non coloriés'))
+        ligne("passes_fg", _T('Couleur du texte des jours passés'),
+              lambda c: self.f.regler_jours_passes(fg=c or "", **({"actif": True} if c else {})), _T('blanc'))
+        for cle, texte in (("fond", _T('Couleur de fond du planning')),
+                           ("texte", _T('Couleur des caractères du planning')),
+                           ("mois_fond", _T('Séparation des mois : couleur de fond')),
+                           ("mois_texte", _T('Séparation des mois : couleur du texte')),
+                           ("semaine_fond", _T('Séparation des semaines : couleur de fond')),
+                           ("semaine_texte", _T('Séparation des semaines : couleur du texte'))):
+            ligne(cle, texte, lambda c, k=cle: self.f.regler_planning(**{k: c or ""}), _T("couleur d'origine"))
 
     def _maj_planning(self):
         if not planning_disponible():
@@ -8246,11 +8273,11 @@ class PanneauFiche(QScrollArea):
         v.setContentsMargins(8, 5, 8, 5)
         v.setSpacing(2)
         # [AGENDA-FICHE-JOURNEE] 13/12 (demandé) : repos matin et après-midi = « journée »
-        demis = ((True, _T('journée')),) if (matin and apres) else ((matin, _T('matin')), (apres, _T('après-midi')))
-        for oui, nom in demis:
+        demis = ((True, _T('journée'), "J"),) if (matin and apres) else ((matin, _T('matin'), "M"), (apres, _T('après-midi'), "A"))
+        for oui, nom, demi in demis:
             if oui:
                 # [AGENDA-REPOS-HEURES]
-                h = self.f.base.heures_repos(d_iso, {"matin": "M", "après-midi": "A"}.get(nom, "J"))
+                h = self.f.base.heures_repos(d_iso, demi)
                 nom = ech_html(h) if h else nom
                 v.addWidget(QLabel(f"<span style='color:white'>{nom}</span> "
                                    f"<span style='background:{bg};color:{fg}'>&nbsp;{ech_html(str(lib))}&nbsp;</span>"))
@@ -9310,7 +9337,7 @@ class FenetreAgenda(QDialog):
         b.customContextMenuRequested.connect(lambda _p: self._menu_semaines())
         b.setToolTip(_T('Plusieurs semaines à la suite (roulette : une semaine plus tôt / plus tard)\nClic quand la vue est affichée, ou clic droit : nombre de semaines'
 ))
-        self.btns_vue["planning"].setToolTip("Une ligne par jour, tous les mois à la suite, avec les compteurs")
+        self.btns_vue["planning"].setToolTip(_T('Une ligne par jour, tous les mois à la suite, avec les compteurs'))
         self.btn_compteurs = self._bouton(_T('COMPTEURS'), self.style_bouton, self._basculer_compteurs)
         self.btn_compteurs.setToolTip(_T('Afficher ou cacher la ligne des compteurs'))
         lh.addWidget(self.btn_compteurs)

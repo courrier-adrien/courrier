@@ -921,8 +921,8 @@ TEXTES = {
         'Copyright Adrien.\nadrienmel@gmail.com\n\nDistributed under the PolyForm Noncommercial License 1.0.0.\nFull text: https://polyformproject.org/licenses/noncommercial/1.0.0\n\nYou may freely read, use, modify and redistribute this software for any NONcommercial purpose (personal, educational, non-profit, governmental...). All commercial use is reserved to the author.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nThird-party software: the PHONE button uses scrcpy (Apache 2.0), FFmpeg and libusb (LGPL 2.1), SDL (zlib) and adb (Android), redistributed unmodified under their own licenses, which are not covered by the COURRIER license. Details: LICENCES_TIERS.txt file in the scrcpy folder.',
     'Client mail multi-comptes IMAP et POP':
         'Multi-account IMAP and POP mail client',
-    'Version 1.122 du 22/12/2026 à 22h13':
-        'Version 1.122 of 22/12/2026 at 22h13',
+    'Version 1.123 du 22/12/2026 à 22h45':
+        'Version 1.123 of 22/12/2026 at 22h45',
     'À PROPOS':
         'ABOUT',
     "Mode d'emploi introuvable :\n{0}":
@@ -4127,6 +4127,8 @@ TEXTES = {
         'Appointment, event, holiday… visible in all views',
     'Afficher ou cacher la ligne des compteurs':
         'Show or hide the counters line',
+    'Une ligne par jour, tous les mois à la suite, avec les compteurs':
+        'One row per day, all months one after another, with the counters',
     'Plusieurs semaines à la suite (roulette : une semaine plus tôt / plus tard)\nClic quand la vue est affichée, ou clic droit : nombre de semaines':
         'Several weeks in a row (mouse wheel: one week earlier / later)\nClick when the view is shown, or right-click: number of weeks',
     'ANNÉE':
@@ -4477,20 +4479,54 @@ TEXTES = {
         'Frame thickness {0}',
     'Cadre :':
         'Frame:',
+    "couleur d'origine":
+        'original color',
+    'Séparation des semaines : couleur du texte':
+        'Week separator: text color',
+    'Séparation des semaines : couleur de fond':
+        'Week separator: background color',
+    'Séparation des mois : couleur du texte':
+        'Month separator: text color',
+    'Séparation des mois : couleur de fond':
+        'Month separator: background color',
+    'Couleur des caractères du planning':
+        'Planning: text color',
+    'Couleur de fond du planning':
+        'Planning: background color',
+    'blanc':
+        'white',
+    'Couleur du texte des jours passés':
+        'Text color of past days',
+    'jours passés non coloriés':
+        'past days not colored',
+    'Couleur de fond des jours passés':
+        'Background color of past days',
+    "Les colonnes de date (mois, jour, numéro) des jours avant\naujourd'hui prennent les couleurs ci-dessous":
+        'The date columns (month, day, number) of the days before\ntoday take the colors below',
+    'Colorier automatiquement les jours passés':
+        'Color past days automatically',
+    'Sous le dernier jour : le total du mois de chaque compteur':
+        "Under the last day: each counter's total for the month",
+    'Fin de mois : consommé du mois':
+        'End of month: used during the month',
+    'Sous le nom du mois : heure, matin, lieu… et, pour chaque compteur, ce qui reste\nsur sa période (mois, année…). Sans plafond : le consommé.\nPériode et plafond se choisissent dans RÉGLAGES COMPTEURS.':
+        'Under the month name: time, morning, place… and, for each counter, what remains\nfor its period (month, year…). No limit: what has been used.\nPeriod and limit are chosen in COUNTER SETTINGS.',
+    'Début de mois : titres des colonnes et reste à consommer':
+        'Start of month: column titles and what remains',
     'Vue MOIS : couleur des caractères':
-        'MONTH view: text colour',
+        'MONTH view: text color',
     'Vue MOIS : couleur de fond':
-        'MONTH view: background colour',
+        'MONTH view: background color',
     'Vue SEMAINE : couleur des caractères':
-        'WEEK view: text colour',
+        'WEEK view: text color',
     'Vue SEMAINE : couleur de fond':
-        'WEEK view: background colour',
+        'WEEK view: background color',
     'Vue JOUR : couleur des caractères':
-        'DAY view: text colour',
+        'DAY view: text color',
     'Vue JOUR : couleur de fond':
-        'DAY view: background colour',
+        'DAY view: background color',
     'COULEURS DES VUES':
-        'VIEW COLOURS',
+        'VIEW COLORS',
     'Ouvrir le dossier des sauvegardes':
         'Open the backup folder',
     "(aucune sauvegarde pour l'instant)":
@@ -4831,8 +4867,26 @@ TEXTES = {
         'SETTINGS',
     'Une case par jour : moitié haute = matin, moitié basse = après-midi. ':
         'One cell per day: top half = morning, bottom half = afternoon. ',
+    'TOTAL {0} {1}':
+        'TOTAL {0} {1}',
     '\n(double-clic : modifier)':
         '\n(double-click: edit)',
+    '{0}\n(double-clic : changer la valeur)':
+        '{0}\n(double-click: change the value)',
+    'Double-clic : nouvel évènement':
+        'Double-click: new event',
+    'SEMAINE {0}':
+        'WEEK {0}',
+    'CONSOMMÉ EN {0} {1}':
+        'USED IN {0} {1}',
+    'RESTE À CONSOMMER (sans plafond : consommé)':
+        'REMAINING (no limit: used)',
+    'RESTE À CONSOMMER':
+        'REMAINING',
+    'Déplier les colonnes des compteurs':
+        'Unfold the counter columns',
+    'Replier les colonnes des compteurs':
+        'Fold the counter columns',
     '{0}\n(double-clic : modifier)':
         '{0}\n(double-click: edit)',
     'JOURNÉE':
