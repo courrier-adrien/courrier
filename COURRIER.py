@@ -790,7 +790,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-21 12h15"
+VERSION_BUILD = "2026-12-22 00h52"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -1344,21 +1344,21 @@ def analyser_lien_survole(url, texte=""):
     try:
         morceaux = urlsplit(url or "")
     except ValueError:
-        return "adresse illisible"
+        return _T('adresse illisible')
     schema = morceaux.scheme.lower()
     if schema in ("javascript", "data", "vbscript"):
-        return f"lien « {schema}: » (exécute du code)"
+        return _TF('lien « {0}: » (exécute du code)', (schema))
     if schema not in ("http", "https"):
         return None   # mailto:, tel:... : rien à comparer
     if "@" in morceaux.netloc:
-        return "un « @ » cache la vraie destination"
+        return _T('un « @ » cache la vraie destination')
     hote = (morceaux.hostname or "").lower()
     if not hote:
         return None
     if re.fullmatch(r"[\d.]+", hote) or ":" in hote:
-        return "adresse IP au lieu d'un nom de site"
+        return _T("adresse IP au lieu d'un nom de site")
     if any(p.startswith("xn--") for p in hote.split(".")):
-        return "nom de site déguisé (caractères codés)"
+        return _T('nom de site déguisé (caractères codés)')
     t = (texte or "").strip().strip("<>()[]\"'«» ")
     if not t or " " in t or "\n" in t:
         return None
@@ -1370,7 +1370,7 @@ def analyser_lien_survole(url, texte=""):
             or hote_texte.rsplit(".", 1)[-1] in _EXTENSIONS_DOMAINE_COURANTES):
         return None
     if _domaine_de_base(hote_texte) != _domaine_de_base(hote):
-        return f"le texte annonce {_domaine_de_base(hote_texte)}, le lien mène à {_domaine_de_base(hote)}"
+        return _TF('le texte annonce {0}, le lien mène à {1}', (_domaine_de_base(hote_texte)), (_domaine_de_base(hote)))
     return None
 
 def url_fichier_reseau(url):
@@ -3884,6 +3884,89 @@ def _graph_ajouter_pieces_jointes(compte, msg_json, m):
     return m
 
 
+def lire_repondus_graph(compte, ids_dossiers):
+    """[REPONDU-OUTLOOK] 22/12/2026 (demandé) : marque « répondu » des comptes
+    Outlook, posée par le téléphone, Outlook ou Outlook.com (propriétés MAPI
+    0x1081 = dernière action : 102 répondre, 103 répondre à tous ; 0x1082 = sa
+    date), comme le fait COURRIER ADRIEN ANDROID. Lecture seule, et seulement
+    les mails modifiés depuis la dernière fois (90 jours la première). Un mail
+    pas encore sur le disque est gardé de côté pour le passage suivant. À sens
+    unique : n'efface jamais un « répondu ». Retourne les dossiers modifiés."""
+    import email.utils as _eu
+    fichier = os.path.join(DOSSIER_STORAGE, compte["adresse"].replace("@", "_at_"),
+                           "_repondus_graph.json")
+    try:
+        with open(fichier, encoding="utf-8") as f:
+            etat = json.load(f)
+    except Exception:
+        etat = {}
+    debut = time.time()
+    depuis = datetime.datetime.fromtimestamp(
+        etat.get("depuis") or debut - 90 * 86400, datetime.timezone.utc)
+    trouves = dict(etat.get("attente") or {})      # id -> [dossier, date de réponse]
+    lien = "/me/messages"
+    params = {
+        "$select": "id,parentFolderId",
+        "$top": "500",
+        "$filter": f"lastModifiedDateTime ge {depuis.strftime('%Y-%m-%dT%H:%M:%SZ')}",
+        "$expand": "singleValueExtendedProperties($filter=id eq 'Integer 0x1081' "
+                   "or id eq 'SystemTime 0x1082')",
+    }
+    while lien:
+        reponse = _appel_graph(compte, "GET", lien, params=params, timeout=60) or {}
+        params = None
+        for m in reponse.get("value", []):
+            props = {str(p.get("id", "")).lower(): str(p.get("value", ""))
+                     for p in m.get("singleValueExtendedProperties") or []}
+            if props.get("integer 0x1081") not in ("102", "103"):
+                continue
+            try:
+                quand = props["systemtime 0x1082"].split(".")[0].rstrip("Z")
+                date = _eu.formatdate(datetime.datetime.fromisoformat(quand).replace(
+                    tzinfo=datetime.timezone.utc).timestamp(), localtime=True)
+            except Exception:
+                date = ""
+            trouves[m["id"]] = [m.get("parentFolderId") or "", date]
+        lien = reponse.get("@odata.nextLink")
+        if lien and lien.startswith(URL_GRAPH_BASE):
+            lien = lien[len(URL_GRAPH_BASE):]
+
+    changes, attente = {}, {}
+    metas = {}
+    for uid, (dossier, date) in trouves.items():
+        for d in dict.fromkeys([dossier] + list(ids_dossiers)):
+            if not d:
+                continue
+            if d not in metas:
+                metas[d] = charger_cache_meta(compte, d) if os.path.isdir(os.path.join(
+                    os.path.dirname(fichier), d.replace("/", "_"))) else {}
+            if uid in metas[d]:
+                if not metas[d][uid].get("repondu"):
+                    changes.setdefault(d, {})[uid] = date
+                break
+        else:
+            attente[uid] = [dossier, date]
+    for d, mails in changes.items():
+        with _verrou_cache_meta(chemin_cache_meta(compte, d)):
+            meta, fiable = lire_cache_meta(compte, d)
+            if not fiable:
+                attente.update({u: [d, date] for u, date in mails.items()})
+                continue
+            for uid, date in mails.items():
+                if uid in meta:
+                    meta[uid]["repondu"] = True
+                    if date and not meta[uid].get("date_reponse"):
+                        meta[uid]["date_reponse"] = date
+            sauvegarder_cache_meta(compte, d, meta)
+        print(f"[REPONDU-OUTLOOK] {compte['adresse']} ...{d[-12:]} : "
+              f"{len(mails)} mail(s) marqué(s) répondu(s) ailleurs que dans COURRIER")
+    tmp = f"{fichier}.{_threading.get_ident()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({"depuis": debut - 300, "attente": dict(list(attente.items())[-500:])}, f)
+    os.replace(tmp, fichier)
+    return list(changes)
+
+
 class SynchroniseurGraph(QThread):
     """Équivalent Graph de SynchroniseurCache — pour chaque dossier du
     compte, compare les id de messages présents côté serveur à ceux déjà
@@ -4170,6 +4253,12 @@ class SynchroniseurGraph(QThread):
                     except Exception as e:
                         print(f"[SYNCHRO-GRAPH] {adresse} — {nom_dossier} : {e}")
                         continue
+                if self._actif:
+                    try:
+                        for id_dossier in lire_repondus_graph(compte, [i for _n, i in dossiers]):
+                            self.nouveaux_mails.emit(adresse, id_dossier)
+                    except Exception as e:
+                        print(f"[REPONDU-OUTLOOK] {adresse} : lecture impossible — {e}")
             except Exception as e:
                 print(f"[SYNCHRO-GRAPH] {adresse} : {e}")
                 continue
@@ -20229,6 +20318,15 @@ def enregistrer_reponse_globale(compte, message_id, date_reponse):
     except Exception:
         pass
 
+def oublier_reponse_globale(compte, message_id):
+    """[REPONSE-AUTRE-MAIL] Efface une réponse enregistrée à tort."""
+    try:
+        donnees = charger_reponses_globales(compte)
+        if donnees.pop(_nettoyer_message_id(message_id), None) is not None:
+            sauvegarder_reponses_globales(compte, donnees)
+    except Exception:
+        pass
+
 def enregistrer_pointeur_reponse_globale(compte, message_id, dossier_reponse,
                                           uid_reponse, message_id_reponse):
     """Complète l'entrée existante d'un Message-ID avec l'emplacement réel
@@ -21284,28 +21382,13 @@ class DeplaceurMessages(QThread):
                                 except Exception:
                                     pass
                             if not date_reponse_src:
-                                try:
-                                    adresse = self.compte["adresse"].replace("@", "_at_")
-                                    dossier_compte_r = os.path.join(DOSSIER_STORAGE, adresse)
-                                    if os.path.isdir(dossier_compte_r):
-                                        for nom_safe_r in os.listdir(dossier_compte_r):
-                                            chemin_meta_r = os.path.join(dossier_compte_r, nom_safe_r, "_meta.json")
-                                            if not os.path.isfile(chemin_meta_r):
-                                                continue
-                                            try:
-                                                with open(chemin_meta_r, encoding="utf-8") as _fm:
-                                                    meta_r = json.load(_fm)
-                                                for uid_r, info_r in meta_r.items():
-                                                    dr = info_r.get("date_reponse", "")
-                                                    if dr and info_r.get("sujet", "") == infos_src.get("sujet", "X_IMPOSSIBLE_X"):
-                                                        date_reponse_src = dr
-                                                        break
-                                            except Exception:
-                                                continue
-                                            if date_reponse_src:
-                                                break
-                                except Exception:
-                                    pass
+                                # [REPONSE-AUTRE-MAIL] 22/12/2026 : registre par
+                                # Message-ID. Avant, on prenait la date du premier
+                                # mail de MÊME SUJET : dans un échange suivi, un mail
+                                # jamais répondu recevait la date d'une réponse plus
+                                # ancienne.
+                                date_reponse_src = lire_reponse_globale(
+                                    self.compte, message_ids.get(uid_src_str, ""))
                             repondu_src = infos_src.get("repondu", False) or (date_reponse_src != "")
                             if repondu_src or date_reponse_src:
                                 meta_dst = charger_cache_meta(self.compte, self.dossier_destination_imap)
@@ -21457,43 +21540,12 @@ class RattrapageDatesReponse(QThread):
                     except Exception:
                         continue
 
-                    sujet_recu = decoder_entete(msg.get("Subject", "")).strip()
-                    sujet_clean = sujet_recu
-                    for pfx in ("Re: Re: ", "Re: ", "RE: RE: ", "RE: ", "Rép: ", "Rép : "):
-                        if sujet_clean.lower().startswith(pfx.lower()):
-                            sujet_clean = sujet_clean[len(pfx):]
-                            break
-                    variantes = [f"Re: {sujet_clean}", f"RE: {sujet_clean}",
-                                 f"Rép: {sujet_clean}", sujet_recu]
-
-                    date_reponse = ""
-                    conn_sent = None
-                    try:
-                        conn_sent = connexion_imap(compte)
-                        conn_sent = _authentifier_connexion_imap(conn_sent, compte)
-                        dossier_envoyes = self._trouver_dossier_envoyes(conn_sent) or "INBOX.Sent"
-                        st, _ = conn_sent.select(f'"{dossier_envoyes}"', readonly=True)
-                        if st == "OK":
-                            for variante in variantes:
-                                try:
-                                    st2, uids_s = conn_sent.uid('search', None, f'SUBJECT "{variante}"')
-                                    if st2 == "OK" and uids_s and uids_s[0]:
-                                        uid_list = uids_s[0].split()
-                                        if uid_list:
-                                            st3, d3 = conn_sent.uid('fetch', uid_list[-1],
-                                                "(BODY.PEEK[HEADER.FIELDS (DATE)])")
-                                            if st3 == "OK" and d3 and d3[0]:
-                                                raw_h = d3[0][1] if isinstance(d3[0], tuple) else b""
-                                                msg_r = email.message_from_bytes(raw_h)
-                                                date_reponse = msg_r.get("Date", "")
-                                                if date_reponse:
-                                                    break
-                                except Exception:
-                                    continue
-                    except Exception:
-                        pass
-                    finally:
-                        fermer_connexion_imap(conn_sent)
+                    # [REPONSE-AUTRE-MAIL] même recherche que partout ailleurs
+                    trouve = chercher_reponse_locale(
+                        compte, msg.get("Message-ID", ""),
+                        decoder_entete(msg.get("Subject", "")).strip(),
+                        decoder_entete(msg.get("From", "")), msg.get("Date", ""))
+                    date_reponse = trouve["date"] if trouve else ""
 
                     if date_reponse:
                         try:
@@ -22755,6 +22807,10 @@ class ChargeurMessagesCache(QThread):
             # indépendant de la fiabilité de ces générateurs.
             purger_fantomes_cache(self.compte, self.dossier)
             meta_cache = charger_cache_meta(self.compte, self.dossier)
+            try:
+                reparer_dates_reponse(self.compte, self.dossier, meta_cache)
+            except Exception as e:
+                print(f"[REPONSE-AUTRE-MAIL] {type(e).__name__}: {e}")
             uids_locaux = uids_visibles_en_cache(self.compte, self.dossier, meta_cache)
             if not uids_locaux:
                 self.messages_charges.emit([])
@@ -24919,6 +24975,15 @@ def dossiers_envoyes_locaux(compte):
     if not os.path.isdir(base):
         return []
     resultat = []
+    if compte.get("protocole") == "graph":
+        # [REPONDU-OUTLOOK] dossiers rangés sous leur identifiant, jamais
+        # reconnus par le nom : on passe par l'arborescence enregistrée
+        for nom, ident in charger_cache_arbo(compte)[1] or []:
+            safe = str(ident).replace("/", "_").replace("\\", "_").replace('"', '')
+            if (nom.lower() in _NOMS_DOSSIER_ENVOYES or est_dossier_envoyes(nom)) \
+                    and safe not in resultat and os.path.isdir(os.path.join(base, safe)):
+                resultat.append(safe)
+        return resultat
     for nom in os.listdir(base):
         if not os.path.isdir(os.path.join(base, nom)):
             continue
@@ -24987,6 +25052,86 @@ def data_uri_vers_cid_pour_envoi(corps_html):
                       count=1, flags=re.IGNORECASE)
 
     return re.sub(r'<img\b[^>]*>', _balise, corps_html, flags=re.IGNORECASE)
+
+
+# [IMAGE-DANS-TEXTE] (21/12/2026) bouton Image de la rédaction
+COTE_MAX_IMAGE_TEXTE = 1200
+
+
+def preparer_image_pour_texte(chemin):
+    """(mime, données) d'une image à placer dans le texte d'un mail. Un petit
+    JPEG, PNG ou GIF part tel quel ; une grande image est réduite à
+    COTE_MAX_IMAGE_TEXTE (une photo d'appareil déborderait chez le
+    destinataire) et les autres formats sont convertis. ValueError si
+    l'image est illisible."""
+    from PySide6.QtGui import QImageReader, QImageIOHandler
+    from PySide6.QtCore import QBuffer, QByteArray, QIODevice
+    lecteur = QImageReader(chemin)
+    lecteur.setDecideFormatFromContent(True)
+    lecteur.setAutoTransform(True)   # photo prise téléphone tourné
+    genre = bytes(lecteur.format()).decode("ascii", "replace").lower()
+    taille = lecteur.size()
+    droite = lecteur.transformation() == QImageIOHandler.Transformation.TransformationNone
+    mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif"}.get(genre)
+    petite = taille.isValid() and max(taille.width(), taille.height()) <= COTE_MAX_IMAGE_TEXTE
+    # Un GIF n'est jamais réduit : il perdrait son animation
+    if mime and droite and (petite or mime == "image/gif") and lecteur.canRead():
+        with open(chemin, "rb") as f:
+            return mime, f.read()
+    image = lecteur.read()
+    if image.isNull():
+        raise ValueError(lecteur.errorString())
+    if max(image.width(), image.height()) > COTE_MAX_IMAGE_TEXTE:
+        image = image.scaled(COTE_MAX_IMAGE_TEXTE, COTE_MAX_IMAGE_TEXTE,
+                             Qt.AspectRatioMode.KeepAspectRatio,
+                             Qt.TransformationMode.SmoothTransformation)
+    en_png = genre == "png" or image.hasAlphaChannel()
+    octets = QByteArray()
+    tampon = QBuffer(octets)
+    tampon.open(QIODevice.OpenModeFlag.WriteOnly)
+    if not image.save(tampon, "PNG" if en_png else "JPEG", -1 if en_png else 88):
+        raise ValueError("conversion impossible")
+    tampon.close()
+    return ("image/png" if en_png else "image/jpeg"), bytes(octets)
+
+
+def extraire_images_du_texte(corps_html):
+    """[IMAGE-DANS-TEXTE] Au moment d'envoyer : remplace les images écrites
+    dans le HTML (data URI, que Gmail et d'autres n'affichent pas) par des
+    "cid:...", et renvoie (html, parts MIME à placer en multipart/related)."""
+    import base64
+    from email.mime.base import MIMEBase
+    from email import encoders
+    parts, cids = [], {}
+
+    def _balise(m):
+        balise = m.group(0)
+        ms = re.search(r'(\ssrc\s*=\s*)(["\'])data:image/(png|jpe?g|gif|webp|bmp);base64,([^"\']+)\2',
+                       balise, re.IGNORECASE)
+        if not ms:
+            return balise
+        genre = ms.group(3).lower().replace("jpg", "jpeg")
+        try:
+            donnees = base64.b64decode(ms.group(4))
+        except Exception:
+            return balise
+        if not donnees:
+            return balise
+        cid = cids.get(donnees)
+        if cid is None:   # une même image répétée ne part qu'une fois
+            cid = cids[donnees] = f"{uuid.uuid4().hex}@image"
+            part = MIMEBase("image", genre)
+            part.set_payload(donnees)
+            encoders.encode_base64(part)
+            part.add_header("Content-ID", f"<{cid}>")
+            part.add_header("Content-Disposition", "inline",
+                            filename=f"image{len(cids)}.{genre.replace('jpeg', 'jpg')}")
+            parts.append(part)
+        balise = balise[:ms.start()] + f'{ms.group(1)}"cid:{cid}"' + balise[ms.end():]
+        return re.sub(r'\sdata-cid\s*=\s*(["\'])[^"\']*\1', '', balise, flags=re.IGNORECASE)
+
+    corps_html = re.sub(r'<img\b[^>]*>', _balise, corps_html or "", flags=re.IGNORECASE)
+    return corps_html, parts
 
 
 def _sujet_normalise_reponse(sujet):
@@ -25085,66 +25230,86 @@ def chercher_reponse_locale(compte, message_id="", sujet_recu="", expediteur="",
     return {"date": date_rep, "dossier_safe": dossier_safe, "uid": uid,
             "message_id": mid_rep}
 
-def chercher_date_reponse_locale(compte, sujet_recu, message_id=""):
-    """Retrouve la date à laquelle l'utilisateur a répondu à un mail, en
-    travaillant UNIQUEMENT sur le disque (18/09/2026, principe de COURRIER :
-    on ne travaille que sur le disque, jamais sur le serveur). Remplace la
-    recherche IMAP SUBJECT dans le dossier 'envoyés' que faisait ChargeurCorps
-    à l'ouverture d'un mail répondu sans date connue.
+def _ecart_reponse_impossible(date_reponse, date_mail):
+    """[REPONSE-AUTRE-MAIL] Secondes dont la réponse PRÉCÈDE le mail reçu ;
+    0 si les dates sont cohérentes (une heure de tolérance pour les horloges
+    mal réglées) ou illisibles."""
+    try:
+        ecart = (parsedate_to_datetime(date_mail).timestamp()
+                 - parsedate_to_datetime(date_reponse).timestamp())
+    except Exception:
+        return 0
+    return ecart if ecart > 3600 else 0
 
-    1) registre global des réponses, indexé par Message-ID (survit aux
-       déplacements) ; 2) cache local du/des dossier(s) 'envoyés' : mêmes
-       variantes de sujet que l'ancienne recherche serveur ("Re: ...", "RE: ...",
-       "Rép: ...", sujet brut), recherche par sous-chaîne insensible à la casse
-       comme IMAP SUBJECT, et le mail le plus récent (UID le plus élevé) l'emporte.
-    Retourne la date (en-tête Date) ou "" si rien n'est trouvé localement."""
-    if message_id:
+
+_REPONSES_VERIFIEES = set()   # (adresse, dossier, uid) laissés tels quels
+
+
+def reparer_dates_reponse(compte, dossier, meta):
+    """[REPONSE-AUTRE-MAIL] 22/12/2026 : corrige les dates de réponse
+    antérieures au mail lui-même (« répondu le 8 » sur un mail du 20), venues
+    des anciennes recherches par sujet. La vraie réponse est reprise du registre
+    ou retrouvée dans les Envoyés ; sinon la mention est effacée. Un écart de
+    moins d'un jour sans meilleure réponse est laissé (horloge de
+    l'expéditeur). Travaille sur le disque ; modifie aussi `meta`."""
+    corriges = {}
+    for uid, info in list(meta.items()):
+        if not isinstance(info, dict) or not info.get("date_reponse"):
+            continue
+        ecart = _ecart_reponse_impossible(info["date_reponse"], info.get("date", ""))
+        cle = (compte["adresse"], dossier, uid)
+        if not ecart or cle in _REPONSES_VERIFIEES:
+            continue
+        mid = extraire_message_id_eml(compte, dossier, uid)
+        if not mid:
+            continue
+        date = lire_reponse_globale(compte, mid)
+        if date and _ecart_reponse_impossible(date, info["date"]):
+            date = ""
+        if not date:
+            trouve = chercher_reponse_locale(
+                compte, mid, info.get("sujet", ""), info.get("de", ""), info["date"])
+            date = trouve["date"] if trouve else ""
+        if not date and ecart < 86400:
+            _REPONSES_VERIFIEES.add(cle)
+            continue
+        corriges[uid] = (info["date_reponse"], date)
+        if date:
+            enregistrer_reponse_globale(compte, mid, date)
+        else:
+            oublier_reponse_globale(compte, mid)
+        chemin_reply = chemin_cache_eml(compte, dossier, uid).replace(".eml", ".reply")
         try:
-            dr = lire_reponse_globale(compte, message_id)
-            if dr:
-                return dr
-        except Exception:
-            pass
-    sujet_clean = sujet_recu
-    for pfx in ("Re: Re: ", "Re: ", "RE: RE: ", "RE: ", "Rép: ", "Rép : "):
-        if sujet_clean.lower().startswith(pfx.lower()):
-            sujet_clean = sujet_clean[len(pfx):]
-            break
-    variantes = [f"Re: {sujet_clean}", f"RE: {sujet_clean}", f"Rép: {sujet_clean}", sujet_recu]
-    adresse_safe = compte["adresse"].replace("@", "_at_")
-    candidats = []   # (uid_int, sujet, date)
-    for dossier_safe in dossiers_envoyes_locaux(compte):
-        chemin_dossier = os.path.join(DOSSIER_STORAGE, adresse_safe, dossier_safe)
-        meta = charger_cache_meta(compte, dossier_safe)
-        try:
-            uids_eml = [uid_depuis_nom_fichier(f[:-4]) for f in os.listdir(chemin_dossier)
-                        if f.endswith(".eml")]
+            if date:
+                with open(chemin_reply, "w", encoding="utf-8") as f:
+                    f.write(date)
+            elif os.path.exists(chemin_reply):
+                os.remove(chemin_reply)
         except OSError:
-            continue
-        for uid_str in uids_eml:
-            info = meta.get(uid_str) or {}
-            sujet, date = info.get("sujet", ""), info.get("date", "")
-            if not (sujet and date):
-                try:   # mail pas (encore) dans _meta.json : lire ses en-têtes
-                    with open(chemin_cache_eml(compte, dossier_safe, uid_str), "rb") as f:
-                        ent = email.message_from_bytes(f.read(16384))
-                    sujet = decoder_entete(ent.get("Subject", ""))
-                    date = ent.get("Date", "")
-                except Exception:
+            pass
+    if not corriges:
+        return
+    with _verrou_cache_meta(chemin_cache_meta(compte, dossier)):
+        sur_disque, fiable = lire_cache_meta(compte, dossier)
+        for source in ((meta, sur_disque) if fiable else (meta,)):
+            for uid, (_ancienne, date) in corriges.items():
+                if uid not in source:
                     continue
-            try:
-                uid_int = int(uid_str)
-            except ValueError:
-                uid_int = 0
-            candidats.append((uid_int, sujet, date))
-    for variante in variantes:
-        v = variante.strip().lower()
-        if not v:
-            continue
-        trouves = [c for c in candidats if c[2] and v in c[1].lower()]
-        if trouves:
-            return max(trouves, key=lambda c: c[0])[2]
-    return ""
+                if date:
+                    source[uid]["date_reponse"] = date
+                else:
+                    source[uid].pop("date_reponse", None)
+                    source[uid].pop("repondu", None)
+        if fiable:
+            sauvegarder_cache_meta(compte, dossier, sur_disque)
+    for uid, (ancienne, date) in corriges.items():
+        print(f"[REPONSE-AUTRE-MAIL] {compte['adresse']} {dossier} UID={uid} : "
+              f"{ancienne} -> {date or 'effacée'}")
+
+
+class RelaisReponse(QObject):
+    """[MENTION-SANS-REPONSE] Rend au fil de la fenêtre la réponse retrouvée."""
+    fini = Signal(object)
 
 
 class ChargeurCorps(QThread):
@@ -25246,7 +25411,7 @@ class ChargeurCorps(QThread):
                     if not date_reponse:
                         # 100 % disque (18/09/2026, principe de COURRIER) : registre
                         # global par Message-ID puis cache local du dossier
-                        # 'envoyés' — voir chercher_date_reponse_locale. Plus de
+                        # 'envoyés' — voir chercher_reponse_locale. Plus de
                         # connexion IMAP ni de recherche SUBJECT sur le serveur à
                         # l'ouverture d'un mail.
                         if self.compte.get("protocole") != "graph":
@@ -25266,11 +25431,6 @@ class ChargeurCorps(QThread):
                                         msg.get("Date", ""))
                                     if trouve:
                                         date_reponse = trouve["date"]
-                                if not date_reponse:
-                                    date_reponse = chercher_date_reponse_locale(
-                                        self.compte,
-                                        decoder_entete(msg.get("Subject", "")).strip(),
-                                        mid_dr or "")
                                 # Registre global par Message-ID : la date
                                 # survit ensuite à tout (déplacement, UID,
                                 # purge du .reply, vidage du cache).
@@ -26519,6 +26679,40 @@ def saisie_heure_auto(champ):
     champ.textEdited.connect(_corriger)
 
 
+class JourActuelEnOr(QObject):
+    """[CALENDRIER-JOUR-OR] 21/12/2026 (demandé) : dans un petit calendrier, le jour
+    actuel en jaune or. Le jour choisi (rouge de la feuille de style) passe devant,
+    aussi quand c'est le jour actuel. Recalculé à chaque ouverture : COURRIER
+    reste souvent ouvert après minuit.
+    Même classe dans agenda_complet.py."""
+
+    def __init__(self, cal):
+        super().__init__(cal)
+        self._cal, self._jour = cal, None
+        cal.installEventFilter(self)
+        self.maj()
+
+    def maj(self):
+        from PySide6.QtCore import QDate
+        from PySide6.QtGui import QTextCharFormat
+        jour = QDate.currentDate()
+        if jour == self._jour:
+            return
+        if self._jour is not None:
+            self._cal.setDateTextFormat(self._jour, QTextCharFormat())
+        fmt = QTextCharFormat()
+        fmt.setBackground(QColor("#DAA520"))
+        fmt.setForeground(QColor("black"))
+        fmt.setFontWeight(700)
+        self._cal.setDateTextFormat(jour, fmt)
+        self._jour = jour
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.Show:
+            self.maj()
+        return False
+
+
 def habiller_calendrier(champ_date):
     """Calendrier déroulant d'un QDateEdit au style de COURRIER :
     navigation sombre, sélection rouge, week-ends en rouge. Mis en
@@ -26578,6 +26772,7 @@ def habiller_calendrier(champ_date):
     cal.setWeekdayTextFormat(_Qt.DayOfWeek.Saturday, fmt_rouge)
     cal.setWeekdayTextFormat(_Qt.DayOfWeek.Sunday, fmt_rouge)
     cal.setGridVisible(False)
+    JourActuelEnOr(cal)
 
 
 def _categories_taches():
@@ -28389,6 +28584,10 @@ class DialogueCarnetAdresses(QDialog):
         self._libelle_cible = libelle_cible
         from PySide6.QtWidgets import QLineEdit
         self.setWindowTitle(_TF('ADRESSES → {0}', (libelle_cible)) if self._champs_cibles else _T('ADRESSES'))
+        # [ICONES-FENETRES] 21/12/2026 (demandé) : icône du raccourci Android CARNET
+        _ico = os.path.join(DOSSIER_ICONES, "carnet.ico")
+        if os.path.exists(_ico):
+            self.setWindowIcon(QIcon(_ico))
         self.setWindowFlags(
             Qt.WindowType.Window |
             Qt.WindowType.WindowTitleHint |
@@ -29831,8 +30030,8 @@ class DialogueCarnetAdresses(QDialog):
             return _html.escape(t or "").replace("\n", "<br>")
 
         lignes = [f"<span style='font-size:16px; font-weight:bold;'>{_e(c.get('nom')) or _T('(sans nom)')}</span>"]
-        for libelle, champ in (("Groupe", "dossier"), (_T('Mail'), "email"), (_T('Mail 2'), "email2"), (_T('Portable'), "portable"),
-                               (_T('Fixe'), "fixe"), ("Autres téléphones", "autres_tel")):
+        for libelle, champ in ((_T('Groupe', 'Group'), "dossier"), (_T('Mail'), "email"), (_T('Mail 2'), "email2"), (_T('Portable'), "portable"),
+                               (_T('Fixe'), "fixe"), (_T('Autres téléphones', 'Other phones'), "autres_tel")):
             if c.get(champ):
                 lignes.append(_TF("<span style='color:#aaaaaa;'>{0} :</span> {1}", (libelle), (_e(c[champ]))))
         if (c.get("notes") or "").strip():
@@ -35295,6 +35494,13 @@ class FenetreRedaction(QDialog):
         btn_emoji.clicked.connect(self._ouvrir_boite_emoticones)
         barre_forme.addWidget(btn_emoji)
 
+        btn_image = QPushButton(" Image ")   # [IMAGE-DANS-TEXTE]
+        btn_image.setStyleSheet(STYLE_BOUTON)
+        btn_image.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+        btn_image.setToolTip(_T("Placer une image dans le texte, à l'endroit du curseur"))
+        btn_image.clicked.connect(self._inserer_image_texte)
+        barre_forme.addWidget(btn_image)
+
         # Bouton unique "Langue" (12/10/2026) : traduire ou corriger, sur cet
         # ordinateur ou avec Claude — les choix se font dans DialogueLangue.
         # Largeur figée sur celle du libellé : pendant le travail, le bouton
@@ -36089,6 +36295,42 @@ class FenetreRedaction(QDialog):
             f"document.execCommand('insertHTML', false, {json.dumps(html_img)});"
         )
         self.webview.page().runJavaScript(js)
+        self.webview.setFocus()
+
+    # Dossier de la dernière image insérée, gardé le temps de la session
+    _dossier_derniere_image = ""
+
+    def _inserer_image_texte(self):
+        """[IMAGE-DANS-TEXTE] Bouton Image : place une ou plusieurs images
+        dans le texte, à l'endroit du curseur. Elles sont en data URI dans
+        l'éditeur et deviennent des images intégrées standard à l'envoi
+        (voir extraire_images_du_texte)."""
+        if not self._chargement_termine:
+            return
+        import base64
+        from PySide6.QtWidgets import QFileDialog, QMessageBox
+        dossier = FenetreRedaction._dossier_derniere_image or os.path.expanduser("~")
+        chemins, _ = QFileDialog.getOpenFileNames(
+            self, _T('Choisir une image'), dossier, "Images (*.png *.jpg *.jpeg *.gif *.bmp *.webp)")
+        if not chemins:
+            return
+        FenetreRedaction._dossier_derniere_image = os.path.dirname(chemins[0])
+        balises = []
+        for chemin in chemins:
+            try:
+                mime, donnees = preparer_image_pour_texte(chemin)
+            except Exception as e:
+                QMessageBox.warning(self, "Image", _TF('Lecture impossible :\n{0}\n{1}', (os.path.basename(chemin)), (e)))
+                continue
+            b64 = base64.b64encode(donnees).decode("ascii")
+            balises.append(f'<img src="data:{mime};base64,{b64}" style="max-width:100%;border:0;">')
+        if not balises:
+            return
+        if self._apercu_pj_chemin:
+            self._fermer_apercu_pj()   # sinon l'image arriverait dans un texte masqué
+        self.webview.page().runJavaScript(
+            "document.getElementById('zone-edition').focus();"
+            f"document.execCommand('insertHTML', false, {json.dumps('<br>'.join(balises))});")
         self.webview.setFocus()
 
     def _ouvrir_boite_emoticones(self):
@@ -37099,6 +37341,7 @@ class FenetreRedaction(QDialog):
         commun à l'envoi et au brouillon."""
         from email.mime.text import MIMEText
         from email.mime.multipart import MIMEMultipart
+        corps_html, images_texte = extraire_images_du_texte(corps_html)   # [IMAGE-DANS-TEXTE]
         # Générer un repli texte brut à partir du HTML, pour les clients qui ne
         # savent pas afficher le HTML (et pour la bonne forme du mail)
         try:
@@ -37146,10 +37389,12 @@ class FenetreRedaction(QDialog):
             # Seulement celles encore dans le texte [BROUILLONS]
             images_cid_a_preserver = {c: i for c, i in images_cid_a_preserver.items()
                                       if f"cid:{i[0]}" in corps_html}
-        if images_cid_a_preserver:
+        if images_cid_a_preserver or images_texte:
             corps_lie = MIMEMultipart("related")
             corps_lie.attach(corps)
-            for chemin_img, (cid_img, mime_img) in images_cid_a_preserver.items():
+            for part_img in images_texte:
+                corps_lie.attach(part_img)
+            for chemin_img, (cid_img, mime_img) in (images_cid_a_preserver or {}).items():
                 try:
                     type_principal_img, type_secondaire_img = mime_img.split("/", 1)
                     with open(chemin_img, "rb") as f_img:
@@ -40112,7 +40357,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.120")
+        self.setWindowTitle("COURRIER ADRIEN 1.121")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -41077,8 +41322,7 @@ class ClientMail(QMainWindow):
             self._btn_agenda_complet = btn_agenda_complet
             btn_agenda_complet.clicked.connect(
                 self._suivre_fenetre(btn_agenda_complet, self.ouvrir_agenda_complet))
-            layout_haut.addWidget(btn_agenda_complet)
-            layout_haut.addSpacing(3)
+            # placé plus bas, à droite de RECHERCHER [AGENDA-A-DROITE]
             self._widgets_modulables["agenda"] = [btn_agenda_complet]     # [MODE-AGENDA]
 
         self.btn_tri = QPushButton(_T('CHRONO'))
@@ -41118,6 +41362,12 @@ class ClientMail(QMainWindow):
         self.btn_effacer_filtre.setVisible(False)
         layout_haut.addWidget(self.btn_effacer_filtre)
         layout_haut.addSpacing(3)
+
+        # [AGENDA-A-DROITE] 21/12/2026 (demandé) : AGENDA-TÂCHES-NOTES à droite de
+        # RECHERCHER (et de son ✕, qui reste collé à lui)
+        if hasattr(self, "_btn_agenda_complet"):
+            layout_haut.addWidget(self._btn_agenda_complet)
+            layout_haut.addSpacing(3)
 
         # Bouton RECHARGER retiré de cette barre générale : il est plus
         # logique directement dans le bandeau du mail affiché (à côté de
@@ -46582,7 +46832,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel(_T('Version 1.120 du 21/12/2026 à 12h15'))
+        lbl_version = QLabel(_T('Version 1.121 du 22/12/2026 à 00h52'))
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -49060,7 +49310,11 @@ if (typeof module === 'object') {
                       f"aucun item_selectionne avant reconstruction (rechargement "
                       f"silencieux) -> pas de sélection automatique, défilement figé")
                 _faut_restaurer_scroll = True
+            elif (self._item_selectionne is None
+                  and getattr(self, "_sans_selection_auto", None) == self.dossier_actif):
+                pass   # [REPONSE-AUTRE-MAIL] la réponse demandée va être sélectionnée
             elif self._item_selectionne is None:
+                self._sans_selection_auto = None
                 print(f"[REBUILD-DEBUG] {_ts_rebuild} {self.dossier_actif} : "
                       f"aucun item_selectionne avant reconstruction -> sélection "
                       f"automatique du 1er mail non épinglé")
@@ -50370,6 +50624,7 @@ if (typeof module === 'object') {
                 corps_html = (
                     '<div style="font-family:Verdana,sans-serif;font-size:12px;color:#000;">' + corps_html + '</div>'
                 )
+                corps_html, images_texte = extraire_images_du_texte(corps_html)   # [IMAGE-DANS-TEXTE]
                 try:
                     corps_texte = extraire_texte_visible(corps_html)
                 except Exception:
@@ -50390,7 +50645,14 @@ if (typeof module === 'object') {
                 corps = MIMEMultipart("alternative")
                 corps.attach(MIMEText(corps_texte or " ", "plain", "utf-8"))
                 corps.attach(MIMEText(corps_html, "html", "utf-8"))
-                msg.attach(corps)
+                if images_texte:
+                    corps_lie = MIMEMultipart("related")
+                    corps_lie.attach(corps)
+                    for part_img in images_texte:
+                        corps_lie.attach(part_img)
+                    msg.attach(corps_lie)
+                else:
+                    msg.attach(corps)
                 import mimetypes
                 from email.mime.base import MIMEBase
                 from email import encoders
@@ -55002,12 +55264,8 @@ if (typeof module === 'object') {
         compte d'origine) et sélectionne le mail de réponse effectivement
         envoyé.
 
-        26/09/2026 : si la réponse n'est pas (encore) dans le cache local des
-        Envoyés — cas normal pour Gmail, dont la copie est déposée par le
-        serveur et n'arrive sur le disque qu'à la synchronisation de ce
-        dossier — on ouvre quand même le dossier Envoyés, on attend la fin
-        de sa synchronisation IMAP, puis on relance la recherche locale.
-        Avant, le clic ne faisait rien du tout."""
+        22/12/2026 [REPONSE-AUTRE-MAIL] : réponse introuvable sur le disque →
+        message, et on reste sur le mail d'origine."""
         compte = self.compte_actif
         if not compte:
             return
@@ -55027,11 +55285,15 @@ if (typeof module === 'object') {
 
         info = self._resoudre_pointeur_reponse()
         if not info or not info.get("dossier_reponse"):
-            dossier_env = self._dossier_envoyes_brut(compte)
-            if not dossier_env:
-                self.label_statut.setText(_T('  Dossier Envoyés introuvable pour ce compte.'))
-                return
-            info = {"dossier_reponse": dossier_env, "uid_reponse": "", "message_id_reponse": ""}
+            # [REPONSE-AUTRE-MAIL] 22/12/2026 : on reste sur le mail. Avant, on
+            # ouvrait quand même Envoyés, et la liste y affichait d'elle-même
+            # le dernier mail envoyé, sans aucun rapport.
+            self.label_statut.setText(_T('  Mail de réponse introuvable dans Envoyés (déplacé ou supprimé).'))
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(
+                self, _T('Mail de réponse'),
+                _T('Le mail de réponse est introuvable dans le dossier Envoyés.'))
+            return
 
         dossier_reponse = info["dossier_reponse"]  # nom IMAP brut
         etat = {
@@ -55089,6 +55351,8 @@ if (typeof module === 'object') {
         self._vider_cef()
         self.label_statut.setText(_T('  Chargement...'))
         self._item_selectionne = None
+        # Pas de sélection automatique du dernier mail envoyé pendant la recherche
+        self._sans_selection_auto = dossier_actif_cible
 
         def _item_par_uid(uid_cherche):
             if not uid_cherche:
@@ -55106,6 +55370,7 @@ if (typeof module === 'object') {
                 return
             # L'utilisateur est parti ailleurs entre-temps : ne rien imposer.
             if self.dossier_actif != dossier_actif_cible or self.compte_actif is not compte:
+                self._sans_selection_auto = None
                 return
             if apres_synchro and dossier_imap_origine and uid_origine is not None:
                 # Le dossier Envoyés vient d'être synchronisé : la réponse
@@ -55124,11 +55389,13 @@ if (typeof module === 'object') {
                     compte, dossier_reponse, etat["mid_reponse"]))
             if cible is None:
                 if apres_synchro or etat["synchro_finie"]:
+                    self._sans_selection_auto = None
                     self.label_statut.setText(_T('  Mail de réponse introuvable dans Envoyés (déplacé ou supprimé).'))
                 else:
                     self.label_statut.setText(_T('  Recherche du mail de réponse dans Envoyés...'))
                 return
             etat["trouve"] = True
+            self._sans_selection_auto = None
             row = self.liste_messages.row(cible)
             self.liste_messages.blockSignals(True)
             self.liste_messages.setCurrentRow(row)
@@ -55166,22 +55433,6 @@ if (typeof module === 'object') {
                 QTimer.singleShot(0, lambda: _selectionner_reponse(apres_synchro=True))
             chargeur_imap.messages_charges.connect(_apres_synchro)
 
-    def _dossier_envoyes_brut(self, compte):
-        """Nom IMAP brut du dossier Envoyés du compte, déduit du cache local
-        (dossiers_envoyes_locaux) et de self._map_imap. "Sent" est préféré
-        quand plusieurs candidats existent (ex. Free : "Sent" et
-        "INBOX/sent-mail"), comme dans EnvoyeurMail._trouver_dossier_envoyes."""
-        locaux = dossiers_envoyes_locaux(compte)
-        if not locaux:
-            return ""
-        locaux.sort(key=lambda n: 0 if re.split(r"[._]", n)[-1].lower() == "sent" else 1)
-        safe = locaux[0]
-        return next(
-            (brut for brut in self._map_imap.values()
-             if isinstance(brut, str) and
-             brut.replace("/", "_").replace("\\", "_").replace('"', '') == safe),
-            safe)
-
     def _resoudre_pointeur_reponse(self):
         """Pointeur vers le mail de réponse du mail affiché, fiable dans le
         temps (26/09/2026) : le pointeur enregistré à l'envoi est gardé s'il
@@ -55193,18 +55444,8 @@ if (typeof module === 'object') {
         uid = self._item_selectionne
         if not compte or not self.dossier_actif or uid is None:
             return info
-        if compte.get("protocole") == "graph":
+        if self._reponse_sur_disque(compte, info):
             return info
-        if info and info.get("dossier_reponse") and info.get("uid_reponse"):
-            try:
-                chemin = chemin_cache_eml(compte, info["dossier_reponse"], info["uid_reponse"])
-                if os.path.exists(chemin):
-                    mid_attendu = _nettoyer_message_id(info.get("message_id_reponse", ""))
-                    if not mid_attendu or extraire_message_id_eml(
-                            compte, info["dossier_reponse"], info["uid_reponse"]) == mid_attendu:
-                        return info
-            except Exception:
-                return info
         trouve = self._chercher_et_memoriser_reponse(
             compte, self._nom_imap(self.dossier_actif), uid)
         if trouve:
@@ -55212,7 +55453,69 @@ if (typeof module === 'object') {
             return trouve
         return info
 
-    def _chercher_et_memoriser_reponse(self, compte, dossier_imap, uid):
+    def _reponse_sur_disque(self, compte, info):
+        """[MENTION-SANS-REPONSE] Vrai si le pointeur désigne bien un mail de
+        réponse présent dans le cache local."""
+        if not (info and info.get("dossier_reponse") and info.get("uid_reponse")):
+            return False
+        try:
+            if not os.path.exists(chemin_cache_eml(
+                    compte, info["dossier_reponse"], info["uid_reponse"])):
+                return False
+            mid = _nettoyer_message_id(info.get("message_id_reponse", ""))
+            return not mid or extraire_message_id_eml(
+                compte, info["dossier_reponse"], info["uid_reponse"]) == mid
+        except Exception:
+            return False
+
+    def _montrer_mention_repondu(self, payload, uid, date_reponse):
+        """[MENTION-SANS-REPONSE] 22/12/2026 (demandé) : le bouton « Vous avez
+        répondu » n'apparaît que si la réponse existe. Exception d'un jour
+        pour une réponse toute récente, dont la copie n'est peut-être pas
+        encore arrivée dans Envoyés. Sinon elle est cherchée en arrière-plan
+        (des milliers de mails envoyés parfois), et le bouton apparaît si on
+        la trouve."""
+        compte = self.compte_actif
+        if self._reponse_sur_disque(compte, self._pointeur_reponse_courant):
+            return True
+        try:
+            if abs(time.time() - parsedate_to_datetime(date_reponse).timestamp()) < 86400:
+                return True
+        except Exception:
+            pass
+        uid_str = uid.decode() if isinstance(uid, bytes) else str(uid)
+        dossier = self._nom_imap(self.dossier_actif)
+        cle = (compte["adresse"], dossier, uid_str)
+        faites = self.__dict__.setdefault("_recherches_reponse", {})
+        if time.time() - faites.get(cle, 0) < 600:     # cherchée il y a moins de 10 min
+            return False
+        faites[cle] = time.time()
+        if getattr(self, "_relais_reponse", None) is None:
+            self._relais_reponse = RelaisReponse(self)
+            self._relais_reponse.fini.connect(self._sur_reponse_retrouvee)
+        relais, dossiers = self._relais_reponse, dict(self._map_imap)
+
+        def _travail():
+            info = self._chercher_et_memoriser_reponse(compte, dossier, uid_str, dossiers)
+            try:
+                relais.fini.emit((cle, payload, info))
+            except RuntimeError:     # COURRIER fermé entre-temps
+                pass
+        _threading.Thread(target=_travail, name="RechercheReponse", daemon=True).start()
+        return False
+
+    def _sur_reponse_retrouvee(self, resultat):
+        """[MENTION-SANS-REPONSE] Réponse trouvée : bandeau refait avec le
+        bouton, si le même mail est toujours affiché."""
+        cle, payload, info = resultat
+        uid = self._item_selectionne
+        if not info or not self.compte_actif or not self.dossier_actif or uid is None:
+            return
+        uid_str = uid.decode() if isinstance(uid, bytes) else str(uid)
+        if cle == (self.compte_actif["adresse"], self._nom_imap(self.dossier_actif), uid_str):
+            self.on_corps_charge(payload)
+
+    def _chercher_et_memoriser_reponse(self, compte, dossier_imap, uid, dossiers=None):
         """Retrouve sur disque (chercher_reponse_locale) la réponse envoyée au
         mail (compte, dossier_imap, uid) et mémorise le pointeur (et la date)
         dans le registre global par Message-ID pour les fois suivantes.
@@ -55234,7 +55537,7 @@ if (typeof module === 'object') {
             if not trouve:
                 return None
             dossier_brut = next(
-                (brut for brut in self._map_imap.values()
+                (brut for brut in (self._map_imap if dossiers is None else dossiers).values()
                  if isinstance(brut, str) and
                  brut.replace("/", "_").replace("\\", "_").replace('"', '') == trouve["dossier_safe"]),
                 trouve["dossier_safe"])
@@ -57832,7 +58135,7 @@ if (typeof module === 'object') {
             b.setStyleSheet(
                 "QLabel { background-color:#C62828; color:white; border:1px solid #7f1414;"
                 " padding:2px 6px; font-family:Verdana; font-size:11px; font-weight:bold; }")
-            message = f"⚠ LIEN LOUCHE ({raison}) : {url}"
+            message = _TF('⚠ LIEN LOUCHE ({0}) : {1}', (raison), (url))
         else:
             b.setStyleSheet(
                 "QLabel { background-color:#FFF3A0; color:black; border:1px solid #C9A400;"
@@ -59119,8 +59422,8 @@ if (typeof module === 'object') {
             # Chercher un pointeur vers le mail de réponse effectivement
             # envoyé (dossier Envoyés + UID), enregistré une fois l'APPEND
             # IMAP confirmé. Absent pour les réponses envoyées avant cette
-            # fonctionnalité, ou si l'archivage a échoué — dans ce cas la
-            # mention reste affichée en texte simple, non cliquable.
+            # fonctionnalité, ou si l'archivage a échoué — la réponse est
+            # alors cherchée dans les Envoyés du disque.
             self._pointeur_reponse_courant = None
             try:
                 uid_str_p = uid.decode() if isinstance(uid, bytes) else str(uid)
@@ -59138,17 +59441,16 @@ if (typeof module === 'object') {
             except Exception:
                 pass
 
-            # Toujours cliquable (26/09/2026) : sans pointeur enregistré, le
-            # clic retrouve le mail de réponse dans le cache local des
-            # Envoyés (chercher_reponse_locale) et mémorise le pointeur pour
-            # les fois suivantes — voir _ouvrir_mail_reponse_depuis_js.
-            bouton_repondu = (
-                _TF('<button data-courrier-action="ouvrirMailReponse" style="{0}" title="Ouvrir le mail de réponse">{1}</button>', (STYLE_BOUTON_BANDEAU), (texte_rep)
+            # [MENTION-SANS-REPONSE] pas de réponse, pas de bouton
+            if self.compte_actif and self.dossier_actif and self._montrer_mention_repondu(
+                    payload, uid, date_reponse):
+                bouton_repondu = (
+                    _TF('<button data-courrier-action="ouvrirMailReponse" style="{0}" title="Ouvrir le mail de réponse">{1}</button>', (STYLE_BOUTON_BANDEAU), (texte_rep)
 )
-            )
-            bandeau = bandeau.replace(
-                '</button>\n  </div>', f'</button>\n    {bouton_repondu}\n  </div>'
-            )
+                )
+                bandeau = bandeau.replace(
+                    '</button>\n  </div>', f'</button>\n    {bouton_repondu}\n  </div>'
+                )
         else:
             self._pointeur_reponse_courant = None
 
@@ -59157,14 +59459,15 @@ if (typeof module === 'object') {
         # "Vous avez répondu" — pas sur n'importe quel autre mail. Dès que
         # l'utilisateur affiche un mail différent, ce point de retour est
         # invalidé (sinon le bouton réapparaîtrait plus tard hors contexte,
-        # sur un mail sans rapport, ce qui n'aurait aucun sens). Même style
-        # de bouton rouge que COPIER, pour une barre d'actions unifiée.
+        # sur un mail sans rapport, ce qui n'aurait aucun sens). En gris comme
+        # « ◀ Corps » (22/12/2026, demandé).
         retour_info = getattr(self, '_retour_apres_ouverture_reponse', None)
         if retour_info:
             uid_str_courant = uid.decode() if isinstance(uid, bytes) else str(uid)
             if retour_info.get("uid_cible") == uid_str_courant:
+                style_gris = STYLE_BOUTON_BANDEAU.replace("background:#A52A2A;", "background:#555;")
                 bouton_retour = (
-                    _TF('<button data-courrier-action="retournerOrigine" style="{0}" title="Revenir au message qui contenait la mention \'Vous avez répondu\'">◀ Message d\'origine</button>', (STYLE_BOUTON_BANDEAU)
+                    _TF('<button data-courrier-action="retournerOrigine" style="{0}" title="Revenir au message qui contenait la mention \'Vous avez répondu\'">◀ Message d\'origine</button>', (style_gris)
 
 )
                 )
@@ -59582,12 +59885,18 @@ if (typeof module === 'object') {
         # mais avec un <meta charset> collé dans son texte recevait le pont
         # APRÈS le bandeau — COPIER, RECHARGER, PDF et TRADUIRE ne
         # répondaient plus (bandeau jamais enregistré par __courrierRacine).
+        # 21/12/2026 : même panne sans <body> (brouillon citant un mail Outlook
+        # qui porte un <meta charset> dans son texte, REPRENDRE LE BROUILLON
+        # inerte) : la limite est le premier des deux, <body> ou bandeau.
         _pos_meta = html_force.find('<meta charset="utf-8">')
         _m_body = re.search(r'<body[^>]*>', html_force, re.IGNORECASE)
-        if _pos_meta < 0 or (_m_body and _pos_meta > _m_body.start()):
+        _limites = [p for p in (_m_body.start() if _m_body else -1,
+                                html_force.find('<div id="__bandeau_entete__"')) if p >= 0]
+        _limite = min(_limites) if _limites else len(html_force)
+        if _pos_meta < 0 or _pos_meta > _limite:
             _m_head = re.search(r'<head[^>]*>', html_force, re.IGNORECASE)
             _m_doc = re.match(r'\s*<!DOCTYPE[^>]*>', html_force, re.IGNORECASE)
-            if _m_head and (not _m_body or _m_head.end() <= _m_body.start()):
+            if _m_head and _m_head.end() <= _limite:
                 _pos = _m_head.end()
             elif _m_doc:
                 _pos = _m_doc.end()
@@ -63476,7 +63785,6 @@ if (typeof module === 'object') {
         # comme TEXTE et TABLEUR ; COURRIER se referme ensuite tout seul.
         agenda = getattr(self, "_fenetre_agenda_complet", None)
         if agenda is not None and agenda.isVisible():
-            from PySide6.QtCore import QTimer
             agenda.finished.connect(lambda _r=None: QTimer.singleShot(0, self.close))
             agenda.close()
             event.ignore()

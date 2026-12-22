@@ -519,6 +519,8 @@ TEXTES = {
         'Facebook video {0}',
     'Vidéo Facebook':
         'Facebook video',
+    '⚠ LIEN LOUCHE ({0}) : {1}':
+        '⚠ SUSPICIOUS LINK ({0}): {1}',
     'aucun texte dans la présentation':
         'no text in the presentation',
     '<div class="num-slide">Diapositive {0}</div></div>':
@@ -563,8 +565,10 @@ TEXTES = {
         '  Looking for the reply email in Sent...',
     '  Mail de réponse introuvable dans Envoyés (déplacé ou supprimé).':
         '  Reply email not found in Sent (moved or deleted).',
-    '  Dossier Envoyés introuvable pour ce compte.':
-        '  Sent folder not found for this account.',
+    'Le mail de réponse est introuvable dans le dossier Envoyés.':
+        'The reply email could not be found in the Sent folder.',
+    'Mail de réponse':
+        'Reply email',
     "  Ce mail n'est plus dans ce dossier (déplacé ou supprimé).":
         '  This email is no longer in this folder (moved or deleted).',
     "  Impossible d'ouvrir ce compte pour le moment.":
@@ -917,8 +921,8 @@ TEXTES = {
         'Copyright Adrien.\nadrienmel@gmail.com\n\nDistributed under the PolyForm Noncommercial License 1.0.0.\nFull text: https://polyformproject.org/licenses/noncommercial/1.0.0\n\nYou may freely read, use, modify and redistribute this software for any NONcommercial purpose (personal, educational, non-profit, governmental...). All commercial use is reserved to the author.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nThird-party software: the PHONE button uses scrcpy (Apache 2.0), FFmpeg and libusb (LGPL 2.1), SDL (zlib) and adb (Android), redistributed unmodified under their own licenses, which are not covered by the COURRIER license. Details: LICENCES_TIERS.txt file in the scrcpy folder.',
     'Client mail multi-comptes IMAP et POP':
         'Multi-account IMAP and POP mail client',
-    'Version 1.120 du 21/12/2026 à 12h15':
-        'Version 1.120 of 21/12/2026 at 12h15',
+    'Version 1.121 du 22/12/2026 à 00h52':
+        'Version 1.121 of 22/12/2026 at 00h52',
     'À PROPOS':
         'ABOUT',
     "Mode d'emploi introuvable :\n{0}":
@@ -1507,6 +1511,8 @@ TEXTES = {
         'Saving the draft…',
     'Émoticônes':
         'Emojis',
+    'Lecture impossible :\n{0}\n{1}':
+        'Unable to read:\n{0}\n{1}',
     'Copie cachée':
         'Bcc',
     'Copie':
@@ -1561,6 +1567,8 @@ TEXTES = {
         ' Open an HTML file ',
     'Traduire ou corriger le texte rédigé — sur cet ordinateur (gratuit) ou avec Claude (en ligne, payant)':
         'Translate or correct the text — on this computer (free) or with Claude (online, paid)',
+    "Placer une image dans le texte, à l'endroit du curseur":
+        'Place an image in the text, at the cursor',
     ' Émoticônes ':
         ' Emojis ',
     '{0} :':
@@ -3823,6 +3831,18 @@ TEXTES = {
         'no reply from the keyring within {0} s',
     'DPAPI : échec ({0})':
         'DPAPI: failed ({0})',
+    'le texte annonce {0}, le lien mène à {1}':
+        'the text says {0}, the link goes to {1}',
+    'nom de site déguisé (caractères codés)':
+        'disguised site name (encoded characters)',
+    "adresse IP au lieu d'un nom de site":
+        'IP address instead of a site name',
+    'un « @ » cache la vraie destination':
+        'an “@” hides the real destination',
+    'lien « {0}: » (exécute du code)':
+        '“{0}:” link (runs code)',
+    'adresse illisible':
+        'unreadable address',
     '✅ Envoi terminé !':
         '✅ Sending complete!',
     'Envoi en cours...':
@@ -4083,8 +4103,8 @@ TEXTES = {
         ': NEW ▾ → Next year to create it',
     "Pas d'année {0} dans cet agenda":
         'No year {0} in this calendar',
-    "AUJOURD'HUI : {0} {1}":
-        'TODAY: {0} {1}',
+    "AUJOURD'HUI : {0} {1} {2}":
+        'TODAY: {0} {1} {2}',
     'Plein écran : cache le calendrier de gauche et la fiche de droite':
         'Full screen: hides the calendar on the left and the sheet on the right',
     'Quitter le plein écran (les colonnes de gauche et de droite reviennent)':
@@ -4093,6 +4113,8 @@ TEXTES = {
         '✓   Calendar saved',
     'Synchro avec le téléphone : agenda mis à jour':
         'Phone sync: calendar updated',
+    "Cet agenda n'est pas celui du téléphone. Ouvrez l'agenda principal (AGENDA) pour synchroniser.":
+        "This calendar is not the phone's calendar. Open the main calendar (AGENDA) to sync.",
     'SYNCHRO TÉL.':
         'PHONE SYNC',
     "Ouvrez l'AGENDA depuis COURRIER pour synchroniser.":
@@ -4361,6 +4383,8 @@ TEXTES = {
         'Limit per period: the card shows what is left (empty = simple counter)',
     'sans plafond':
         'no limit',
+    'Ce que montre la carte : le jour, la semaine, le mois…':
+        'What the card shows: the day, the week, the month…',
     'Unité affichée sur la carte':
         'Unit shown on the card',
     'Couleur de la carte « {0} »':
@@ -4381,14 +4405,72 @@ TEXTES = {
         'COLOR',
     'CARTE':
         'CARD',
+    'Aucune période ajoutée':
+        'No added period',
+    'Aucune unité ajoutée':
+        'No added unit',
+    'Supprimer « {0} »':
+        'Delete “{0}”',
+    'Supprimer une période ajoutée':
+        'Delete an added period',
+    '- PÉRIODE':
+        '- PERIOD',
+    'Ajouter une période':
+        'Add a period',
+    '+ PÉRIODE':
+        '+ PERIOD',
+    'Supprimer une unité ajoutée':
+        'Delete an added unit',
+    '- UNITÉ':
+        '- UNIT',
+    'Ajouter une unité':
+        'Add a unit',
+    '+ UNITÉ':
+        '+ UNIT',
     '+ AJOUTER UN COMPTEUR':
         '+ ADD A COUNTER',
+    "Case cochée = carte affichée en haut de l'agenda  ·  carré = couleur  ·  ✎ = renommer\nPériode : ce que montre la carte (le jour, la semaine, le mois, l'année, ou une période ajoutée)\nPlafond : la carte décompte ce qui reste sur la période (ex. 25 jours de congés par an) ;\nil repart de zéro à chaque période. ▲ ▼ = ordre des cartes  ·  ✕ = supprimer\nLes nombres se tapent dans la fenêtre Évènement ou dans la fiche du jour.":
+        'Ticked = card shown at the top of the calendar  ·  square = color  ·  ✎ = rename\nPeriod: what the card shows (the day, the week, the month, the year, or an added period)\nLimit: the card counts down what is left over the period (e.g. 25 days of leave per year);\nit starts again from zero each period. ▲ ▼ = order of the cards  ·  ✕ = delete\nNumbers are typed in the Event window or in the day sheet.',
     'Enregistrer les réglages des compteurs':
         'Save the counter settings',
     'AGENDA — RÉGLAGES COMPTEURS':
         'CALENDAR — COUNTER SETTINGS',
+    'Synchroniser les évènements, les catégories et les compteurs\navec COURRIER ADRIEN ANDROID':
+        'Sync events, categories and counters\nwith COURRIER ADRIEN ANDROID',
     'demi-j.':
         'half-d.',
+    "Retirer de la liste (les compteurs qui s'en servent la gardent)":
+        'Remove from the list (counters that use it keep it)',
+    '{0} : {1} {2}  ·  en ce moment du {3} au {4}':
+        '{0}: {1} {2}  ·  currently from {3} to {4}',
+    '« {0} » existe déjà.':
+        '“{0}” already exists.',
+    'Tapez un nom.':
+        'Type a name.',
+    'à partir du':
+        'starting on',
+    'Durée':
+        'Length',
+    "Exemples : trimestre = 3 mois à partir du 1er janvier ; quinzaine = 2 semaines à partir\nd'un lundi ; année de congés = 12 mois à partir du 1er juin.":
+        'Examples: quarter = 3 months from January 1; fortnight = 2 weeks from\na Monday; leave year = 12 months from June 1.',
+    'Exemples : repas, nuits, séances.':
+        'Examples: meals, nights, sessions.',
+    'AJOUTER UNE PÉRIODE':
+        'ADD A PERIOD',
+    'AJOUTER UNE UNITÉ':
+        'ADD A UNIT',
+    'PÉRIODES':
+        'PERIODS',
+    'UNITÉS':
+        'UNITS',
+    'AGENDA — ':
+        'CALENDAR — ',
+    'année(s)':
+        'year(s)',
+    'semaine(s)':
+        'week(s)',
+    'jour(s)':
+        'day(s)',
     '1/2 journées':
         'half-days',
     'sans unité':
@@ -4399,6 +4481,8 @@ TEXTES = {
         'per month',
     'par semaine':
         'per week',
+    'par jour':
+        'per day',
     'Retirer de la liste (les cases gardent leur couleur)':
         'Remove from the list (the cells keep their color)',
     'Descendre':
@@ -4579,6 +4663,8 @@ TEXTES = {
         'Product color',
     '+ NOUVEAU PRODUIT':
         '+ NEW PRODUCT',
+    'COURSES : produits et couleurs':
+        'SHOPPING: products and colors',
     'COULEURS CATÉGORIES NOTES':
         'NOTES CATEGORY COLORS',
     'ses notes restent, sans catégorie':
@@ -5189,6 +5275,8 @@ TEXTES = {
         'Clears the form without saving anything',
     'Choisir les produits de la liste et leurs couleurs':
         'Choose the products on the list and their colors',
+    '  COURSES : produits et couleurs  ':
+        '  SHOPPING: products and colors  ',
     'LISTE DES COURSES':
         'SHOPPING LIST',
     'Texte de la note…':
@@ -5201,6 +5289,8 @@ TEXTES = {
         'Title (optional: otherwise, the first line of the text)',
     '  Supprimer la note sélectionnée  ':
         '  Delete the selected note  ',
+    'La liste est vide : cochez des produits avec le bouton COURSES : produits et couleurs.':
+        'The list is empty: tick products with the SHOPPING: products and colors button.',
     '(note vide)':
         '(empty note)',
 }

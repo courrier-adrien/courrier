@@ -534,7 +534,7 @@ class _ListeCourses(QScrollArea):
                 w.setStyleSheet("font-size:12px;padding:6px 8px;")
             lay.addWidget(w)
         if not contenu:
-            w = QLabel("La liste est vide : cochez des produits avec le bouton COURSES : produits et couleurs.")
+            w = QLabel(_T('La liste est vide : cochez des produits avec le bouton COURSES : produits et couleurs.'))
             w.setWordWrap(True)
             w.setStyleSheet("color:#888;padding:8px;")
             lay.addWidget(w)
@@ -746,7 +746,7 @@ class FenetreNotes(QDialog):
         titre_c = QLabel(_T('LISTE DES COURSES'))
         titre_c.setStyleSheet("color:#DAA520;font-size:14px;font-weight:bold;")
         haut_c.addWidget(titre_c, 1)
-        haut_c.addWidget(_bouton("  COURSES : produits et couleurs  ", lambda: agenda_complet.ouvrir_reglages(
+        haut_c.addWidget(_bouton(_T('  COURSES : produits et couleurs  '), lambda: agenda_complet.ouvrir_reglages(
             "notes", self, style_bouton, style_jaune, style_scrollbar), _T('Choisir les produits de la liste et leurs couleurs')))
         lay_c.addLayout(haut_c)
         self.courses = _ListeCourses(agenda_complet.couleur_texte_auto, self._cocher_course)
