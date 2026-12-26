@@ -435,11 +435,78 @@ SVG_ICONE_PARTAGER = (
     '<circle cx="12" cy="12.5" r="2.4" fill="white"/></svg>')
 
 
+# [PARTAGE-ELEMENT] 24/12/2026 : fichiers dans le panneau Partager. Windows les veut sous forme
+# de liste d'IStorageItem ; un dossier sait donner la sienne (GetItemsAsync), ce qui évite de
+# fabriquer une collection COM à la main : on partage donc TOUT le contenu d'un dossier.
+_PW_IID_ASYNC = "00000036-0000-0000-c000-000000000046"
+_PW_IID_DOSSIER_FABRIQUE = "08f327ff-85d5-48b9-aee9-28511e339f9f"      # IStorageFolderStatics
+# IIterable<IStorageItem>, calculé comme _PW_IID_GESTIONNAIRE
+_PW_IID_ELEMENTS = str(uuid.uuid5(
+    uuid.UUID("11f47ad5-7b73-42c0-abae-878b1e16adee"),
+    "pinterface({faa585ea-6214-4217-afda-7f46de5869b3};{4207a996-ca2f-42f7-bde8-8b10457a7f30})"))
+
+
+def _pw_interface(ptr, iid):
+    """QueryInterface."""
+    sortie = _pw_ct.c_void_p()
+    _pw_appel(ptr, 0, _pw_ct.byref(_PwGUID.de(iid)), _pw_ct.byref(sortie),
+              types=(_pw_ct.POINTER(_PwGUID), _pw_ct.POINTER(_pw_ct.c_void_p)))
+    return sortie
+
+
+def _pw_attendre(operation, delai=5.0):
+    """Résultat d'une IAsyncOperation (libérée ici). Lève OSError si elle échoue ou traîne."""
+    try:
+        info = _pw_interface(operation, _PW_IID_ASYNC)
+        try:
+            fin = time.monotonic() + delai
+            etat = _pw_ct.c_int32(0)
+            while True:
+                _pw_appel(info, 7, _pw_ct.byref(etat), types=(_pw_ct.POINTER(_pw_ct.c_int32),))   # get_Status
+                if etat.value:
+                    break
+                if time.monotonic() > fin:
+                    raise OSError("Windows ne répond pas (partage de fichier)")
+                time.sleep(0.01)
+            if etat.value != 1:             # 2 = annulée, 3 = erreur
+                raise OSError(f"partage de fichier refusé par Windows (état {etat.value})")
+        finally:
+            _pw_liberer(info)
+        return _pw_obtenir(operation, 8)    # GetResults
+    finally:
+        _pw_liberer(operation)
+
+
+def _pw_elements_du_dossier(dossier):
+    """Les fichiers d'un dossier, prêts pour SetStorageItems (à libérer)."""
+    fabrique = _pw_fabrique("Windows.Storage.StorageFolder", _PW_IID_DOSSIER_FABRIQUE)
+    try:
+        h = _pw_hstring(os.path.abspath(dossier))
+        operation = _pw_ct.c_void_p()
+        try:
+            _pw_appel(fabrique, 6, h, _pw_ct.byref(operation),            # GetFolderFromPathAsync
+                      types=(_pw_ct.c_void_p, _pw_ct.POINTER(_pw_ct.c_void_p)))
+        finally:
+            _pw_charger().WindowsDeleteString(h)
+    finally:
+        _pw_liberer(fabrique)
+    objet = _pw_attendre(operation)
+    try:
+        liste = _pw_attendre(_pw_obtenir(objet, 15))                      # IStorageFolder.GetItemsAsync
+    finally:
+        _pw_liberer(objet)
+    try:
+        return _pw_interface(liste, _PW_IID_ELEMENTS)
+    finally:
+        _pw_liberer(liste)
+
+
 class PartageWindows:
     """Ouvre le panneau Partager de Windows pour une fenêtre (hwnd)."""
 
     def __init__(self):
         self._donnees = None
+        self._elements = None      # [PARTAGE-ELEMENT] fichiers à partager (IIterable<IStorageItem>)
         self._gestionnaires = {}   # hwnd -> (dtm, gestionnaire, jeton)
 
     def _remplir(self, args):
@@ -472,15 +539,23 @@ class PartageWindows:
                         _pw_liberer(fab)
                 if texte:
                     _pw_avec_hstring(paquet, 16, texte)                       # SetText
+                if self._elements:
+                    _pw_appel(paquet, 23, self._elements, 1,                  # SetStorageItems (lecture seule)
+                              types=(_pw_ct.c_void_p, _pw_ct.c_ubyte))
             finally:
                 _pw_liberer(paquet)
         finally:
             _pw_liberer(requete)
         print(f"[PARTAGER] données fournies à Windows : {titre!r}")
 
-    def partager(self, hwnd, titre, texte="", lien=""):
-        """Lève OSError si Windows refuse (version trop ancienne, etc.)."""
+    def partager(self, hwnd, titre, texte="", lien="", dossier=""):
+        """Lève OSError si Windows refuse (version trop ancienne, etc.).
+        dossier : [PARTAGE-ELEMENT] tous les fichiers de ce dossier sont partagés."""
         self._donnees = (titre, texte, lien)
+        anciens, self._elements = self._elements, None
+        _pw_liberer(anciens)
+        if dossier:
+            self._elements = _pw_elements_du_dossier(dossier)
         if hwnd not in self._gestionnaires:
             interop = _pw_fabrique(_PW_CLASSE_DTM, _PW_IID_INTEROP)
             try:
@@ -790,7 +865,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-22 22h45"
+VERSION_BUILD = "2026-12-26 12h43"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -23718,9 +23793,78 @@ def _horodatage_index(date_brute, defaut):
         return defaut
 
 
-def inventaire_eml_index(comptes):
+class MemoireDossiers:
+    """[DOSSIERS-CHANGES] 25/12/2026 (COURRIER ramait) : garde le résultat de
+    lire(chemin_dossier) tant que le dossier n'a pas changé. Windows change la
+    date d'un dossier dès qu'un fichier y est créé, remplacé, renommé ou
+    supprimé (les .eml et .incomplet sont toujours écrits par remplacement).
+    Les services d'arrière-plan relisaient sans cesse 1 000 dossiers et
+    52 000 fichiers. Par sécurité, chaque dossier est relu au moins toutes les
+    DUREE_MAX_SEC. Un objet par service : pas de partage entre fils."""
+    DUREE_MAX_SEC = 600
+
+    def __init__(self, lire):
+        self._lire = lire
+        self._memo = {}   # chemin -> (date du dossier, heure de lecture, résultat)
+
+    def obtenir(self, chemin):
+        """Lève OSError si le dossier n'existe pas ou est illisible."""
+        import time as _t
+        date_dossier = os.stat(chemin).st_mtime_ns   # AVANT la lecture
+        maintenant = _t.time()
+        memo = self._memo.get(chemin)
+        if (memo and memo[0] == date_dossier
+                and 0 <= maintenant - memo[1] < self.DUREE_MAX_SEC):
+            return memo[2]
+        resultat = self._lire(chemin)
+        if maintenant - date_dossier / 1e9 > 2:
+            self._memo[chemin] = (date_dossier, maintenant, resultat)
+        else:
+            # modifié à l'instant : un autre fichier peut arriver sans que la
+            # date ne bouge, on relira au prochain passage
+            self._memo.pop(chemin, None)
+        return resultat
+
+
+def _lire_eml_dossier_index(chemin_dossier):
+    """[(chemin, uid, mtime, taille)] des .eml d'un dossier."""
+    res = []
+    with os.scandir(chemin_dossier) as it:
+        for entree in it:
+            if not entree.name.endswith(".eml") or not entree.is_file():
+                continue
+            st = entree.stat()
+            res.append((entree.path, uid_depuis_nom_fichier(entree.name[:-4]),
+                        st.st_mtime, st.st_size))
+    return res
+
+
+def _lire_eml_a_completer(chemin_dossier):
+    """[(nom, uid, incomplet, echec_depuis)] des .eml d'un dossier sans .html,
+    ou avec un marqueur .incomplet (incomplet=True : .html ET marqueur
+    présents). echec_depuis : « depuis » d'un marqueur déclaré échoué (état
+    définitif, gardé en mémoire : des centaines étaient relus à chaque
+    passage), sinon None (marqueur à relire à chaque fois)."""
+    noms = set(os.listdir(chemin_dossier))
+    res = []
+    for nom in noms:
+        if not nom.endswith(".eml"):
+            continue
+        racine_fichier = nom[:-4]
+        a_html = (racine_fichier + ".html") in noms
+        if a_html and (racine_fichier + ".incomplet") not in noms:
+            continue   # complet
+        etat = lire_etat_incomplet(os.path.join(chemin_dossier, nom)) if a_html else None
+        res.append((nom, uid_depuis_nom_fichier(racine_fichier), a_html,
+                    etat["depuis"] if etat is not None and etat["echec"] else None))
+    return res
+
+
+def inventaire_eml_index(comptes, memoire=None):
     """{chemin: (adresse, dossier_safe, uid, mtime, taille)} des .eml à
-    indexer : comptes configurés, hors dossiers spam."""
+    indexer : comptes configurés, hors dossiers spam. memoire : MemoireDossiers
+    du service, pour ne relire que les dossiers changés."""
+    lire = memoire.obtenir if memoire is not None else _lire_eml_dossier_index
     inventaire = {}
     for compte in list(comptes):
         adresse = compte.get("adresse", "")
@@ -23734,14 +23878,8 @@ def inventaire_eml_index(comptes):
                 continue
             chemin_dossier = os.path.join(dossier_compte, dossier_safe)
             try:
-                with os.scandir(chemin_dossier) as it:
-                    for entree in it:
-                        if not entree.name.endswith(".eml") or not entree.is_file():
-                            continue
-                        st = entree.stat()
-                        inventaire[entree.path] = (adresse, dossier_safe,
-                                                   uid_depuis_nom_fichier(entree.name[:-4]),
-                                                   st.st_mtime, st.st_size)
+                for chemin, uid, mtime, taille in lire(chemin_dossier):
+                    inventaire[chemin] = (adresse, dossier_safe, uid, mtime, taille)
             except OSError:
                 continue
     return inventaire
@@ -23764,6 +23902,8 @@ class ServiceIndexRecherche(QThread):
         self._reveil = _threading.Event()
         self.en_cours = (0, 0)     # lu par l'interface : (faits, à faire)
         self.nb_indexes = 0
+        self.nb_changements = 0    # passes ayant modifié l'index (lu par l'agenda)
+        self._memoire = MemoireDossiers(_lire_eml_dossier_index)   # [DOSSIERS-CHANGES]
 
     def arreter(self):
         self._actif = False
@@ -23795,7 +23935,7 @@ class ServiceIndexRecherche(QThread):
     def _passe(self, conn):
         import time as _t
         t0 = _t.time()
-        disque = inventaire_eml_index(self.comptes)
+        disque = inventaire_eml_index(self.comptes, self._memoire)
         connus = {chemin: (mtime, taille, ident) for ident, chemin, mtime, taille in
                   conn.execute("SELECT id, chemin, mtime, taille FROM mails")}
         disparus = [connus[c][2] for c in connus if c not in disque]
@@ -23812,6 +23952,8 @@ class ServiceIndexRecherche(QThread):
         a_faire.sort(key=lambda c: disque[c][3], reverse=True)
         nb = len(a_faire)
         self.nb_indexes = len(disque) - nb
+        if nb or disparus:
+            self.nb_changements += 1
         if not nb:
             self.en_cours = (0, 0)
             if disparus:
@@ -24044,7 +24186,10 @@ def mails_du_jour_dans_index(jour, limite=2000):
     try:
         lignes = conn.execute(
             "SELECT m.id, m.adresse, m.dossier, m.uid, m.date, m.pj, t.de, t.a, t.sujet "
-            "FROM mails m JOIN texte t ON t.rowid = m.id "
+            # [LENTEUR-AGENDA] 25/12/2026 : CROSS JOIN impose à SQLite de trier
+            # d'abord par date. Avec JOIN, il lisait le texte des 21 000 mails
+            # pour en garder quelques-uns (1 s au lieu de 0,05 s).
+            "FROM mails m CROSS JOIN texte t ON t.rowid = m.id "
             "WHERE m.ts >= ? AND m.ts < ? ORDER BY m.ts ASC LIMIT ?",
             (debut, fin, limite)).fetchall()
     finally:
@@ -24231,6 +24376,7 @@ class ServiceCompletudeHtml(QThread):
         self._actif = True
         # {chemin_eml: {"premiere": t, "nb": n, "prochaine": t}}
         self._etat = {}
+        self._memoire = MemoireDossiers(_lire_eml_a_completer)   # [DOSSIERS-CHANGES]
 
     def arreter(self):
         self._actif = False
@@ -24256,21 +24402,16 @@ class ServiceCompletudeHtml(QThread):
                 continue
             for dossier_safe in os.listdir(dossier_compte):
                 chemin_dossier = os.path.join(dossier_compte, dossier_safe)
-                if not os.path.isdir(chemin_dossier):
-                    continue
                 try:
-                    noms = set(os.listdir(chemin_dossier))
-                except OSError:
+                    a_completer = self._memoire.obtenir(chemin_dossier)
+                except OSError:   # disparu, ou simple fichier
                     continue
-                for nom in noms:
-                    if not nom.endswith(".eml"):
-                        continue
-                    racine_fichier = nom[:-4]
-                    uid_str = uid_depuis_nom_fichier(racine_fichier)
-                    if (racine_fichier + ".html") in noms:
-                        if (racine_fichier + ".incomplet") not in noms:
-                            continue   # complet
-                        etat_inc = lire_etat_incomplet(os.path.join(chemin_dossier, nom))
+                for nom, uid_str, incomplet, echec_depuis in a_completer:
+                    if incomplet:
+                        if echec_depuis is not None:
+                            etat_inc = {"echec": True, "depuis": echec_depuis}
+                        else:
+                            etat_inc = lire_etat_incomplet(os.path.join(chemin_dossier, nom))
                         if etat_inc is not None and etat_inc["echec"]:
                             self._echecs_photos[compte["adresse"]] = \
                                 self._echecs_photos.get(compte["adresse"], 0) + 1
@@ -27098,6 +27239,20 @@ class DialogueAgenda(QDialog):
         ligne_btns.addWidget(btn_synchro_tel)   # 18/11/2026 (demandé) : Synchro tout à gauche
         ligne_btns.addWidget(btn_annuler_edit)
         ligne_btns.addWidget(btn_fermer)        # 20/12/2026 (demandé) : à droite d'Annuler
+        # [PARTAGE-ELEMENT] 24/12/2026 (demandé) : ligne à part, la fenêtre ne s'élargit pas
+        if hasattr(parent, "ajouter_partage") and module_notes() is not None:
+            ligne_partage = QHBoxLayout()
+            for texte_btn, bulle, action in (
+                    (_T('  Partager la tâche  '), _T('Envoyer une copie de cette tâche, par WhatsApp par exemple'),
+                     self._partager_tache),
+                    (_T('  Importer un partage  '), _T("Ajouter ce qu'une autre personne vous a partagé"), self._importer_partage)):
+                b = QPushButton(texte_btn)
+                b.setStyleSheet(STYLE_BOUTON)
+                b.setAutoDefault(False)
+                b.setToolTip(bulle)
+                b.clicked.connect(lambda _=False, a=action: a())
+                ligne_partage.addWidget(b)
+            layout.addLayout(ligne_partage)
         # 15/12/2026 (demandé) : pas de ressort, les boutons s'étirent sur toute la ligne
         layout.addLayout(ligne_btns)
 
@@ -27213,6 +27368,47 @@ class DialogueAgenda(QDialog):
         self._ecrit = True
         self._module_ag, self._palette_ag = _categories_taches()
         self._charger_liste()
+
+    # ── [PARTAGE-ELEMENT] 24/12/2026 (demandé) ──
+    def _dire_statut(self, texte, couleur="#80c080"):
+        self.lbl_statut.setStyleSheet(f"color: {couleur};")
+        self.lbl_statut.setText(texte)
+
+    def _partager_tache(self):
+        """Ce qui est à l'écran, enregistré ou non."""
+        texte, jour, heure, periodicite, sans_rappel = self._formulaire()[:5]
+        if not texte:
+            self._dire_statut(_T("Choisissez ou écrivez d'abord la tâche à partager."), "#e08080")
+            return
+        h, _, m = heure.replace(".", ":").rstrip(":").partition(":")
+        try:
+            a, mo, j = (int(x) for x in jour.split("-"))
+            quand = datetime.datetime(a, mo, j, int(h), int(m or 0)).isoformat(timespec="minutes")
+        except ValueError:
+            self._dire_statut(_T('Heure du rappel non valide.'), "#e08080")
+            return
+        outils = self._parent_courrier.outils_notes()
+        fenetre = module_notes().FenetrePartager(
+            self, {"genre": "tache", "texte": texte, "date_heure": quand, "periodicite": periodicite,
+                   "sans_rappel": sans_rappel},
+            STYLE_BOUTON, STYLE_BOUTON_JAUNE, partager_fichier=outils.get("partager_fichier"))
+        fenetre.exec()
+        fenetre.deleteLater()
+
+    def _importer_partage(self):
+        element = module_notes().recevoir_partage(self, prochaine_occurrence, STYLE_BOUTON, STYLE_BOUTON_JAUNE)
+        if element is None:
+            return
+        try:
+            self._parent_courrier.ajouter_partage(element)
+        except OSError as e:
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.warning(self, _T('TÂCHES'), _TF('Enregistrement impossible :\n{0}', (e)))
+            return
+        self._charger_liste()        # fenêtre ouverte hors de l'AGENDA : pas relue par ajouter_partage
+        self._ecrit = True
+        self._dire_statut(_T('Tâche ajoutée.') if element["genre"] == "tache"
+                          else module_notes().message_partage_ajoute(element["genre"]))
 
     def _synchro_android_todo(self):
         client = self._parent_courrier
@@ -40371,7 +40567,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.123")
+        self.setWindowTitle("COURRIER ADRIEN 1.124")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -46846,7 +47042,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel(_T('Version 1.123 du 22/12/2026 à 22h45'))
+        lbl_version = QLabel(_T('Version 1.124 du 26/12/2026 à 12h43'))
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -47154,8 +47350,79 @@ if (typeof module === 'object') {
     def outils_notes(self):
         """[AGENDA-NOTES-RAPPELS] 15/12/2026 : fonctions d'ici utilisées par la fenêtre
         NOTES (notes_ag.py), pour ne pas les recopier."""
-        return {"habiller_calendrier": habiller_calendrier, "saisie_heure_auto": saisie_heure_auto,
-                "jouer_fichier_son": jouer_fichier_son}
+        outils = {"habiller_calendrier": habiller_calendrier, "saisie_heure_auto": saisie_heure_auto,
+                  "jouer_fichier_son": jouer_fichier_son,
+                  # [PARTAGE-ELEMENT]
+                  "prochaine_occurrence": prochaine_occurrence, "ajouter_partage": self.ajouter_partage}
+        if EST_WINDOWS:
+            outils["partager_fichier"] = self.partager_fichier
+        return outils
+
+    # ── [PARTAGE-ELEMENT] 24/12/2026 (demandé) : note ou tâche partagée par WhatsApp (fenêtres et
+    # format du fichier dans notes_ag.py) ──
+    def partager_fichier(self, fenetre, chemin):
+        """Panneau Partager de Windows avec ce fichier (seul dans son dossier). Lève OSError."""
+        if not hasattr(self, "_partage_windows"):
+            self._partage_windows = PartageWindows()
+        if not fenetre.property("partage_pret"):
+            # fenêtre neuve : Windows a pu lui donner le numéro d'une fenêtre déjà fermée, dont le
+            # gestionnaire ne vaut plus rien (gardé en vie, Windows peut encore y faire référence)
+            ancien = self._partage_windows._gestionnaires.pop(int(fenetre.winId()), None)
+            self._partages_finis = getattr(self, "_partages_finis", []) + [ancien]
+            fenetre.setProperty("partage_pret", True)
+        self._partage_windows.partager(int(fenetre.winId()), os.path.basename(chemin),
+                                       dossier=os.path.dirname(chemin))
+
+    def ajouter_partage(self, element):
+        """Élément reçu, déjà contrôlé et accepté : ajouté comme nouveau (identifiant neuf, ni
+        catégorie ni son), puis fenêtres ouvertes relues. Lève OSError."""
+        if element["genre"] in ("evenement", "compteur"):
+            agenda = getattr(self, "_fenetre_agenda_complet", None)
+            try:
+                ouvert = agenda is not None and agenda.isVisible()
+            except RuntimeError:              # détruite côté Qt
+                ouvert = False
+            if ouvert:
+                agenda.ajouter_partage(element)
+                return
+            try:
+                mod = _module_agenda()
+                base = mod.BaseAgenda(DOSSIER_APP)
+            except ValueError as e:           # AGENDA.json illisible : on n'y touche pas
+                raise OSError(str(e)) from e
+            mod.appliquer_compteurs(base.donnees)
+            mod.ajouter_partage_agenda(base, element)
+            return
+        if element["genre"] == "note":
+            module_notes().enregistrer_note(DOSSIER_APP, element["titre"], element["texte"])
+            self._relire_fenetre_notes()
+        else:
+            rappels = charger_rappels()
+            sans = element["sans_rappel"]
+            rappels.append({
+                "id": uuid.uuid4().hex,
+                "date_heure": element["date_heure"],
+                "texte": element["texte"],
+                "declenche": sans,
+                "periodicite": element["periodicite"],
+                "son": "",
+                "modifie": maintenant_ms(),
+            })
+            if sans:                          # comme DialogueAgenda._valider_rappel
+                rappels[-1].update(sans_rappel=True, vu=True)
+            sauvegarder_rappels(rappels)
+            dlg = getattr(self, "_fenetre_taches", None)
+            try:
+                if dlg is not None and dlg.isVisible():
+                    dlg._charger_liste()
+            except RuntimeError:              # détruite côté Qt
+                pass
+        agenda = getattr(self, "_fenetre_agenda_complet", None)
+        try:
+            if agenda is not None and agenda.isVisible():
+                agenda.rafraichir()
+        except RuntimeError:
+            pass
 
     def _verifier_rappels_notes(self):
         """[AGENDA-NOTES-RAPPELS] 15/12/2026 (demandé) : rappels des NOTES, même fenêtre que
@@ -50308,7 +50575,12 @@ if (typeof module === 'object') {
             return
         tri = self._tri_dossiers.get(self.dossier_actif, "chrono")
         if tri == "expediteur":
-            self.btn_tri.setText(_T(' EXPÉDITEUR '))
+            # [TRI-DESTINATAIRE] Envoyés (26/12/2026, demandé) : la liste y
+            # affiche et trie le destinataire, le bouton doit le dire aussi.
+            if est_dossier_envoyes(self.dossier_actif) and not getattr(self, '_vue_non_lus', False):
+                self.btn_tri.setText(_T(' DESTINATAIRE '))
+            else:
+                self.btn_tri.setText(_T(' EXPÉDITEUR '))
         elif tri == "suppression":
             self.btn_tri.setText(_T(' SUPPRESSION '))
         else:
@@ -50996,13 +51268,7 @@ if (typeof module === 'object') {
             texte = (_TF('⟳ Ménage automatique : {0} / {1} anciens mails supprimés…', f"""{en_cours[0]:,}""", f"""{en_cours[1]:,}"""
 ).replace(",", " ") + _TF('   |   {0}  :  {1} message(s)', (nom_court), (nb)))
         self.label_statut.setText(texte)
-        tri = self._tri_dossiers.get(self.dossier_actif, "chrono")
-        if tri == "expediteur":
-            self.btn_tri.setText(_T(' EXPÉDITEUR '))
-        elif tri == "suppression":
-            self.btn_tri.setText(_T(' SUPPRESSION '))
-        else:
-            self.btn_tri.setText(_T(' CHRONO '))
+        self._maj_bouton_tri()
 
     def filtrer_par_expediteur(self, item):
         """Recherche tous les mails de cet expéditeur dans le cache local (_meta.json)."""

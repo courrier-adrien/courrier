@@ -781,12 +781,6 @@ TEXTES = {
         '  {0} message(s) {1}: {2}  — click 👤 again to clear',
     '  Recherche de : {0}...':
         '  Searching for: {0}...',
-    ' CHRONO ':
-        ' BY DATE ',
-    ' SUPPRESSION ':
-        ' DELETION ',
-    ' EXPÉDITEUR ':
-        ' SENDER ',
     '   |   {0}  :  {1} message(s)':
         '   |   {0}:  {1} message(s)',
     '⟳ Ménage automatique : {0} / {1} anciens mails supprimés…':
@@ -839,6 +833,14 @@ TEXTES = {
         'Sending delay',
     'DÉLAI {0}':
         'DELAY {0}',
+    ' CHRONO ':
+        ' BY DATE ',
+    ' SUPPRESSION ':
+        ' DELETION ',
+    ' EXPÉDITEUR ':
+        ' SENDER ',
+    ' DESTINATAIRE ':
+        ' RECIPIENT ',
     'Hier %H:%M':
         'Yesterday %H:%M',
     "Aujourd'hui %H:%M":
@@ -921,8 +923,8 @@ TEXTES = {
         'Copyright Adrien.\nadrienmel@gmail.com\n\nDistributed under the PolyForm Noncommercial License 1.0.0.\nFull text: https://polyformproject.org/licenses/noncommercial/1.0.0\n\nYou may freely read, use, modify and redistribute this software for any NONcommercial purpose (personal, educational, non-profit, governmental...). All commercial use is reserved to the author.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nThird-party software: the PHONE button uses scrcpy (Apache 2.0), FFmpeg and libusb (LGPL 2.1), SDL (zlib) and adb (Android), redistributed unmodified under their own licenses, which are not covered by the COURRIER license. Details: LICENCES_TIERS.txt file in the scrcpy folder.',
     'Client mail multi-comptes IMAP et POP':
         'Multi-account IMAP and POP mail client',
-    'Version 1.123 du 22/12/2026 à 22h45':
-        'Version 1.123 of 22/12/2026 at 22h45',
+    'Version 1.124 du 26/12/2026 à 12h43':
+        'Version 1.124 of 26/12/2026 at 12h43',
     'À PROPOS':
         'ABOUT',
     "Mode d'emploi introuvable :\n{0}":
@@ -2723,8 +2725,22 @@ TEXTES = {
         ' 🔁 every week',
     ' 🔁 tous les jours':
         ' 🔁 every day',
+    'Tâche ajoutée.':
+        'Task added.',
+    'Enregistrement impossible :\n{0}':
+        'Unable to save:\n{0}',
+    "Choisissez ou écrivez d'abord la tâche à partager.":
+        'First choose or write the task to share.',
     '✓   Tâches sauvegardées':
         '✓   Tasks saved',
+    "Ajouter ce qu'une autre personne vous a partagé":
+        'Add what someone else has shared with you',
+    '  Importer un partage  ':
+        '  Import a share  ',
+    'Envoyer une copie de cette tâche, par WhatsApp par exemple':
+        'Send a copy of this task, by WhatsApp for example',
+    '  Partager la tâche  ':
+        '  Share the task  ',
     '  Annuler modification  ':
         '  Cancel change  ',
     'Son du rappel de cette tâche':
@@ -4197,6 +4213,8 @@ TEXTES = {
         'Counters: “{0}” is not a number.',
     'Écrivez au moins un titre (ou un lieu).':
         'Enter at least a title (or a place).',
+    "Les dates de cette série n'ont pas toutes les mêmes heures : partagez-les une par une.":
+        'The dates of this series do not all have the same times: share them one by one.',
     'Aucune':
         'None',
     'Heure libre : 9, 09:00, 9.00, 9.15, 9h50… Fin à minuit : 0 ou 24':
@@ -4209,6 +4227,12 @@ TEXTES = {
         'Cannot be changed for the whole series\n(delete the series and create it again to change the dates)',
     'ENREGISTRER ET FERMER':
         'SAVE AND CLOSE',
+    'IMPORTER UN PARTAGE':
+        'IMPORT A SHARE',
+    'Envoyer une copie de cet évènement, par WhatsApp par exemple':
+        'Send a copy of this event, by WhatsApp for example',
+    'PARTAGER':
+        'SHARE',
     "La description s'écrit dans la case de l'évènement, sous le titre":
         "The description is written in the event's cell, below the title",
     'Afficher la description dans la plage horaire':
@@ -4385,6 +4409,10 @@ TEXTES = {
         'No added unit',
     'Supprimer « {0} »':
         'Delete “{0}”',
+    'Envoyer un compteur, avec ou sans ses nombres':
+        'Send a counter, with or without its numbers',
+    'PARTAGER UN COMPTEUR':
+        'SHARE A COUNTER',
     'Supprimer une période ajoutée':
         'Delete an added period',
     '- PÉRIODE':
@@ -4679,8 +4707,6 @@ TEXTES = {
         'NEW PRODUCT',
     'Le produit « {0} » existe déjà.':
         'The product “{0}” already exists.',
-    'Enregistrement impossible :\n{0}':
-        'Unable to save:\n{0}',
     "La note ACHATS COURSES est en cours de modification dans la fenêtre NOTES : enregistrez-la d'abord.":
         'The SHOPPING LIST note is being edited in the NOTES window: save it first.',
     "Cocher = mettre le produit dans la liste des courses\nDécocher = l'en retirer":
@@ -4915,6 +4941,32 @@ TEXTES = {
         'New event at {0}…',
     'Nouvel évènement…':
         'New event…',
+    "Ce partage n'est pas possible : vérifiez les dates, les heures et les nombres.":
+        'This cannot be shared: check the dates, times and numbers.',
+    'Il y a trop de nombres pour un seul partage : choisissez une période plus courte.':
+        'There are too many numbers for a single share: choose a shorter period.',
+    'Le compteur arrivera vide.':
+        'The counter will arrive empty.',
+    'Total : {0}':
+        'Total: {0}',
+    'CONTINUER':
+        'CONTINUE',
+    'Motif':
+        'Reason',
+    'Nombres envoyés :':
+        'Numbers sent:',
+    'Sans les nombres (nom et réglages seulement)':
+        'Without the numbers (name and settings only)',
+    'Tous les nombres':
+        'All the numbers',
+    'Année {0}':
+        'Year {0}',
+    "Nom chez l'autre personne :":
+        'Name for the other person:',
+    "Ajoutez votre nom, pour que l'autre personne sache de qui vient ce compteur":
+        'Add your name, so that the other person knows who this counter comes from',
+    'Partager le compteur':
+        'Share the counter',
     'La veille':
         'The day before',
     '2 h avant':
@@ -4953,6 +5005,8 @@ TEXTES = {
         '✓   Notes saved',
     'Note ajoutée.':
         'Note added.',
+    "Choisissez ou écrivez d'abord la note à partager.":
+        'First choose or write the note to share.',
     'Note modifiée.':
         'Note changed.',
     'Entrez un titre ou un texte pour la note.':
@@ -4967,6 +5021,10 @@ TEXTES = {
         'Could not save.',
     'Vide le formulaire sans rien enregistrer':
         'Clears the form without saving anything',
+    'Envoyer une copie de cette note, par WhatsApp par exemple':
+        'Send a copy of this note, by WhatsApp for example',
+    '  Partager la note  ':
+        '  Share the note  ',
     'Choisir les produits de la liste et leurs couleurs':
         'Choose the products on the list and their colors',
     '  COURSES : produits et couleurs  ':
@@ -4983,6 +5041,102 @@ TEXTES = {
         'Title (optional: otherwise, the first line of the text)',
     '  Supprimer la note sélectionnée  ':
         '  Delete the selected note  ',
+    "Compteur ajouté dans l'AGENDA.":
+        'Counter added to the CALENDAR.',
+    "Évènement ajouté dans l'AGENDA.":
+        'Event added to the CALENDAR.',
+    'Tâche ajoutée dans TÂCHES.':
+        'Task added to TASKS.',
+    'Note ajoutée dans NOTES.':
+        'Note added to NOTES.',
+    'Importer un partage':
+        'Import a share',
+    'Partages COURRIER (*.json)':
+        'COURRIER shares (*.json)',
+    '  Autre fichier…  ':
+        '  Other file…  ',
+    '  Ouvrir ce partage  ':
+        '  Open this share  ',
+    'Dernier partage trouvé dans Téléchargements :':
+        'Latest share found in Downloads:',
+    '  Refuser  ':
+        '  Decline  ',
+    "Rien n'est ajouté sans votre accord.":
+        'Nothing is added without your agreement.',
+    'Sans rappel':
+        'No reminder',
+    'Compteur reçu':
+        'Counter received',
+    'Évènement reçu':
+        'Event received',
+    'Tâche reçue':
+        'Task received',
+    'Note reçue':
+        'Note received',
+    'Mauvais code, ou fichier abîmé.':
+        'Wrong code, or damaged file.',
+    "Ce partage est protégé. Tapez le code donné par la personne qui l'envoie.":
+        'This share is protected. Type the code given by the person who sent it.',
+    'Partage reçu':
+        'Share received',
+    'Fichier copié : faites Ctrl+V dans la discussion WhatsApp.':
+        'File copied: press Ctrl+V in the WhatsApp chat.',
+    "Windows n'a pas ouvert son panneau de partage. Le fichier est copié : faites Ctrl+V dans la discussion WhatsApp.":
+        'Windows did not open its share panel. The file is copied: press Ctrl+V in the WhatsApp chat.',
+    'Choisissez WhatsApp, puis le contact, dans le panneau de Windows.':
+        'Choose WhatsApp, then the contact, in the Windows panel.',
+    "Le fichier à partager n'a pas pu être préparé.":
+        'The file to share could not be prepared.',
+    'Le code doit avoir au moins 8 caractères.':
+        'The code must have at least 8 characters.',
+    '  Partager…  ':
+        '  Share…  ',
+    '  Copier le fichier  ':
+        '  Copy the file  ',
+    'Avec un code (8 caractères au moins), le fichier est illisible sans lui. Donnez le code de vive voix ou par SMS, pas dans la même discussion.':
+        'With a code (at least 8 characters), the file cannot be read without it. Give the code by voice or by text message, not in the same chat.',
+    'Code (facultatif)':
+        'Code (optional)',
+    "La personne reçoit une copie, qu'elle peut ajouter dans son COURRIER (PC ou Android). Vos changements suivants ne lui seront pas transmis.":
+        'The person receives a copy, which they can add to their COURRIER (PC or Android). Your later changes will not be sent to them.',
+    'Seuls le nom et les réglages sont envoyés, sans les nombres.':
+        'Only the name and settings are sent, without the numbers.',
+    'Les nombres de cette période sont envoyés, avec la date et le motif de chacun.':
+        'The numbers for this period are sent, with the date and reason of each one.',
+    "Partager l'évènement":
+        'Share the event',
+    'Partager la tâche':
+        'Share the task',
+    'Partager la note':
+        'Share the note',
+    "Ce partage vient d'une autre version : mettez COURRIER à jour.":
+        'This share comes from another version: please update COURRIER.',
+    "Ce fichier n'est pas un partage de COURRIER, ou il est abîmé.":
+        'This file is not a COURRIER share, or it is damaged.',
+    'Ce fichier ne peut pas être lu.':
+        'This file cannot be read.',
+    'Ce texte est trop long pour être partagé.':
+        'This text is too long to be shared.',
+    "Il n'y a rien à partager.":
+        'There is nothing to share.',
+    'Rappel : {0}':
+        'Reminder: {0}',
+    'Lieu : {0}':
+        'Place: {0}',
+    'Dates supprimées : {0}':
+        'Dates removed: {0}',
+    "🔁 {0}, jusqu'au {1}":
+        '🔁 {0}, until {1}',
+    'Du {0} au {1}':
+        'From {0} to {1}',
+    'Nombres : {0}, total {1}':
+        'Numbers: {0}, total {1}',
+    'Période : {0}':
+        'Period: {0}',
+    'Unité : {0}':
+        'Unit: {0}',
+    'Plafond : {0}':
+        'Limit: {0}',
     'La liste est vide : cochez des produits avec le bouton COURSES : produits et couleurs.':
         'The list is empty: tick products with the SHOPPING: products and colors button.',
     '(note vide)':

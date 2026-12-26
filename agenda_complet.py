@@ -19,6 +19,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 from collections import Counter
 from datetime import date, datetime, timedelta
@@ -1934,6 +1935,263 @@ def placer_evenement(base, ev, jours):
             Rangement.ecrire(ligne, "A", "", dict(ev, titre="", lieu=""), None)
         places.append((d_iso, ligne["id"]))
     return places
+
+
+# ── [PARTAGE-ELEMENT] 24/12/2026 (demandé) : évènement ou compteur partagé par WhatsApp (fichier, contrôles et
+# fenêtres dans notes_ag.py). « element » : au format du fichier, déjà contrôlé. ──
+def ajouter_partage_agenda(base, element):
+    """Ajoute un évènement (sans catégorie) ou un compteur reçu (vide ou rempli) ; un seul Ctrl+Z. Rend
+    [(date iso, id de ligne)] de l'évènement, [] pour un compteur. Lève OSError si rien n'a pu être enregistré."""
+    evenement = element["genre"] == "evenement"
+    base.memoriser(0, 1, tout=evenement or bool(element.get("jours")))
+    places = []
+    if evenement:
+        ev = _ev_w(element)
+        ev.update(serie=datetime.now().strftime("%Y%m%d%H%M%S%f"), gras=True)     # comme un nouvel évènement d'ici
+        places = placer_evenement(base, ev, jours_telephone(element))
+    else:
+        liste = compteurs_de(base.donnees)
+        bg = element["couleur"]
+        e = {"col": etiquette_neuve(liste), "nom": element["nom"], "bg": bg, "fg": texte_sur(bg),
+             "unite": element["unite"], "periode": element["periode"]}
+        if element["plafond"] is not None:
+            e["total"] = element["plafond"]
+        base.donnees["compteurs"] = liste + [e]
+        appliquer_compteurs(base.donnees)
+        _remplir_compteur(base, e, element.get("jours") or [])
+    base.enregistrer()
+    if base.erreur:
+        erreur = base.erreur
+        base.annuler()                 # rien ne reste à l'écran de ce qui n'est pas enregistré
+        appliquer_compteurs(base.donnees)
+        raise OSError(erreur)
+    return places
+
+
+# ── [COMPTEUR-REMPLI] 24/12/2026 (demandé : « un employé qui envoie sa fiche de déplacement ») ──
+def _remplir_compteur(base, e, jours):
+    """Nombres reçus. Toujours sur une ligne à part : jamais mêlés aux évènements de celui qui reçoit. Avec un
+    motif : un évènement en haut du jour, à la couleur du compteur ; sans motif : le nombre seul."""
+    for j in jours:
+        if j["motif"]:
+            d = date.fromisoformat(j["date"])
+            ev = {"titre": j["motif"], "lieu": "", "desc": e["nom"], "bg": e["bg"], "gras": True, "evenement": True,
+                  "rappel": None, "serie": ""}
+            ligne = base.ligne(placer_evenement(base, ev, [(d, "J", "")])[0][1])
+        else:
+            ligne = base.inserer_apres_jour(j["date"])
+        _poser_nombre(ligne, e["col"], j["nombre"])
+
+
+def nombres_a_partager(base, col):
+    """Tous les nombres d'un compteur : [{"date", "nombre", "motif"}] ; le motif est le titre et le lieu de l'évènement
+    qui porte le nombre. Deux évènements dans la journée : chacun le sien."""
+    res = []
+    for l in base.lignes:
+        if not _nombre(l, col):
+            continue
+        for demis in ((("M",), ("A",)) if _partagee(l) else (("M", "A"),)):
+            v = _nombre_demi(l, demis[0], col)
+            if not v:
+                continue
+            motifs = []
+            for x in demis:
+                _h, titre, lieu = Rangement.textes(l, x)
+                m = ", ".join(t for t in (titre, lieu) if t)
+                if m and m not in motifs:
+                    motifs.append(m)
+            res.append({"date": l["date"], "nombre": v, "motif": " · ".join(motifs)})
+    return sorted(res, key=lambda j: j["date"])
+
+
+class FenetrePartagerCompteur(QDialog):
+    """Nom chez l'autre personne et période envoyée ; la liste montre exactement ce qui part."""
+
+    def __init__(self, parent, fenetre, e):
+        super().__init__(parent)
+        self.f, self.e = fenetre, e
+        self.nombres = nombres_a_partager(fenetre.base, e["col"])
+        self.setWindowTitle(_T('Partager le compteur'))
+        self.setStyleSheet(FenetreEvenement.STYLE + fenetre.style_scrollbar)
+        self.resize(560, 520)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(8)
+        g = QGridLayout()
+        self.ed_nom = QLineEdit(e["nom"])
+        self.ed_nom.setMaxLength(60)
+        self.ed_nom.setToolTip(_T("Ajoutez votre nom, pour que l'autre personne sache de qui vient ce compteur"))
+        g.addWidget(QLabel(_T("Nom chez l'autre personne :")), 0, 0)
+        g.addWidget(self.ed_nom, 0, 1)
+        self.cb = QComboBox()
+        mois = sorted({j["date"][:7] for j in self.nombres}, reverse=True)
+        for m in mois:
+            self.cb.addItem(f"{MOIS[int(m[5:]) - 1].capitalize()} {m[:4]}", m)
+        for an in sorted({m[:4] for m in mois}, reverse=True):
+            self.cb.addItem(_TF('Année {0}', (an)), an)
+        if mois:
+            self.cb.addItem(_T('Tous les nombres'), "")
+        self.cb.addItem(_T('Sans les nombres (nom et réglages seulement)'), None)
+        # d'office : le mois en cours, sinon le dernier mois passé qui a des nombres
+        ici = f"{date.today():%Y-%m}"
+        self.cb.setCurrentIndex(next((i for i, m in enumerate(mois) if m <= ici), 0))
+        self.cb.currentIndexChanged.connect(self._montrer)
+        g.addWidget(QLabel(_T('Nombres envoyés :')), 1, 0)
+        g.addWidget(self.cb, 1, 1)
+        g.setColumnStretch(1, 1)
+        lay.addLayout(g)
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["Date", _T('Valeur'), _T('Motif')])
+        self.table.verticalHeader().hide()
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.table.setStyleSheet("QTableWidget{background:#1e1e1e;color:white;gridline-color:#3a3a3a;"
+                                 "font-family:Verdana;font-size:11px;border:1px solid #3a3a3a;}"
+                                 "QHeaderView::section{background:#A52A2A;color:white;font-family:Verdana;"
+                                 "font-size:11px;font-weight:bold;border:none;padding:3px;}")
+        h = self.table.horizontalHeader()
+        h.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        h.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        h.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        lay.addWidget(self.table, 1)
+        self.lbl_total = QLabel()
+        self.lbl_total.setStyleSheet("font-weight:bold;font-size:12px;")
+        lay.addWidget(self.lbl_total)
+        self.lbl_err = QLabel()
+        self.lbl_err.setWordWrap(True)
+        self.lbl_err.setStyleSheet(f"color:{OR};font-weight:bold;")
+        lay.addWidget(self.lbl_err)
+        bas = QHBoxLayout()
+        bas.addStretch(1)
+        for texte, style, action in ((_T('CONTINUER'), fenetre.style_jaune, self._continuer),
+                                     (_T('FERMER'), fenetre.style_bouton, self.reject)):
+            b = QPushButton(texte)
+            b.setStyleSheet(style)
+            b.setAutoDefault(False)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, x=action: x())
+            bas.addWidget(b)
+        lay.addLayout(bas)
+        for w in (self.ed_nom, self.cb):
+            w.setMinimumHeight(w.sizeHint().height())
+        self._montrer()
+
+    def choisis(self):
+        debut = self.cb.currentData()
+        return [] if debut is None else [j for j in self.nombres if j["date"].startswith(debut)]
+
+    def _montrer(self, *_):
+        self.lbl_err.setText("")
+        jours = self.choisis()
+        self.table.setRowCount(len(jours))
+        for r, j in enumerate(jours):
+            for c, txt in enumerate((date.fromisoformat(j["date"]).strftime("%d/%m/%Y"),
+                                     fmt_nombre(j["nombre"]), j["motif"])):
+                it = QTableWidgetItem(txt)
+                if c == 1:
+                    it.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.table.setItem(r, c, it)
+        total = fmt_nombre(round(sum(j["nombre"] for j in jours), 4)) or "0"
+        self.lbl_total.setText(_TF('Total : {0}', (avec_unite(total, self.e.get('unite')))) if jours else _T('Le compteur arrivera vide.'))
+
+    def _continuer(self):
+        import notes_ag
+        jours, e = self.choisis(), self.e
+        if not self.ed_nom.text().strip():
+            self.lbl_err.setText(_T('Tapez un nom.'))
+            self.ed_nom.setFocus()
+            return
+        if len(jours) > notes_ag.JOURS_PARTAGE_MAX:
+            self.lbl_err.setText(_T('Il y a trop de nombres pour un seul partage : choisissez une période plus courte.'))
+            return
+        element = {"genre": "compteur", "nom": self.ed_nom.text(), "couleur": e["bg"], "unite": e.get("unite") or "",
+                   "periode": e.get("periode") or "an", "plafond": e.get("total")}
+        if jours:
+            element["jours"] = jours
+        self.lbl_err.setText(partager_de_l_agenda(self.f, self, element))
+
+
+def dates_de_serie(base, serie):
+    """Dates d'une série au format du partage : {"du", "au", "rep", "jusqu", "exceptions"} (+ « deb », « fin » pour un
+    évènement sur plusieurs jours), ou None si ses dates n'ont pas toutes les mêmes heures."""
+    cases = {}
+    for u in _unites(base):
+        if u.get("serie") == serie:
+            cases.setdefault(u["date"], u)
+    if not cases:
+        return None
+    jours = [date.fromisoformat(d) for d in sorted(cases)]
+    unites = [cases[d.isoformat()] for d in jours]
+    blocs = [[jours[0]]]
+    for d in jours[1:]:
+        if (d - blocs[-1][-1]).days == 1:
+            blocs[-1].append(d)
+        else:
+            blocs.append([d])
+    longs = len(blocs[0]) > 1 and len({len(b) for b in blocs}) == 1
+    heures = {}
+    if len({(u["demi"], u["deb"], u["fin"]) for u in unites}) > 1:
+        # du … au … avec des heures : « 9.00 », journées, « 0-17.00 » ; pareil à chaque répétition
+        n = len(blocs[0])
+        if not longs or len({tuple((u["demi"], u["deb"], u["fin"]) for u in unites[k:k + n])
+                             for k in range(0, len(unites), n)}) > 1:
+            return None
+        heures = {"deb": _hhmm(unites[0]["deb"]), "fin": _hhmm(unites[n - 1]["fin"])}
+    elif unites[0]["demi"] != "J":
+        longs = False                  # chaque jour aux mêmes heures : une répétition, pas un seul long évènement
+    debuts = [b[0] for b in blocs] if longs else jours
+    duree = len(blocs[0]) - 1 if longs else 0
+    res = {"du": debuts[0].isoformat(), "au": (debuts[0] + timedelta(days=duree)).isoformat(),
+           "rep": "", "jusqu": "", "exceptions": [], **heures}
+    if len(debuts) == 1:
+        return res
+    # la répétition qui passe par toutes ces dates avec le moins de « supprimées »
+    essais = []
+    for rep, _nom in REPETITIONS[1:]:
+        toutes = [debuts[0]]
+        while toutes[-1] < debuts[-1] and len(toutes) < MAX_OCCURRENCES:
+            toutes.append(_decaler_date(debuts[0], rep, len(toutes)))
+        if set(debuts) <= set(toutes):
+            essais.append((len(toutes), rep, sorted(set(toutes) - set(debuts))))
+    if not essais:
+        return None
+    _n, rep, manquent = min(essais)
+    res.update(rep=rep, jusqu=debuts[-1].isoformat(), exceptions=[d.isoformat() for d in manquent])
+    return res
+
+
+def partager_de_l_agenda(fenetre, parent, element):
+    """Ouvre la fenêtre de partage (code facultatif, puis WhatsApp). Rend le message d'un refus, sinon ''."""
+    import notes_ag
+    element = notes_ag._contenu_partage(element)
+    if element is None:
+        return _T("Ce partage n'est pas possible : vérifiez les dates, les heures et les nombres.")
+    dlg = notes_ag.FenetrePartager(parent, element, fenetre.style_bouton, fenetre.style_jaune,
+                                   partager_fichier=fenetre._parent_courrier.outils_notes().get("partager_fichier"))
+    dlg.exec()
+    dlg.deleteLater()
+    return ""
+
+
+def importer_dans_l_agenda(fenetre, parent):
+    """Bouton IMPORTER UN PARTAGE. Rend le message à afficher, ou '' si rien n'a été ajouté."""
+    import notes_ag
+    outils = fenetre._parent_courrier.outils_notes()
+    element = notes_ag.recevoir_partage(parent, outils["prochaine_occurrence"], fenetre.style_bouton, fenetre.style_jaune)
+    if element is None:
+        return ""
+    try:
+        outils["ajouter_partage"](element)
+    except OSError as e:
+        QMessageBox.warning(parent, _T('AGENDA'), _TF('Enregistrement impossible :\n{0}', (e)))
+        return ""
+    return notes_ag.message_partage_ajoute(element["genre"])
+
+
+def partage_possible(fenetre):
+    """Vrai quand l'agenda est ouvert depuis COURRIER, qui fournit le partage."""
+    courrier = getattr(fenetre, "_parent_courrier", None)
+    return hasattr(courrier, "outils_notes") and "ajouter_partage" in courrier.outils_notes()
 
 
 def lire_heure_saisie(texte):
@@ -7376,8 +7634,46 @@ class FenetreReglagesCompteurs(_FenetreReglages):
         fermer.clicked.connect(self.close)
         lk.addWidget(fermer)
         lay.addStretch(1)
+        if partage_possible(self.f):              # [PARTAGE-ELEMENT]
+            lp = QHBoxLayout()
+            for texte, bulle, action in (
+                    (_T('PARTAGER UN COMPTEUR'), _T('Envoyer un compteur, avec ou sans ses nombres'),
+                     self._menu_partager),
+                    (_T('IMPORTER UN PARTAGE'), _T("Ajouter ce qu'une autre personne vous a partagé"), self._importer)):
+                b = QPushButton(texte)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.setStyleSheet(self.f.style_bouton)
+                b.setToolTip(bulle)
+                b.setAutoDefault(False)
+                b.clicked.connect(lambda _=False, a=action, w=b: a(w))
+                lp.addWidget(b)
+            lp.addStretch(1)
+            lay.addLayout(lp)
         lay.addLayout(lk)
         self.maj()
+
+    # ── [PARTAGE-ELEMENT] ──
+    def _menu_partager(self, bouton):
+        menu = QMenu(bouton)
+        liste = compteurs_de(self.f.base.donnees)
+        for e in liste:
+            menu.addAction(e["nom"].replace("&", "&&")).triggered.connect(
+                lambda _=False, c=e["col"]: QTimer.singleShot(0, lambda: self.partager_compteur(c)))
+        if not liste:
+            menu.addAction(_T('Aucun compteur')).setEnabled(False)
+        menu.exec(bouton.mapToGlobal(bouton.rect().bottomLeft()))
+
+    def partager_compteur(self, col):
+        e = next((x for x in compteurs_de(self.f.base.donnees) if x["col"] == col), None)
+        if e is not None:
+            dlg = FenetrePartagerCompteur(self, self.f, e)
+            dlg.exec()
+            dlg.deleteLater()
+
+    def _importer(self, _bouton=None):
+        message = importer_dans_l_agenda(self.f, self)
+        if message:
+            self.f.lbl_bas.setText(message)
 
     def _menu_supprimer(self, sorte, bouton):
         """[AGENDA-UNITES-PERIODES] - UNITÉ / - PÉRIODE : celles ajoutées, un clic supprime. Un compteur qui s'en
@@ -7637,6 +7933,11 @@ def _dossiers_du_compte(mod, compte):
             pass
         res.append(n)
     return res
+
+
+class _RelaisMails(QObject):
+    """[LENTEUR-AGENDA] rapporte au fil d'affichage les mails du jour."""
+    fini = Signal(object)
 
 
 class PanneauFiche(QScrollArea):
@@ -8106,7 +8407,7 @@ class PanneauFiche(QScrollArea):
         if idx is None or idx is getattr(self, "_index_branche", None):
             return
         try:
-            idx.termine.connect(self._index_a_jour)
+            idx.termine.connect(self._index_termine)
             self._index_branche = idx
         except Exception as e:
             print(f"[AGENDA-EMAILS-MAJ-AUTO] {e}")
@@ -8189,22 +8490,66 @@ class PanneauFiche(QScrollArea):
                 print(f"[AGENDA-EMAILS-REVEIL-INDEX] {e}")
         self._index_a_jour()
 
+    def _index_termine(self, *_a):
+        """[LENTEUR-AGENDA] 25/12 : fin de passe de l'index. Recherche refaite
+        seulement si la passe a changé quelque chose (les autres changements,
+        lu / non lu, passent par _tic_mails)."""
+        nb = getattr(self._index_branche, "nb_changements", None)
+        if nb is not None and nb == getattr(self, "_index_changements_vus", None):
+            return
+        self._index_changements_vus = nb
+        self._index_a_jour()
+
     def _index_a_jour(self, *_a):
+        """[LENTEUR-AGENDA] 25/12/2026 (COURRIER se figeait 2 s, 300 fois par
+        heure) : la recherche se fait dans un fil à part, une seule à la fois ;
+        une demande arrivée pendant le calcul le fait refaire 2 s après."""
         courrier = getattr(self.f, "_parent_courrier", None)
         garde = getattr(self, "_mails_gardes", None)
         fiche = getattr(self, "_fiche_affichee", None)
         if courrier is None or not garde or not fiche or not self.isVisible():
             return
-        d = garde[0]
+        if getattr(self, "_mails_en_calcul", False):
+            self._mails_a_refaire = True
+            return
+        self._mails_en_calcul = True
+        self._mails_a_refaire = False
+        relais = getattr(self, "_relais_mails", None)
+        if relais is None:
+            relais = self._relais_mails = _RelaisMails(self)
+            relais.fini.connect(self._mails_calcules)
+        d, marquer = garde[0], self._marquer_lus
+
+        def _travail():
+            try:
+                nouveaux = marquer(courrier.mails_du_jour(d), courrier)
+            except Exception as e:
+                print(f"[AGENDA-EMAILS-MAJ-AUTO] {e}")
+                nouveaux = None
+            try:
+                relais.fini.emit((garde, nouveaux))
+            except RuntimeError:   # agenda fermé pendant le calcul
+                pass
         try:
-            nouveaux = self._marquer_lus(courrier.mails_du_jour(d), courrier)
+            threading.Thread(target=_travail, name="AgendaMailsDuJour", daemon=True).start()
         except Exception as e:
+            self._mails_en_calcul = False
             print(f"[AGENDA-EMAILS-MAJ-AUTO] {e}")
-            return
-        if self._cles_mails(nouveaux) == self._cles_mails(garde[1]):
-            return
-        self._mails_gardes = (d, nouveaux)
-        self._reafficher_emails()
+
+    def _mails_calcules(self, resultat):
+        """Fil d'affichage : résultat du calcul lancé par _index_a_jour."""
+        garde, nouveaux = resultat
+        self._mails_en_calcul = False
+        if self._mails_gardes is not garde:
+            # autre jour choisi, ou liste refaite entre-temps : résultat périmé
+            self._mails_a_refaire = True
+        elif (nouveaux is not None and self.isVisible()   # caché : rien ne change, le
+              and self._cles_mails(nouveaux) != self._cles_mails(garde[1])):   # prochain tic refera
+            self._mails_gardes = (garde[0], nouveaux)
+            self._reafficher_emails()
+        if self._mails_a_refaire:
+            self._mails_a_refaire = False
+            QTimer.singleShot(2000, self._index_a_jour)
 
     def _reafficher_emails(self):
         """Réaffiche la fiche (mêmes mails, même défilement) après un clic."""
@@ -8600,6 +8945,18 @@ class FenetreEvenement(QDialog):
         self.lbl_err.setStyleSheet(f"color:{OR};font-weight:bold;")
         lay.addWidget(self.lbl_err)
         bas = QHBoxLayout()
+        if partage_possible(fenetre):             # [PARTAGE-ELEMENT]
+            boutons = [(_T('PARTAGER'), _T('Envoyer une copie de cet évènement, par WhatsApp par exemple'), self._partager)]
+            if not ancien and heure is None and compteur is None:
+                boutons.append((_T('IMPORTER UN PARTAGE'), _T("Ajouter ce qu'une autre personne vous a partagé"), self._importer))
+            for texte, bulle, action in boutons:
+                b = QPushButton(texte)
+                b.setStyleSheet(fenetre.style_bouton)
+                b.setToolTip(bulle)
+                b.setAutoDefault(False)
+                b.setCursor(Qt.CursorShape.PointingHandCursor)
+                b.clicked.connect(lambda _=False, a=action: a())
+                bas.addWidget(b)
         bas.addStretch(1)
         b_ok = QPushButton(_T('ENREGISTRER ET FERMER'))
         b_ok.setStyleSheet(fenetre.style_jaune)
@@ -8866,7 +9223,49 @@ class FenetreEvenement(QDialog):
         self.lbl_jusqu.setVisible(rep)
         self.de_jusqu.setVisible(rep)
 
+    # ── [PARTAGE-ELEMENT] ──
+    def _partager(self):
+        """Ce qui est à l'écran, enregistré ou non ; « toute la série » : avec toutes ses dates."""
+        ev = self._lire_formulaire()
+        if ev is None:
+            return
+        self.lbl_err.setText("")
+        element = {"genre": "evenement", "titre": ev["titre"], "lieu": ev["lieu"], "desc": ev["desc"],
+                   "du": ev["du"].isoformat(), "au": ev["au"].isoformat(), "journee": ev["journee"],
+                   "deb": _hhmm(ev["deb"]), "fin": _hhmm(ev["fin"]), "rep": ev["rep"] or "",
+                   "jusqu": ev["jusqu"].isoformat() if ev["rep"] else "", "exceptions": [], "rappel": ev["rappel"]}
+        if self.ancien and self.ancien.get("serie_entiere"):
+            dates = dates_de_serie(self.f.base, self.ancien.get("serie"))
+            if dates is None:
+                self.lbl_err.setText(_T("Les dates de cette série n'ont pas toutes les mêmes heures : partagez-les une par une."))
+                return
+            element.update(dates)
+        self.lbl_err.setText(partager_de_l_agenda(self.f, self, element))
+
+    def _importer(self):
+        message = importer_dans_l_agenda(self.f, self)
+        if not message:
+            return
+        self.f.lbl_bas.setText(message)
+        if self.ed_titre.text().strip() or self.ed_lieu.text().strip() or self.ed_desc.toPlainText().strip():
+            self.lbl_err.setText(message)          # saisie commencée : elle reste ouverte
+        else:
+            self.reject()
+
     def _valider(self):
+        resultat = self._lire_formulaire()
+        if resultat is None:
+            return
+        self.resultat = resultat
+        # [AGENDA-TAILLE-EVENEMENT] taille changée à la main = nouvelle taille par défaut
+        if self._taille_choisie:
+            self.f.taille_evenement = self.cb_taille.currentData()
+        ecrire_son_agenda(self.f.dossier_app, {"actif": False,       # [AGENDA-SON] dernier fichier
+                                               "chemin": self.ed_son.text().strip()})
+        self.accept()
+
+    def _lire_formulaire(self):
+        """L'évènement écrit dans la fenêtre, ou None (la raison est affichée)."""
         titre, lieu = self.ed_titre.text().strip(), self.ed_lieu.text().strip()
         if not (titre or lieu):
             self.lbl_err.setText(_T('Écrivez au moins un titre (ou un lieu).'))
@@ -8920,7 +9319,7 @@ class FenetreEvenement(QDialog):
         if rep and jusqu < du:
             self.lbl_err.setText(_T("La date « jusqu'au » est avant le début."))
             return
-        self.resultat = {"chemin": self.cb_agenda.currentData(), "titre": titre, "lieu": lieu,
+        return {"chemin": self.cb_agenda.currentData(), "titre": titre, "lieu": lieu,
                          "bg": self.cb_cat.currentData(), "journee": journee, "du": du, "au": au,
                          "fg": self.cb_fg.currentData(),          # [AGENDA-COULEUR-TEXTE] None = auto
                          "gras": self.ck_gras.isChecked(),        # [AGENDA-GRAS]
@@ -8940,12 +9339,6 @@ class FenetreEvenement(QDialog):
                          "demi": (self.ancien["demi"] if self.ancien and self.ancien["demi"] in "MA"
                                   and deb is None and not journee else None),
                          "serie": datetime.now().strftime("%Y%m%d%H%M%S%f")}
-        # [AGENDA-TAILLE-EVENEMENT] taille changée à la main = nouvelle taille par défaut
-        if self._taille_choisie:
-            self.f.taille_evenement = self.cb_taille.currentData()
-        ecrire_son_agenda(self.f.dossier_app, {"actif": False,       # [AGENDA-SON] dernier fichier
-                                               "chemin": self.ed_son.text().strip()})
-        self.accept()
 
 
 # ── [AGENDA-COMPTEURS-SANS-TABLEUR] 17/12/2026 (demandé) : les compteurs sans la
@@ -10407,6 +10800,16 @@ class FenetreAgenda(QDialog):
         if self.fen_categories is not None:
             self.fen_categories.maj()
         QTimer.singleShot(0, lambda: self.rafraichir(ligne_id=self.sel_id, d_iso=self.sel_date))
+
+    def ajouter_partage(self, element):
+        """[PARTAGE-ELEMENT] évènement ou compteur reçu, accepté par l'utilisateur. Lève OSError."""
+        places = ajouter_partage_agenda(self.base, element)
+        if places:
+            d0, lid = places[0]
+            self.cur = date.fromisoformat(d0)
+            self.rafraichir(ligne_id=lid, d_iso=d0)
+        else:
+            self._apres_categories()
 
     # ── [AGENDA-NOUVEL-EVENEMENT] ──
     def nouvel_evenement(self, d_iso=None, ancien=None, heure=None, compteur=None):

@@ -578,6 +578,569 @@ class _DelegueNotes(QStyledItemDelegate):
         painter.restore()
 
 
+# ── [PARTAGE-ELEMENT] 24/12/2026 (demandé) : partager une note, une tâche, un évènement ou un
+# compteur par WhatsApp, et ajouter ce qu'on reçoit. Même fichier que COURRIER ADRIEN ANDROID
+# (PartageElement.kt, POUR_COURRIER_W_PARTAGE_24-12.md ; évènements et compteurs : après la 1.67) :
+# une copie, sans lien ensuite entre les deux exemplaires.
+# Tout ce qui vient d'un fichier reçu est contrôlé, montré en texte brut, et rien n'est ajouté
+# sans accord. Un code facultatif chiffre le contenu. ──
+NOM_PARTAGE = "PARTAGE COURRIER ADRIEN"
+TYPE_PARTAGE = "courrier-adrien-partage"
+VERSION_PARTAGE = 1
+TAILLE_PARTAGE_MAX = 256 * 1024
+CODE_PARTAGE_MIN, CODE_PARTAGE_MAX = 8, 64
+TOURS_PARTAGE = 600_000           # fixé par la version, jamais lu dans le fichier reçu
+RECURRENCES_PARTAGE = ("jour", "semaine", "mois", "an")
+JOURS_PARTAGE_MAX = 1500          # nombres d'un compteur partagé rempli
+CASES_PARTAGE_MAX = 4000          # demi-journées écrites par un évènement reçu : au-delà, refusé
+
+
+class PartageRefuse(ValueError):
+    """Le message est montré tel quel à l'utilisateur."""
+
+
+def _propre_partage(texte):
+    """Sans caractères de contrôle, ni ceux qui inversent le sens de lecture pour tromper l'œil."""
+    if not isinstance(texte, str):
+        return ""
+    texte = re.sub("[\\x00-\\x08\\x0b-\\x1f\\x7f\\u202a-\\u202e\\u2066-\\u2069]", "", texte.replace("\r\n", "\n"))
+    return texte.encode("utf-8", "ignore").decode("utf-8")      # moitiés de caractères isolées
+
+
+def _contenu_partage(c):
+    """L'élément contrôlé : {"genre", "texte", …}, ou None si quelque chose ne va pas."""
+    if not isinstance(c, dict):
+        return None
+    texte = _propre_partage(c.get("texte")).rstrip()
+    if c.get("genre") == "note":
+        titre = _propre_partage(c.get("titre")).replace("\n", " ").strip()
+        return {"genre": "note", "titre": titre, "texte": texte} if titre or texte.strip() else None
+    if c.get("genre") == "tache":
+        brut, periodicite = c.get("date_heure"), c.get("periodicite", "aucune")
+        if not isinstance(brut, str) \
+                or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2})?", brut):
+            return None
+        try:
+            quand = datetime.fromisoformat(brut)
+        except ValueError:
+            return None
+        if not texte.strip() or not 2000 <= quand.year <= 2100 \
+                or periodicite not in ("aucune",) + RECURRENCES_PARTAGE:
+            return None
+        return {"genre": "tache", "texte": texte.strip(), "date_heure": quand.isoformat(timespec="minutes"),
+                "periodicite": periodicite, "sans_rappel": c.get("sans_rappel") is True}
+    if c.get("genre") == "evenement":
+        return _evenement_partage(c)
+    if c.get("genre") == "compteur":
+        return _compteur_partage(c)
+    return None
+
+
+def _ligne_partage(texte):
+    return " ".join(_propre_partage(texte).split())
+
+
+def _date_partage(v):
+    if not isinstance(v, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", v):
+        return None
+    try:
+        d = datetime.strptime(v, "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    return d if 1900 <= d.year <= 2200 else None
+
+
+def _heure_partage(v):
+    """Minutes, ou None (vide). Lève ValueError si ce n'est pas une heure."""
+    if v in ("", None):
+        return None
+    m = re.fullmatch(r"([0-9]{1,2}):([0-9]{2})", v.strip()) if isinstance(v, str) else None
+    if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
+        raise ValueError(v)
+    return int(m.group(1)) * 60 + int(m.group(2))
+
+
+def _evenement_partage(c):
+    """Mêmes champs que les évènements de la synchro du téléphone, sans catégorie ni son ni nombres."""
+    from agenda_complet import REPETITIONS, jours_telephone
+    titre, lieu = _ligne_partage(c.get("titre")), _ligne_partage(c.get("lieu"))
+    du, au, journee, rep = _date_partage(c.get("du")), _date_partage(c.get("au")), c.get("journee") is True, c.get("rep", "")
+    if du is None or au is None or not (titre or lieu) or not 0 <= (au - du).days <= 3653:
+        return None
+    try:
+        deb, fin = (None, None) if journee else (_heure_partage(c.get("deb")), _heure_partage(c.get("fin")))
+    except ValueError:
+        return None
+    if deb is None:
+        fin = None                 # une fin sans début ne s'écrit pas dans l'agenda
+    if du == au and fin is not None and fin <= deb:
+        return None
+    if not isinstance(rep, str) or rep not in [cle for cle, _nom in REPETITIONS]:
+        return None
+    jusqu, exceptions = _date_partage(c.get("jusqu")) if rep else None, []
+    if rep:
+        if jusqu is None or jusqu < du:
+            return None
+        if isinstance(c.get("exceptions"), list):
+            exceptions = sorted({d.isoformat() for d in map(_date_partage, c["exceptions"]) if d})
+    rappel = c.get("rappel", -1)
+    rappel = max(-1, min(24 * 60, rappel)) if type(rappel) is int else -1
+    ev = {"genre": "evenement", "titre": titre, "lieu": lieu, "desc": _propre_partage(c.get("desc")).strip(),
+          "du": du.isoformat(), "au": au.isoformat(), "journee": journee,
+          "deb": "" if deb is None else f"{deb // 60:02d}:{deb % 60:02d}",
+          "fin": "" if fin is None else f"{fin // 60:02d}:{fin % 60:02d}",
+          "rep": rep, "jusqu": jusqu.isoformat() if jusqu else "", "exceptions": exceptions, "rappel": rappel}
+    # répété 1 000 fois sur 10 ans chacun : refusé avant de construire la liste
+    pas = {"": 10 ** 6, "j": 1, "s": 7, "2s": 14, "m": 28, "a": 365}[rep]
+    fois = min(1000, (jusqu - du).days // pas + 1) if rep else 1
+    if fois * ((au - du).days + 1) > CASES_PARTAGE_MAX or not jours_telephone(ev):
+        return None
+    return ev
+
+
+def _compteur_partage(c):
+    """La définition et, si l'expéditeur l'a choisi, « jours » : les nombres d'une période, avec leur motif."""
+    from agenda_complet import NOMS_PERIODE, COULEURS_NOUVEAUX, lire_periode, unite_valide
+    nom, unite, periode, plafond = _ligne_partage(c.get("nom"))[:60].strip(), _ligne_partage(c.get("unite"))[:20].strip(), \
+        c.get("periode"), c.get("plafond")
+    if not nom or not isinstance(periode, str):
+        return None
+    if periode not in NOMS_PERIODE:
+        p = lire_periode(periode)
+        if p is None or _propre_partage(p[3]) != p[3]:
+            return None
+    if plafond is not None and (type(plafond) not in (int, float) or not 0 <= plafond <= 1e9):
+        return None                # NaN et infini compris
+    if isinstance(plafond, float) and plafond.is_integer():
+        plafond = int(plafond)
+    couleur = c.get("couleur")
+    if not isinstance(couleur, str) or not re.fullmatch(r"#[0-9A-Fa-f]{6}", couleur):
+        couleur = COULEURS_NOUVEAUX[0]
+    res = {"genre": "compteur", "nom": nom, "couleur": couleur.upper(), "unite": unite if unite_valide(unite) else "",
+           "periode": periode, "plafond": plafond}
+    # [COMPTEUR-REMPLI] 24/12/2026 (demandé) : fiche de déplacement… {"date", "nombre", "motif"}
+    jours, recus = [], c.get("jours")
+    if recus is None:
+        return res
+    if not isinstance(recus, list) or len(recus) > JOURS_PARTAGE_MAX:
+        return None
+    for j in recus:
+        d = _date_partage(j.get("date")) if isinstance(j, dict) else None
+        v = j.get("nombre") if d else None
+        if d is None or type(v) not in (int, float) or not -1e9 <= v <= 1e9:
+            return None
+        v = round(v, 4)
+        if v:
+            jours.append({"date": d.isoformat(), "nombre": int(v) if float(v).is_integer() else v,
+                          "motif": _ligne_partage(j.get("motif"))[:200].strip()})
+    if jours:
+        res["jours"] = sorted(jours, key=lambda j: j["date"])       # tri stable : l'ordre d'un même jour reste
+    return res
+
+
+def liste_jours_partage(e):
+    """« 12/12/2026   84   Client Martin, Lyon », une ligne par nombre."""
+    from agenda_complet import fmt_nombre
+    f = lambda iso: datetime.strptime(iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+    return "\n".join(f"{f(j['date'])}   {fmt_nombre(j['nombre'])}   {j['motif']}".rstrip() for j in e.get("jours") or [])
+
+
+def lignes_partage(e):
+    """Ce que contient un évènement ou un compteur, en clair : montré avant l'envoi et à la réception."""
+    import agenda_complet as ag
+    if e["genre"] == "compteur":
+        periode = next((nom for cle, nom in ag.choix_periodes({}, e["periode"]) if cle == e["periode"]), "")
+        unite = next((nom for cle, nom in ag.choix_unites({}, e["unite"]) if cle == e["unite"]), "")
+        plafond = _T('sans plafond') if e["plafond"] is None else _TF('Plafond : {0}', (ag.fmt_nombre(e['plafond'])))
+        lignes = [_TF('Unité : {0}', (unite)), _TF('Période : {0}', (periode)), plafond]
+        if e.get("jours"):
+            total = round(sum(j["nombre"] for j in e["jours"]), 4)
+            lignes.append(_TF('Nombres : {0}, total {1}', (len(e['jours'])), (ag.fmt_nombre(total) or '0')))
+        return lignes
+    f = lambda iso: datetime.strptime(iso, "%Y-%m-%d").strftime("%d/%m/%Y")
+    if e["du"] == e["au"]:
+        quand = f(e["du"]) + (f"  {e['deb']}" if e["deb"] else "") + (f" - {e['fin']}" if e["fin"] else "")
+    else:
+        a, b = f"{f(e['du'])} {e['deb']}".strip(), f"{f(e['au'])} {e['fin']}".strip()
+        quand = _TF('Du {0} au {1}', (a), (b))
+    lignes = [quand]
+    if e["journee"]:
+        lignes.append(_T('Toute la journée'))
+    if e["rep"]:
+        fois = next(nom for cle, nom in ag.REPETITIONS if cle == e["rep"])
+        lignes.append(_TF("🔁 {0}, jusqu'au {1}", (fois), (f(e['jusqu']))))
+        if e["exceptions"]:
+            lignes.append(_TF('Dates supprimées : {0}', (len(e['exceptions']))))
+    if e["lieu"]:
+        lignes.append(_TF('Lieu : {0}', (e['lieu'])))
+    if e["rappel"] >= 0:
+        delai = next((nom for m, nom in ag.DELAIS_RAPPEL if m == e["rappel"]), None) or _TF('{0} minutes avant', (e['rappel']))
+        lignes.append(_TF('Rappel : {0}', (delai)))
+    return lignes
+
+
+def _cle_partage(code, sel):
+    import hashlib
+    return hashlib.pbkdf2_hmac("sha256", code.encode("utf-8"), sel, TOURS_PARTAGE, 32)
+
+
+def ecrire_partage(element, code=""):
+    """Octets du fichier à envoyer. Lent avec un code (calcul de la clé)."""
+    import base64
+    contenu = _contenu_partage(element)
+    if contenu is None:
+        raise PartageRefuse(_T("Il n'y a rien à partager."))
+    d = {"type": TYPE_PARTAGE, "version": VERSION_PARTAGE}
+    if code:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        sel, iv = os.urandom(16), os.urandom(12)
+        donnees = AESGCM(_cle_partage(code, sel)).encrypt(
+            iv, json.dumps(contenu, ensure_ascii=False).encode("utf-8"), None)
+        d["chiffre"] = {"sel": base64.b64encode(sel).decode("ascii"), "iv": base64.b64encode(iv).decode("ascii"),
+                        "donnees": base64.b64encode(donnees).decode("ascii")}
+    else:
+        d["contenu"] = contenu
+    octets = json.dumps(d, ensure_ascii=False, indent=2).encode("utf-8")
+    if len(octets) > TAILLE_PARTAGE_MAX:
+        raise PartageRefuse(_T('Ce texte est trop long pour être partagé.'))
+    return octets
+
+
+def lire_partage(chemin):
+    """(élément, None) si le fichier est en clair, (None, partie chiffrée) s'il faut un code."""
+    try:
+        with open(chemin, "rb") as f:
+            octets = f.read(TAILLE_PARTAGE_MAX + 1)
+    except OSError:
+        raise PartageRefuse(_T('Ce fichier ne peut pas être lu.')) from None
+    refus = _T("Ce fichier n'est pas un partage de COURRIER, ou il est abîmé.")
+    if len(octets) > TAILLE_PARTAGE_MAX:
+        raise PartageRefuse(refus)
+    try:
+        d = json.loads(octets.decode("utf-8-sig"))
+    except (ValueError, RecursionError):
+        raise PartageRefuse(refus) from None
+    if not isinstance(d, dict) or d.get("type") != TYPE_PARTAGE:
+        raise PartageRefuse(refus)
+    if type(d.get("version")) is not int or d["version"] != VERSION_PARTAGE:
+        raise PartageRefuse(_T("Ce partage vient d'une autre version : mettez COURRIER à jour."))
+    if isinstance(d.get("chiffre"), dict):
+        return None, d["chiffre"]
+    element = _contenu_partage(d.get("contenu"))
+    if element is None:
+        raise PartageRefuse(refus)
+    return element, None
+
+
+def dechiffrer_partage(chiffre, code):
+    """L'élément, ou None : mauvais code ou fichier abîmé (rien ne permet de distinguer les deux)."""
+    import base64
+    from cryptography.exceptions import InvalidTag
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    try:
+        sel, iv, donnees = (base64.b64decode(chiffre[k], validate=True) for k in ("sel", "iv", "donnees"))
+        if len(sel) != 16 or len(iv) != 12:
+            return None
+        clair = AESGCM(_cle_partage(code, sel)).decrypt(iv, donnees, None)
+        return _contenu_partage(json.loads(clair.decode("utf-8")))
+    except (KeyError, TypeError, ValueError, RecursionError, InvalidTag):
+        return None
+
+
+def mettre_a_jour_partage(element, prochaine_occurrence, maintenant=None):
+    """Tâche déjà passée : la récurrente avance à sa prochaine date, l'unique est ajoutée sans rappel
+    (sinon elle se signalerait à la minute même)."""
+    if element["genre"] != "tache":
+        return element
+    maintenant = maintenant or datetime.now()
+    quand = datetime.fromisoformat(element["date_heure"])
+    if quand > maintenant:
+        return element
+    if element["periodicite"] == "aucune":
+        return dict(element, sans_rappel=True)
+    while quand <= maintenant:
+        quand = prochaine_occurrence(quand, element["periodicite"])
+    return dict(element, date_heure=quand.isoformat(timespec="minutes"))
+
+
+def _dossier_partage():
+    """Dossier du fichier à envoyer, seul dedans (le panneau de Windows reçoit tout le dossier)."""
+    import tempfile
+    dossier = os.path.join(tempfile.gettempdir(), "COURRIER_PARTAGE")
+    os.makedirs(dossier, exist_ok=True)
+    for nom in os.listdir(dossier):
+        if nom.startswith(NOM_PARTAGE):
+            os.remove(os.path.join(dossier, nom))
+    return dossier
+
+
+def dernier_partage_recu():
+    """Le partage le plus récent du dossier Téléchargements, ou None."""
+    from PySide6.QtCore import QStandardPaths
+    dossier = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+    trouves = []
+    try:
+        for e in os.scandir(dossier):
+            if e.is_file() and e.name.upper().startswith(NOM_PARTAGE) and e.name.lower().endswith(".json"):
+                trouves.append((e.stat().st_mtime, e.path))
+    except OSError:
+        pass
+    return max(trouves)[1] if trouves else None
+
+
+class _FenetrePartage(QDialog):
+    """Base des fenêtres de partage : mêmes couleurs que celle qui les ouvre."""
+
+    def __init__(self, parent, titre, style_bouton):
+        super().__init__(parent)
+        self.setWindowTitle(titre)
+        self.setMinimumWidth(500)
+        self._style_bouton = style_bouton
+        self.zone = QVBoxLayout(self)
+        self.zone.setContentsMargins(18, 16, 18, 16)
+        self.zone.setSpacing(10)
+
+    def texte(self, contenu, style=""):
+        """Toujours en texte brut : une balise reçue dans un partage s'affiche, elle n'agit pas."""
+        lbl = QLabel()
+        lbl.setTextFormat(Qt.TextFormat.PlainText)
+        lbl.setWordWrap(True)
+        lbl.setText(contenu)
+        lbl.setStyleSheet(style)
+        self.zone.addWidget(lbl)
+        return lbl
+
+    def resume(self, e):
+        """Évènement ou compteur : titre, puis ses détails (voir lignes_partage)."""
+        self.texte(e.get("titre") or e.get("lieu") or e.get("nom"), "font-size:13px;font-weight:bold;")
+        if e["genre"] == "compteur":
+            carre = QLabel()
+            carre.setFixedSize(40, 20)
+            carre.setStyleSheet(f"background:{e['couleur']};border:1px solid #888;")
+            self.zone.addWidget(carre)
+        self.texte("\n".join(lignes_partage(e)))
+
+    def champ_code(self, invite):
+        ed = QLineEdit()
+        ed.setMaxLength(CODE_PARTAGE_MAX)
+        ed.setPlaceholderText(invite)
+        ed.setMinimumHeight(ed.sizeHint().height())       # [champs rognés]
+        self.zone.addWidget(ed)
+        return ed
+
+    def ligne_boutons(self, *boutons):
+        """boutons : (texte, action, style ou None)."""
+        ligne = QHBoxLayout()
+        for libelle, action, style in boutons:
+            b = QPushButton(libelle)
+            b.setStyleSheet(style or self._style_bouton)
+            b.setAutoDefault(False)
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.clicked.connect(lambda _=False, a=action: a())
+            ligne.addWidget(b)
+        self.zone.addLayout(ligne)
+
+    @staticmethod
+    def patienter(travail):
+        """Calcul de la clé : sablier pendant ce temps."""
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            return travail()
+        finally:
+            QApplication.restoreOverrideCursor()
+
+
+class FenetrePartager(_FenetrePartage):
+    """Code facultatif, puis panneau Partager de Windows ou fichier copié (Ctrl+V dans WhatsApp).
+    partager_fichier(fenêtre, chemin) lève OSError si Windows refuse ; None = pas de panneau."""
+
+    def __init__(self, parent, element, style_bouton="", style_jaune="", partager_fichier=None):
+        super().__init__(parent, {"note": _T('Partager la note'), "tache": _T('Partager la tâche'),
+                                  "evenement": _T("Partager l'évènement"),
+                                  "compteur": _T('Partager le compteur')}[element["genre"]], style_bouton)
+        self._element, self._partager_fichier = element, partager_fichier
+        if element["genre"] in ("evenement", "compteur"):
+            self.resume(element)
+        if element["genre"] == "compteur":
+            self.texte(_T('Les nombres de cette période sont envoyés, avec la date et le motif de chacun.') if element.get("jours")
+                       else _T('Seuls le nom et les réglages sont envoyés, sans les nombres.'), "color:#aaa;")
+        self.texte(_T("La personne reçoit une copie, qu'elle peut ajouter dans son COURRIER (PC ou Android). Vos changements suivants ne lui seront pas transmis."
+))
+        self.ed_code = self.champ_code(_T('Code (facultatif)'))
+        self.texte(_T('Avec un code (8 caractères au moins), le fichier est illisible sans lui. Donnez le code de vive voix ou par SMS, pas dans la même discussion.'
+), "color:#aaa;")
+        self.lbl_etat = self.texte("", "color:#e08080;")
+        boutons = [(_T('  Copier le fichier  '), self._copier, None), (_T('  Fermer  '), self.reject, None)]
+        if partager_fichier is not None:
+            boutons.insert(0, (_T('  Partager…  '), self._partager, style_jaune))
+        self.ligne_boutons(*boutons)
+
+    def _dire(self, texte, couleur="#e08080"):
+        self.lbl_etat.setStyleSheet(f"color:{couleur};")
+        self.lbl_etat.setText(texte)
+
+    def _preparer(self):
+        """Écrit le fichier et rend son chemin, ou None (raison affichée)."""
+        code = self.ed_code.text().strip()
+        if code and len(code) < CODE_PARTAGE_MIN:
+            self._dire(_T('Le code doit avoir au moins 8 caractères.'))
+            self.ed_code.setFocus()
+            return None
+        try:
+            octets = self.patienter(lambda: ecrire_partage(self._element, code))
+            chemin = os.path.join(_dossier_partage(), NOM_PARTAGE + ".json")
+            with open(chemin, "wb") as f:
+                f.write(octets)
+            return chemin
+        except PartageRefuse as e:
+            self._dire(str(e))
+        except OSError as e:
+            print(f"[PARTAGE-ELEMENT] fichier non écrit : {e}")
+            self._dire(_T("Le fichier à partager n'a pas pu être préparé."))
+        return None
+
+    def _partager(self):
+        chemin = self._preparer()
+        if chemin is None:
+            return
+        try:
+            self._partager_fichier(self, chemin)
+            self._dire(_T('Choisissez WhatsApp, puis le contact, dans le panneau de Windows.'), "#80c080")
+        except Exception as e:
+            print(f"[PARTAGE-ELEMENT] refus de Windows : {e!r}")
+            self._mettre_au_presse_papiers(chemin)
+            self._dire(_T("Windows n'a pas ouvert son panneau de partage. Le fichier est copié : faites Ctrl+V dans la discussion WhatsApp."
+))
+
+    @staticmethod
+    def _mettre_au_presse_papiers(chemin):
+        from PySide6.QtCore import QMimeData, QUrl
+        from PySide6.QtWidgets import QApplication
+        donnees = QMimeData()
+        donnees.setUrls([QUrl.fromLocalFile(chemin)])
+        QApplication.clipboard().setMimeData(donnees)
+
+    def _copier(self):
+        chemin = self._preparer()
+        if chemin is not None:
+            self._mettre_au_presse_papiers(chemin)
+            self._dire(_T('Fichier copié : faites Ctrl+V dans la discussion WhatsApp.'), "#80c080")
+
+
+class FenetrePartageRecu(_FenetrePartage):
+    """Contenu montré en entier, puis Ajouter ou Refuser. Après exec() accepté : self.element."""
+
+    def __init__(self, parent, element, chiffre, prochaine_occurrence, style_bouton="", style_jaune=""):
+        super().__init__(parent, _T('Partage reçu'), style_bouton)
+        self.element, self._chiffre, self._prochaine = element, chiffre, prochaine_occurrence
+        self._style_jaune = style_jaune
+        if element is None:
+            self._demander_code()
+        else:
+            self._montrer()
+
+    def _demander_code(self):
+        self.texte(_T("Ce partage est protégé. Tapez le code donné par la personne qui l'envoie."))
+        self.ed_code = self.champ_code("Code")
+        self.lbl_etat = self.texte("", "color:#e08080;")
+        self.ed_code.returnPressed.connect(self._ouvrir)
+        self.ligne_boutons((_T('  Ouvrir  '), self._ouvrir, self._style_jaune), (_T('  Annuler  '), self.reject, None))
+        self.ed_code.setFocus()
+
+    def _ouvrir(self):
+        code = self.ed_code.text().strip()
+        element = self.patienter(lambda: dechiffrer_partage(self._chiffre, code)) if code else None
+        if element is None:
+            self.lbl_etat.setText(_T('Mauvais code, ou fichier abîmé.'))
+            self.ed_code.selectAll()
+            self.ed_code.setFocus()
+            return
+        self.element = element
+        self._vider(self.zone)
+        self._montrer()
+        self.adjustSize()
+
+    def _vider(self, disposition):
+        while disposition.count():
+            it = disposition.takeAt(0)
+            if it.widget() is not None:
+                it.widget().hide()
+                it.widget().deleteLater()
+            elif it.layout() is not None:
+                self._vider(it.layout())
+
+    def _montrer(self):
+        e = self.element = mettre_a_jour_partage(self.element, self._prochaine)
+        note = e["genre"] == "note"
+        self.texte({"note": _T('Note reçue'), "tache": _T('Tâche reçue'), "evenement": _T('Évènement reçu'),
+                    "compteur": _T('Compteur reçu')}[e["genre"]], "color:#DAA520;font-size:14px;font-weight:bold;")
+        if e["genre"] in ("evenement", "compteur"):
+            self.resume(e)
+        elif note:
+            if e["titre"]:
+                self.texte(e["titre"], "font-size:13px;font-weight:bold;")
+        else:
+            quand = datetime.fromisoformat(e["date_heure"]).strftime(_T('%d/%m/%Y à %H:%M'))
+            repete = next((nom for nom, cle in PERIODICITES if cle == e["periodicite"] and cle != "aucune"), "")
+            self.texte(quand + (f"  🔁 {repete}" if repete else ""), "font-weight:bold;")
+            if e["sans_rappel"]:
+                self.texte(_T('Sans rappel'), "color:#aaa;")
+        contenu = e.get("texte") or e.get("desc") or liste_jours_partage(e)
+        if contenu:
+            apercu = QPlainTextEdit()
+            apercu.setReadOnly(True)
+            apercu.setPlainText(contenu)
+            apercu.setMinimumHeight(140)
+            self.zone.addWidget(apercu, 1)
+        self.texte(_T("Rien n'est ajouté sans votre accord."), "color:#aaa;")
+        self.ligne_boutons((_T('  Ajouter  '), self.accept, self._style_jaune), (_T('  Refuser  '), self.reject, None))
+
+
+def recevoir_partage(parent, prochaine_occurrence, style_bouton="", style_jaune=""):
+    """Bouton « Importer un partage » : choix du fichier, contrôle, accord. Rend l'élément à
+    ajouter, ou None."""
+    from PySide6.QtCore import QStandardPaths
+    chemin = dernier_partage_recu()
+    if chemin:
+        question = _FenetrePartage(parent, _T('Importer un partage'), style_bouton)
+        quand = datetime.fromtimestamp(os.path.getmtime(chemin)).strftime(_T('%d/%m/%Y à %H:%M'))
+        question.texte(_T('Dernier partage trouvé dans Téléchargements :'))
+        question.texte(f"{os.path.basename(chemin)}\n{quand}", "font-weight:bold;")
+        question.ligne_boutons((_T('  Ouvrir ce partage  '), question.accept, style_jaune),
+                               (_T('  Autre fichier…  '), lambda: question.done(2), None),
+                               (_T('  Annuler  '), question.reject, None))
+        choix = question.exec()
+        question.deleteLater()
+        if choix == 0:
+            return None
+        if choix == 2:
+            chemin = None
+    if not chemin:
+        chemin, _ = QFileDialog.getOpenFileName(
+            parent, _T('Importer un partage'),
+            QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation),
+            _T('Partages COURRIER (*.json)'))
+        if not chemin:
+            return None
+    try:
+        element, chiffre = lire_partage(chemin)
+    except PartageRefuse as e:
+        QMessageBox.warning(parent, _T('Importer un partage'), str(e))
+        return None
+    fenetre = FenetrePartageRecu(parent, element, chiffre, prochaine_occurrence, style_bouton, style_jaune)
+    accepte = fenetre.exec() == QDialog.DialogCode.Accepted
+    element = fenetre.element
+    fenetre.deleteLater()
+    return element if accepte else None
+
+
+def message_partage_ajoute(genre):
+    """Dit où est rangé ce qui vient d'être ajouté."""
+    return {"note": _T('Note ajoutée dans NOTES.'), "tache": _T('Tâche ajoutée dans TÂCHES.'),
+            "evenement": _T("Évènement ajouté dans l'AGENDA."), "compteur": _T("Compteur ajouté dans l'AGENDA.")}[genre]
+
+
 class FenetreNotes(QDialog):
     """[AGENDA-NOTES-CATEGORIES] 15/12/2026 (demandé) : fenêtre NOTES copiée sur la fenêtre
     TÂCHES de COURRIER : liste, formulaire dessous, section CATÉGORIES à droite.
@@ -591,6 +1154,7 @@ class FenetreNotes(QDialog):
         self._ag = agenda_complet
         self.dossier_app = dossier_app
         self._courrier = courrier
+        self._styles_partage = (style_bouton, style_jaune)      # [PARTAGE-ELEMENT]
         self.apres = apres
         self._id_edition = None         # None = nouvelle note
         self._ecrit = False             # quelque chose a été enregistré depuis l'ouverture
@@ -754,6 +1318,14 @@ class FenetreNotes(QDialog):
         layout.addWidget(self.zone_courses, 5)
         self.ed_texte.textChanged.connect(self._maj_courses)
 
+        # [PARTAGE-ELEMENT] ligne à part : la fenêtre ne s'élargit pas
+        if "ajouter_partage" in self._outils:
+            ligne_partage = QHBoxLayout()
+            ligne_partage.addWidget(_bouton(_T('  Partager la note  '), self._partager_note,
+                                            _T('Envoyer une copie de cette note, par WhatsApp par exemple')))
+            ligne_partage.addWidget(_bouton(_T('  Importer un partage  '), self._importer_partage,
+                                            _T("Ajouter ce qu'une autre personne vous a partagé")))
+            layout.addLayout(ligne_partage)
         ligne = QHBoxLayout()
         ligne.addWidget(_bouton(_T('  Synchro COURRIER ANDROID  '), self._synchro_android))
         # [NOTES-ORDRE-ANDROID] remplace Ajouter / Modifier, en bas auparavant
@@ -1069,6 +1641,30 @@ class FenetreNotes(QDialog):
         self._annuler_edition()
         self._charger_liste()
         self._prevenir()
+
+    # ── [PARTAGE-ELEMENT] ──
+    def _partager_note(self):
+        """Ce qui est à l'écran, enregistré ou non."""
+        titre, texte = self._formulaire()[:2]
+        if not titre and not texte.strip():
+            self._statut(_T("Choisissez ou écrivez d'abord la note à partager."), "#e08080")
+            return
+        fenetre = FenetrePartager(self, {"genre": "note", "titre": titre, "texte": texte}, *self._styles_partage,
+                                  partager_fichier=self._outils.get("partager_fichier"))
+        fenetre.exec()
+        fenetre.deleteLater()
+
+    def _importer_partage(self):
+        element = recevoir_partage(self, self._outils["prochaine_occurrence"], *self._styles_partage)
+        if element is None:
+            return
+        try:
+            self._outils["ajouter_partage"](element)
+        except OSError as e:
+            QMessageBox.warning(self, "NOTES", _TF('Enregistrement impossible :\n{0}', (e)))
+            return
+        self._ecrit = True
+        self._statut(_T('Note ajoutée.') if element["genre"] == "note" else message_partage_ajoute(element["genre"]))
 
     def _synchro_android(self):
         if not hasattr(self._courrier, "_synchro_android") or not self._peut_quitter():

@@ -747,6 +747,7 @@
     <li>The Windows panel only shows the apps installed on the computer. Facebook, Twitter and Gmail appear there only for a web page, not for an email.</li>
   </ul>
   <div class="attention"><b>Does the Share panel close by itself after a few seconds?</b> This means Windows has no app to share with (it also happens from File Explorer). Install at least one sharing app, for example WhatsApp from the Microsoft Store: the panel will then stay open and offer the others too.</div>
+  <p>To share a note, a task, an event or a counter, see <a href="#partager-note">section 19</a>.</p>
   <h3>Videos</h3>
   <p>YouTube videos (and Facebook videos, if you have signed in there at least once in Courrier Adrien) play inside the program and <b>resume where you left off</b>. <kbd>Space</kbd>: play / pause.</p>
   <h3>Downloads</h3>
@@ -881,6 +882,35 @@
     <li>The <span class="btn">PRODUCTS AND COLORS</span> button, above the list, opens the settings.</li>
     <li>With the sync, the list and its boxes go to the phone; so do the products and their colors, if the phone app is up to date.</li>
   </ul>
+
+  <h3 id="partager-note">Sharing a note, a task, an event or a counter</h3>
+  <p>You can send a note, a task, an event or a counter to someone else, by WhatsApp for example. They can add it to their own COURRIER, on a PC or on Android (COURRIER ADRIEN ANDROID 1.67 or later for notes and tasks, 1.68 or later for events, 1.69 or later for counters with their numbers). <b>It is a copy</b>: your later changes are not sent to them.</p>
+  <p><b>Sending</b></p>
+  <ol>
+    <li>Click the share button:
+      <ul>
+        <li>note or task: open it, then <span class="btn">Share the note</span> or <span class="btn">Share the task</span>;</li>
+        <li>event: open it, then <span class="btn">SHARE</span>, at the bottom left. To send all the dates of a series, right-click and choose <b>Edit the whole series…</b>;</li>
+        <li>counter: in COUNTER SETTINGS, <span class="btn">SHARE A COUNTER</span>, then choose it in the list. Next, choose the numbers to send: a month, a year, all of them, or none. The list shows exactly what is sent. You can add your name to the counter name, for example “KM Paul”, then click <span class="btn">CONTINUE</span>.</li>
+      </ul></li>
+    <li>Type a <b>code</b> if you wish (at least 8 characters): without it, the file cannot be read.</li>
+    <li>Click <span class="btn">Share…</span>, choose WhatsApp in the Windows panel, then the contact.</li>
+  </ol>
+  <p>If the Windows panel does not suit you, click <span class="btn">Copy the file</span>, then press <b>Ctrl+V</b> in the WhatsApp chat.</p>
+  <p><b>Receiving on the PC</b></p>
+  <ol>
+    <li>In WhatsApp, save the file you received (<code>PARTAGE COURRIER ADRIEN.json</code>) in the Downloads folder. Double-clicking this file does not open COURRIER.</li>
+    <li>Click <span class="btn">Import a share</span> in the NOTES or TASKS window, in the window of a new event or in COUNTER SETTINGS. Each of these buttons accepts every kind of share. COURRIER offers the latest share found in Downloads: click <span class="btn">Open this share</span>, or <span class="btn">Other file…</span> to choose another one.</li>
+    <li>Type the code if the share is protected.</li>
+    <li>Read the content shown, then click <span class="btn">Add</span> or <span class="btn">Decline</span>. Nothing is added without your agreement.</li>
+  </ol>
+  <ul>
+    <li>A task arrives with its date, time and repetition. If the date has already passed, a repeating task moves to its next date, and a one-time task is added without a reminder.</li>
+    <li>An event arrives with its dates, times, repetition, place, description and reminder. Its numbers in the counters are not sent.</li>
+    <li>A counter arrives with its name, color, unit, period, limit and the numbers you chose, for example a travel log. <b>Each number is sent with its date and reason</b>: the title and place of the event. For the other person, each reason becomes an event at the top of the day; their own events do not change.</li>
+    <li>The category and the sound are not sent, nor is the reminder of a note.</li>
+  </ul>
+  <div class="attention"><b>Give the code by voice or by text message</b>, not in the same chat as the file. A forgotten code cannot be recovered: the share has to be made again.</div>
 
   <h3>Exporting</h3>
   <p><span class="btn">EXPORT AS .XLSX</span> saves a copy of the calendar in Excel format, with one sheet per year. The calendar itself is not changed.</p>

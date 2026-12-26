@@ -746,6 +746,7 @@
     <li>Le panneau de Windows ne montre que les applications installées sur l'ordinateur. Facebook, Twitter et Gmail n'y figurent que pour une page web, pas pour un mail.</li>
   </ul>
   <div class="attention"><b>Le panneau Partager se referme tout seul au bout de quelques secondes ?</b> Windows n'a alors aucune application vers qui partager (cela arrive aussi depuis l'Explorateur). Installez au moins une application de partage, par exemple WhatsApp depuis le Microsoft Store : le panneau restera ouvert et proposera aussi les autres.</div>
+  <p>Pour partager une note, une tâche, un évènement ou un compteur, voir <a href="#partager-note">section 19</a>.</p>
   <h3>Vidéos</h3>
   <p>Les vidéos YouTube (et Facebook, si vous vous y êtes connecté au moins une fois dans Courrier Adrien) se lisent dans le logiciel, avec <b>reprise à l'endroit où vous vous étiez arrêté</b>. <kbd>Espace</kbd> : lecture / pause.</p>
   <h3>Téléchargements</h3>
@@ -880,6 +881,35 @@
     <li>Le bouton <span class="btn">PRODUITS ET COULEURS</span>, au-dessus de la liste, ouvre les réglages.</li>
     <li>Avec la synchro, la liste et ses cases vont sur le téléphone ; les produits et leurs couleurs aussi, si l'appli du téléphone est à jour.</li>
   </ul>
+
+  <h3 id="partager-note">Partager une note, une tâche, un évènement ou un compteur</h3>
+  <p>Vous pouvez envoyer une note, une tâche, un évènement ou un compteur à une autre personne, par WhatsApp par exemple. Elle peut l'ajouter dans son propre COURRIER, sur PC ou sur Android (COURRIER ADRIEN ANDROID 1.67 ou plus récent pour les notes et les tâches, 1.68 ou plus récent pour les évènements, 1.69 ou plus récent pour les compteurs avec leurs nombres). <b>C'est une copie</b> : vos changements suivants ne lui sont pas transmis.</p>
+  <p><b>Envoyer</b></p>
+  <ol>
+    <li>Cliquez sur le bouton de partage :
+      <ul>
+        <li>note ou tâche : ouvrez-la, puis <span class="btn">Partager la note</span> ou <span class="btn">Partager la tâche</span> ;</li>
+        <li>évènement : ouvrez-le, puis <span class="btn">PARTAGER</span>, en bas à gauche. Pour envoyer toutes les dates d'une série, passez par le clic droit, <b>Modifier toute la série…</b> ;</li>
+        <li>compteur : dans RÉGLAGES COMPTEURS, <span class="btn">PARTAGER UN COMPTEUR</span>, puis choisissez-le dans la liste. Choisissez ensuite les nombres à envoyer : un mois, une année, tous, ou aucun. La liste montre exactement ce qui part. Vous pouvez ajouter votre nom à celui du compteur, par exemple « KM Paul », puis cliquez sur <span class="btn">CONTINUER</span>.</li>
+      </ul></li>
+    <li>Tapez un <b>code</b> si vous le souhaitez (8 caractères au moins) : sans lui, le fichier est illisible.</li>
+    <li>Cliquez sur <span class="btn">Partager…</span>, choisissez WhatsApp dans le panneau de Windows, puis le contact.</li>
+  </ol>
+  <p>Si le panneau de Windows ne convient pas, cliquez sur <span class="btn">Copier le fichier</span>, puis faites <b>Ctrl+V</b> dans la discussion WhatsApp.</p>
+  <p><b>Recevoir sur le PC</b></p>
+  <ol>
+    <li>Dans WhatsApp, enregistrez le fichier reçu (<code>PARTAGE COURRIER ADRIEN.json</code>) dans le dossier Téléchargements. Un double-clic sur ce fichier n'ouvre pas COURRIER.</li>
+    <li>Cliquez sur <span class="btn">Importer un partage</span> dans la fenêtre NOTES ou TÂCHES, dans la fenêtre d'un nouvel évènement ou dans RÉGLAGES COMPTEURS. Chacun de ces boutons accepte tous les partages. COURRIER propose le dernier partage trouvé dans Téléchargements : cliquez sur <span class="btn">Ouvrir ce partage</span>, ou sur <span class="btn">Autre fichier…</span> pour en choisir un autre.</li>
+    <li>Tapez le code si le partage est protégé.</li>
+    <li>Lisez le contenu affiché, puis cliquez sur <span class="btn">Ajouter</span> ou <span class="btn">Refuser</span>. Rien n'est ajouté sans votre accord.</li>
+  </ol>
+  <ul>
+    <li>Une tâche arrive avec sa date, son heure et sa répétition. Si la date est déjà passée, une tâche répétée avance à sa prochaine date, et une tâche unique est ajoutée sans rappel.</li>
+    <li>Un évènement arrive avec ses dates, ses heures, sa répétition, son lieu, sa description et son rappel. Ses nombres dans les compteurs ne sont pas transmis.</li>
+    <li>Un compteur arrive avec son nom, sa couleur, son unité, sa période, son plafond et les nombres choisis, par exemple une fiche de déplacement. <b>Chaque nombre est envoyé avec sa date et son motif</b> : le titre et le lieu de l'évènement. Chez l'autre personne, chaque motif devient un évènement en haut du jour ; ses propres évènements ne changent pas.</li>
+    <li>La catégorie et le son ne sont pas transmis, ni le rappel d'une note.</li>
+  </ul>
+  <div class="attention"><b>Donnez le code de vive voix ou par SMS</b>, pas dans la même discussion que le fichier. Un code oublié ne se retrouve pas : il faut alors refaire le partage.</div>
 
   <h3>Exporter</h3>
   <p><span class="btn">EXPORTER EN .XLSX</span> enregistre une copie de l'agenda au format Excel, avec une feuille par année. L'agenda lui-même n'est pas modifié.</p>
