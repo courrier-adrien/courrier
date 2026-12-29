@@ -430,6 +430,46 @@ def ecrire_courses(dossier_app, produits, dans_liste):
     ecrire_fichier_courses(dossier_app, nid, produits)
 
 
+def titre_courses(dossier_app):
+    """[TITRE-COURSES] Titre de la note ACHATS COURSES ; None si elle n'existe pas."""
+    nid = lire_courses(dossier_app)["note"]
+    note = note_par_id(dossier_app, nid) if nid else None
+    return None if note is None else (note.get("titre") or "")
+
+
+def renommer_courses(dossier_app, titre):
+    """[TITRE-COURSES] 29/12/2026 (demandé) : titre changé dans RÉGLAGES NOTES (vide : celui de
+    départ). « modifie » bouge : il passe au téléphone. Vrai si le titre a changé."""
+    titre = " ".join(titre.split()) or TITRE_COURSES
+    nid = lire_courses(dossier_app)["note"]
+    notes = lire_notes(dossier_app)
+    note = next((n for n in notes if nid and n.get("id") == nid), None)
+    if note is None or (note.get("titre") or "") == titre:
+        return False
+    note.update(titre=titre, modifie=datetime.now().isoformat(timespec="seconds"))
+    _ecrire(dossier_app, notes)
+    return True
+
+
+def placer_course(dossier_app, pid, ou):
+    """[COURSES-FLECHES] 29/12/2026 (demandé) : ▲ ▼ ▲▲ ▼▼ sous la liste, comme sur le téléphone.
+    ou = "haut", "bas", "tout_haut" ou "tout_bas", parmi les produits de la liste. Vrai s'il a bougé."""
+    produits = lire_courses(dossier_app)["produits"]
+    dans_liste = produits_dans_liste(dossier_app)
+    vus = [p["id"] for p in produits if p["id"] in dans_liste]
+    if pid not in vus:
+        return False
+    i = vus.index(pid)
+    cible = {"haut": i - 1, "bas": i + 1, "tout_haut": 0, "tout_bas": len(vus) - 1}[ou]
+    if cible == i or not 0 <= cible < len(vus):
+        return False
+    vus.insert(cible, vus.pop(i))
+    # les produits hors de la liste gardent leur place dans les réglages
+    par_id, suite = {p["id"]: p for p in produits}, iter(vus)
+    ecrire_courses(dossier_app, [par_id[next(suite)] if p["id"] in dans_liste else p for p in produits], dans_liste)
+    return True
+
+
 def ecrire_fichier_courses(dossier_app, nid, produits):
     """courses.json seul, sans toucher à la note (synchro avec le téléphone : courrier.py)."""
     chemin = os.path.join(dossier_app, FICHIER_COURSES)
@@ -440,10 +480,14 @@ def ecrire_fichier_courses(dossier_app, nid, produits):
 
 class _LigneCourse(QAbstractButton):
     """[LISTE-COURSES] une ligne à cocher, cliquable sur toute sa largeur : cochée = couleur du
-    produit, sinon fond noir et texte blanc."""
+    produit, sinon fond noir et texte blanc. [COURSES-FLECHES] le rond de droite choisit le
+    produit à déplacer (cadre blé), sans toucher à la case, comme sur le téléphone."""
+    ZONE_ROND = 40
 
-    def __init__(self, nom, bg, cochee, couleur_texte):
+    def __init__(self, nom, bg, cochee, couleur_texte, au_choix):
         super().__init__()
+        self._au_choix, self.choisie = au_choix, False
+        self.setToolTip(_T('Clic = cocher ou décocher\nRond à droite = choisir le produit, puis ▲ ▼ ▲▲ ▼▼'))
         self.setText(nom)
         self._bg, self._couleur_texte = bg, couleur_texte
         self.setCheckable(True)
@@ -456,6 +500,17 @@ class _LigneCourse(QAbstractButton):
         self.setFont(police)
         # la feuille de style de la fenêtre imposerait sinon sa police de 11
         self.setStyleSheet("font-family:Verdana;font-size:14px;font-weight:bold;")
+
+    def choisir(self, oui):
+        self.choisie = oui
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.position().x() >= self.width() - self.ZONE_ROND:
+            if e.button() == Qt.MouseButton.LeftButton:
+                self._au_choix()
+            return
+        super().mousePressEvent(e)
 
     def fond(self):
         return self._bg if self.isChecked() else "#000000"
@@ -474,11 +529,25 @@ class _LigneCourse(QAbstractButton):
         if self.isChecked():
             p.setPen(QPen(encre, 3))
             p.drawPolyline([QPointF(14, y + 9), QPointF(18, y + 13), QPointF(25, y + 5)])
-        zone = self.rect().adjusted(40, 0, -8, 0)
+        rond = QRectF(self.width() - 29, (self.height() - 16) / 2, 16, 16)
+        p.setPen(QPen(encre, 2))
+        p.drawEllipse(rond)
+        if self.choisie:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(encre)
+            p.drawEllipse(rond.adjusted(4, 4, -4, -4))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+        zone = self.rect().adjusted(40, 0, -self.ZONE_ROND, 0)
         p.setPen(encre)
         p.drawText(zone, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                    QFontMetrics(self.font()).elidedText(self.text(), Qt.TextElideMode.ElideRight, zone.width()))
-        if self.hasFocus() or self.underMouse():       # blé = ligne visée
+        if self.choisie:                               # blé épais = produit à déplacer
+            p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+            p.fillRect(0, 0, self.width(), 3, QColor("#F5DEB3"))
+            p.fillRect(0, self.height() - 3, self.width(), 3, QColor("#F5DEB3"))
+            p.fillRect(0, 0, 3, self.height(), QColor("#F5DEB3"))
+            p.fillRect(self.width() - 3, 0, 3, self.height(), QColor("#F5DEB3"))
+        elif self.hasFocus() or self.underMouse():     # blé = ligne visée
             p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
             p.setPen(QPen(QColor("#F5DEB3"), 1))
             p.drawRect(self.rect().adjusted(0, 0, -1, -1))
@@ -493,6 +562,7 @@ class _ListeCourses(QScrollArea):
         super().__init__()
         self._couleur_texte, self._au_clic = couleur_texte, au_clic
         self._montre = None
+        self.choisi = None               # [COURSES-FLECHES] nom (casefold) du produit à déplacer
         self.lignes = {}                 # numéro de ligne du texte -> _LigneCourse
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -516,6 +586,19 @@ class _ListeCourses(QScrollArea):
             self._refaire(contenu)
         self._montre = contenu
 
+    def choisir(self, nom):
+        """[COURSES-FLECHES] produit à déplacer ; un second clic sur son rond l'abandonne."""
+        self.choisi = None if nom.casefold() == self.choisi else nom.casefold()
+        for w in self.lignes.values():
+            w.choisir(w.text().casefold() == self.choisi)
+
+    def montrer_choisi(self):
+        for w in self.lignes.values():
+            if w.choisie:
+                self.widget().layout().activate()
+                self.widget().adjustSize()
+                self.ensureWidgetVisible(w, 0, 40)
+
     def _refaire(self, contenu):
         place = self.verticalScrollBar().value()
         fond = QWidget()
@@ -525,7 +608,9 @@ class _ListeCourses(QScrollArea):
         self.lignes = {}
         for n, nom, bg, cochee in contenu:
             if bg:
-                w = self.lignes[n] = _LigneCourse(nom, bg, cochee, self._couleur_texte)
+                w = self.lignes[n] = _LigneCourse(
+                    nom, bg, cochee, self._couleur_texte, lambda nom=nom: self.choisir(nom))
+                w.choisir(nom.casefold() == self.choisi)
                 w.clicked.connect(lambda on, n=n: self._au_clic(n, on))
             else:
                 w = QLabel(nom)
@@ -1315,6 +1400,14 @@ class FenetreNotes(QDialog):
         lay_c.addLayout(haut_c)
         self.courses = _ListeCourses(agenda_complet.couleur_texte_auto, self._cocher_course)
         lay_c.addWidget(self.courses, 1)
+        # [COURSES-FLECHES] 29/12/2026 (demandé) : les mêmes flèches que sur le téléphone
+        fleches = QHBoxLayout()
+        for signe, ou, bulle in (("▲", "haut", _T('Monter le produit choisi')),
+                                 ("▼", "bas", _T('Descendre le produit choisi')),
+                                 ("▲▲", "tout_haut", _T('Mettre le produit choisi tout en haut')),
+                                 ("▼▼", "tout_bas", _T('Mettre le produit choisi tout en bas'))):
+            fleches.addWidget(_bouton(signe, lambda ou=ou: self._placer_course(ou), bulle))
+        lay_c.addLayout(fleches)
         layout.addWidget(self.zone_courses, 5)
         self.ed_texte.textChanged.connect(self._maj_courses)
 
@@ -1426,6 +1519,28 @@ class FenetreNotes(QDialog):
             self.ed_texte.setPlainText("\n".join(lignes))
             if not self.enregistrer_sur_place():
                 self._statut(_T('Enregistrement impossible.'), "#e08080")
+
+    def _placer_course(self, ou):
+        """[COURSES-FLECHES] déplace le produit choisi (rond à droite de sa ligne)."""
+        pid = next((p["id"] for p in lire_courses(self.dossier_app)["produits"]
+                    if p["nom"].casefold() == self.courses.choisi), None)
+        if pid is None or pid not in produits_dans_liste(self.dossier_app):
+            self._statut(_T("Choisissez d'abord un produit : cliquez sur le rond, à droite de sa ligne."), "#F5DEB3")
+            return
+        if self.edite_les_courses() and not self.enregistrer_sur_place():
+            self._statut(_T('Enregistrement impossible.'), "#e08080")
+            return
+        try:
+            if not placer_course(self.dossier_app, pid, ou):
+                return
+        except OSError:
+            self._statut(_T('Enregistrement impossible.'), "#e08080")
+            return
+        self._ecrit = True
+        self.relire()
+        self.courses.montrer_choisi()
+        self._prevenir(self._id_edition)
+        self._ag._emettre_categories("courses")      # RÉGLAGES NOTES ouverts : même ordre
 
     def edite_les_courses(self):
         """Vrai si la note ACHATS COURSES est dans le formulaire avec une saisie pas enregistrée."""

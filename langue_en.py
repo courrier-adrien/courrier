@@ -923,8 +923,8 @@ TEXTES = {
         'Copyright Adrien.\nadrienmel@gmail.com\n\nDistributed under the PolyForm Noncommercial License 1.0.0.\nFull text: https://polyformproject.org/licenses/noncommercial/1.0.0\n\nYou may freely read, use, modify and redistribute this software for any NONcommercial purpose (personal, educational, non-profit, governmental...). All commercial use is reserved to the author.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nThird-party software: the PHONE button uses scrcpy (Apache 2.0), FFmpeg and libusb (LGPL 2.1), SDL (zlib) and adb (Android), redistributed unmodified under their own licenses, which are not covered by the COURRIER license. Details: LICENCES_TIERS.txt file in the scrcpy folder.',
     'Client mail multi-comptes IMAP et POP':
         'Multi-account IMAP and POP mail client',
-    'Version 1.124 du 26/12/2026 à 12h43':
-        'Version 1.124 of 26/12/2026 at 12h43',
+    'Version 1.125 du 29/12/2026 à 16h43':
+        'Version 1.125 of 29/12/2026 at 16h43',
     'À PROPOS':
         'ABOUT',
     "Mode d'emploi introuvable :\n{0}":
@@ -4083,6 +4083,8 @@ TEXTES = {
         'Name of this category:',
     "Supprimer le compteur « {0} » ?\n\nSa colonne et tous ses nombres, sur toutes les années, sont effacés (Ctrl+Z dans l'agenda pour les retrouver).":
         'Delete the counter “{0}”?\n\nIts column and all its numbers, for all years, are erased (Ctrl+Z in the calendar to bring them back).',
+    "Supprimer le compteur « {0} » et tous ses nombres ?\n\nÉvènements reçus avec lui dans l'agenda : {1}.\nOui : les supprimer aussi.\nNon : supprimer le compteur, garder ces évènements.\n\nVos propres évènements ne sont pas touchés. Ctrl+Z dans l'agenda pour tout retrouver.":
+        'Delete the counter “{0}” and all its numbers?\n\nEvents received with it in the calendar: {1}.\nYes: delete them too.\nNo: delete the counter, keep these events.\n\nYour own events are not affected. Ctrl+Z in the calendar to bring everything back.',
     "Nom du nouveau compteur (ex. KM, HEURES SUP) :\nil a sa carte en haut de l'agenda et sa case dans chaque évènement.":
         'Name of the new counter (e.g. KM, OVERTIME):\nit has its card at the top of the calendar and its field in each event.',
     "« {0} » n'est pas un nombre (ex. 25 ou 2,5).":
@@ -4713,6 +4715,10 @@ TEXTES = {
         'Tick = put the product on the shopping list\nUntick = take it off',
     'Case cochée = produit affiché dans la liste des courses\n':
         'Ticked box = product shown on the shopping list\n',
+    'Nom de la liste des courses dans les NOTES, ici et sur le téléphone':
+        'Name of the shopping list in NOTES, here and on the phone',
+    'Titre de la liste :':
+        'List title:',
     'sa ligne disparaît de la note':
         'its line disappears from the note',
     'Descendre le produit choisi':
@@ -5019,12 +5025,18 @@ TEXTES = {
         'Edit the note',
     'Enregistrement impossible.':
         'Could not save.',
+    "Choisissez d'abord un produit : cliquez sur le rond, à droite de sa ligne.":
+        'Choose a product first: click the circle at the right of its line.',
     'Vide le formulaire sans rien enregistrer':
         'Clears the form without saving anything',
     'Envoyer une copie de cette note, par WhatsApp par exemple':
         'Send a copy of this note, by WhatsApp for example',
     '  Partager la note  ':
         '  Share the note  ',
+    'Mettre le produit choisi tout en bas':
+        'Move the chosen product to the bottom',
+    'Mettre le produit choisi tout en haut':
+        'Move the chosen product to the top',
     'Choisir les produits de la liste et leurs couleurs':
         'Choose the products on the list and their colors',
     '  COURSES : produits et couleurs  ':
@@ -5139,6 +5151,8 @@ TEXTES = {
         'Limit: {0}',
     'La liste est vide : cochez des produits avec le bouton COURSES : produits et couleurs.':
         'The list is empty: tick products with the SHOPPING: products and colors button.',
+    'Clic = cocher ou décocher\nRond à droite = choisir le produit, puis ▲ ▼ ▲▲ ▼▼':
+        'Click = tick or untick\nCircle on the right = choose the product, then ▲ ▼ ▲▲ ▼▼',
     '(note vide)':
         '(empty note)',
 }

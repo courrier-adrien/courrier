@@ -238,6 +238,26 @@ def retirer_nombres_compteur(lignes, col):
         Rangement.retirer_compteur(l, col)
 
 
+def evenements_recus(base, col):
+    """[COMPTEUR-RECU-EVENEMENTS] 26/12/2026 (signalé) : les évènements créés à la réception de ce compteur
+    partagé, [(ligne, demi)] ; jamais ceux de l'utilisateur, même s'ils portent un nombre de ce compteur."""
+    res = []
+    for l in base.lignes:
+        demis = Rangement.recus(l, col)
+        res += [(l, "J")] if len(demis) == 2 and not _partagee(l) else [(l, x) for x in demis]
+    return res
+
+
+def supprimer_evenements_recus(base, col):
+    """Les retire comme la croix de l'agenda ; une ligne ajoutée restée sans texte part aussi."""
+    for l, demi in evenements_recus(base, col):
+        _retirer_evenement(base, {"ligne": l["id"], "demi": demi})
+        if Rangement.vide(l):
+            Rangement.effacer_nombres(l, list(COLS_COMPTEURS))
+            if not Rangement.du_jour(l):
+                base.supprimer(l)
+
+
 def etiquette_neuve(liste):
     """Étiquette d'un compteur ajouté : la première libre de S1, S2…"""
     prises, n = {e["col"] for e in liste}, 1
@@ -732,8 +752,16 @@ class Rangement:
 
     @classmethod
     def retirer_compteur(cls, l, col):
-        """Le compteur est supprimé : son nombre part."""
+        """Le compteur est supprimé : son nombre part. Un évènement reçu avec lui et gardé devient ordinaire
+        (son étiquette peut resservir à un autre compteur)."""
         cls.effacer_nombres(l, (col,))
+        for x in cls.recus(l, col):
+            cls.retirer_info(l, x, "recu")
+
+    @classmethod
+    def recus(cls, l, col):
+        """[COMPTEUR-RECU-EVENEMENTS] demi-journées dont l'évènement est arrivé avec ce compteur partagé."""
+        return [x for x in cls.DEMIS if cls.infos(l, x).get("recu") == col]
 
     @classmethod
     def recolorer(cls, l, ancien, nouveau):
@@ -1862,7 +1890,7 @@ def modifier_serie(base, ancien, ev):
         _fixer_parts(l)
         vieux = dict(Rangement.infos(l, demi))
         infos = {"serie": vieux.get("serie")}
-        for cle in ("tid",):                       # [AGENDA-SYNCHRO] suivi téléphone gardé
+        for cle in ("tid", "recu"):                # [AGENDA-SYNCHRO] suivi téléphone gardé ; [COMPTEUR-RECU-EVENEMENTS]
             if vieux.get(cle):
                 infos[cle] = vieux[cle]
         if ev.get("taille"):
@@ -1907,6 +1935,8 @@ def placer_evenement(base, ev, jours):
             infos["rappel_jours"] = ev["deb"] if ev.get("deb") is not None else 9 * 60
     if ev.get("tid"):                      # [AGENDA-SYNCHRO] 15/12 : évènement suivi avec le téléphone
         infos["tid"] = ev["tid"]
+    if ev.get("recu"):                     # [COMPTEUR-RECU-EVENEMENTS]
+        infos["recu"] = ev["recu"]
     # [AGENDA-EVENEMENT-JOURNEE] 12/12 (demandé) : case « Évènement » = affiché
     # en haut du jour (bande « journée »), heure ou pas ; jamais sur la ligne du
     # jour (elle garde l'emploi du temps) : une ligne ajoutée sous le jour
@@ -1976,7 +2006,7 @@ def _remplir_compteur(base, e, jours):
         if j["motif"]:
             d = date.fromisoformat(j["date"])
             ev = {"titre": j["motif"], "lieu": "", "desc": e["nom"], "bg": e["bg"], "gras": True, "evenement": True,
-                  "rappel": None, "serie": ""}
+                  "rappel": None, "serie": "", "recu": e["col"]}      # [COMPTEUR-RECU-EVENEMENTS]
             ligne = base.ligne(placer_evenement(base, ev, [(d, "J", "")])[0][1])
         else:
             ligne = base.inserer_apres_jour(j["date"])
@@ -6168,8 +6198,21 @@ class SectionCourses(SectionCategoriesTaches):
     def __init__(self, dossier_app, style_bouton="", style_jaune=""):
         import notes_ag
         self._coches = set()
+        self.ed_titre = None
         notes_ag.convertir_courses(dossier_app)
         super().__init__(dossier_app, style_bouton, style_jaune, avec_cases=True)
+        # [TITRE-COURSES] 29/12/2026 (demandé) : le titre de la liste, sous le bandeau
+        self.ligne_nom = QWidget()
+        ln = QHBoxLayout(self.ligne_nom)
+        ln.setContentsMargins(0, 0, 0, 0)
+        ln.addWidget(QLabel(_T('Titre de la liste :')))
+        self.ed_titre = QLineEdit()
+        self.ed_titre.setMinimumHeight(self.ed_titre.sizeHint().height())
+        self.ed_titre.setToolTip(_T('Nom de la liste des courses dans les NOTES, ici et sur le téléphone'))
+        self.ed_titre.editingFinished.connect(self.ecrire_titre)
+        ln.addWidget(self.ed_titre, 1)
+        self.layout().insertWidget(1, self.ligne_nom)
+        self._maj_titre()
         signaux_categories().courses.connect(self._note_changee)
 
     def _note_changee(self):
@@ -6180,6 +6223,40 @@ class SectionCourses(SectionCategoriesTaches):
         import notes_ag
         self._coches = notes_ag.produits_dans_liste(self.dossier_app)
         super().maj()
+        self._maj_titre()
+
+    def _maj_titre(self):
+        """[TITRE-COURSES] relu, sauf pendant la frappe ; caché tant que la liste n'existe pas."""
+        if self.ed_titre is None:
+            return
+        import notes_ag
+        titre = notes_ag.titre_courses(self.dossier_app)
+        self.ligne_nom.setVisible(titre is not None)
+        if not self.ed_titre.isModified() and self.ed_titre.text() != (titre or ""):
+            self.ed_titre.setText(titre or "")
+
+    def ecrire_titre(self):
+        """[TITRE-COURSES] Enregistre le titre tapé (Entrée, sortie du champ, ENREGISTRER, fermeture)."""
+        import notes_ag
+        if self.ed_titre is None or not self.ed_titre.isModified():
+            return
+        self.ed_titre.setModified(False)
+        fen = fenetre_notes_ouverte()
+        # case cochée pas encore enregistrée dans la note ouverte : gardée d'abord
+        if fen is not None and fen.edite_les_courses():
+            fen.enregistrer_sur_place()
+        try:
+            change = notes_ag.renommer_courses(self.dossier_app, self.ed_titre.text())
+        except OSError as e:
+            self.ed_titre.setModified(True)
+            QMessageBox.warning(self.window(), _T('ACHATS COURSES'), _TF('Enregistrement impossible :\n{0}', (e)))
+            return
+        self._maj_titre()
+        if change:
+            self.change.emit()
+            _emettre_categories("notes")        # listes de notes relues
+            if fen is not None:
+                fen.relire()
 
     def _aide_case(self):
         return _T('Case cochée = produit affiché dans la liste des courses\n')
@@ -6517,8 +6594,13 @@ class FenetreReglagesTachesNotes(_FenetreReglages):
         self.resize(920 if notes else 460, 600)
 
     def _ecrire_reglages(self):
-        """Catégories et produits sont déjà écrits à chaque changement ; reste le son."""
+        """Catégories et produits sont déjà écrits à chaque changement ; restent le son et le titre."""
         self._ecrire_son()
+        self._ecrire_titre()
+
+    def _ecrire_titre(self):
+        if self.genre == "notes":
+            self.courses.ecrire_titre()          # [TITRE-COURSES]
 
     def _synchro_tel(self):
         """[NOTES-SYNCHRO-REGLAGES] 19/12/2026 (demandé) : la synchro des NOTES ou des TÂCHES, d'ici."""
@@ -6533,7 +6615,7 @@ class FenetreReglagesTachesNotes(_FenetreReglages):
         if fen is not None and not fen._peut_quitter():     # saisie en cours gardée d'abord
             fen.raise_()
             return
-        self._ecrire_son()
+        self._ecrire_reglages()
 
         def relire():
             _emettre_categories(self.genre)      # listes (notes ou tâches) et catégories relues
@@ -6600,13 +6682,13 @@ class FenetreReglagesTachesNotes(_FenetreReglages):
         etat = [self.section._lire(), self._lire_son()["chemin"]]
         if self.genre == "notes":
             import notes_ag
-            etat += [notes_ag.lire_courses(self.dossier_app)["produits"],
+            etat += [notes_ag.lire_courses(self.dossier_app)["produits"], notes_ag.titre_courses(self.dossier_app),
                      notes_ag.produits_dans_liste(self.dossier_app),
                      [n.get("id") for n in notes_ag.lire_notes(self.dossier_app)]]      # tri α
         return etat
 
     def done(self, r):
-        self._ecrire_son()
+        self._ecrire_reglages()
         super().done(r)
 
 
@@ -9802,8 +9884,8 @@ class FenetreAgenda(QDialog):
         lg.addWidget(self.btn_aujourdhui, 1)
         lm.addWidget(cote_g)
         # [AGENDA-PLEIN-ECRAN] 12/12 (demandé) : bouton « Plein écran » comme celui
-        # de COURRIER (STYLE_BOUTON, 22 px), à gauche, au-dessus de « journée ». Celui de
-        # droite reste caché : il garde sa place, pour que le titre reste centré.
+        # de COURRIER (STYLE_BOUTON, 22 px), à droite depuis le 29/12 (demandé). Celui de
+        # gauche reste caché : il garde sa place, pour que le titre reste centré.
         self.btn_plein_g = self._bouton_plein()
         self.btn_plein_d = self._bouton_plein()
         lm.addWidget(self.btn_plein_g)
@@ -10301,10 +10383,10 @@ class FenetreAgenda(QDialog):
             b.setToolTip(_T('Quitter le plein écran (les colonnes de gauche et de droite reviennent)')
                          if self.plein else
                          _T('Plein écran : cache le calendrier de gauche et la fiche de droite'))
-        # 12/12 (demandé) : à droite d'AUJOURD'HUI dans toutes les vues.
-        # Celui de droite reste toujours caché : il ne sert qu'à garder le titre centré.
-        self.btn_plein_g.setVisible(True)
-        self.btn_plein_d.setVisible(False)
+        # [PLEIN-ECRAN-DROITE] 29/12 (demandé) : au bord droit dans toutes les vues.
+        # Celui de gauche reste toujours caché : il ne sert qu'à garder le titre centré.
+        self.btn_plein_g.setVisible(False)
+        self.btn_plein_d.setVisible(True)
 
     def _maj_bouton_aujourdhui(self):
         """Or tant que le jour choisi est aujourd'hui, rouge sinon (12/12 : remis, demandé)."""
@@ -10613,13 +10695,28 @@ class FenetreAgenda(QDialog):
         e = next((x for x in compteurs_de(self.base.donnees) if x["col"] == col), None)
         if e is None:
             return
-        if QMessageBox.question(self._fen_cpt(), _T('COMPTEURS'),
-                                _TF("Supprimer le compteur « {0} » ?\n\nSa colonne et tous ses nombres, sur toutes les années, sont effacés (Ctrl+Z dans l'agenda pour les retrouver).", (e['nom'])
+        # [COMPTEUR-RECU-EVENEMENTS] 26/12/2026 : compteur partagé reçu, ses évènements partent avec lui si on veut
+        nb, avec = len(evenements_recus(self.base, col)), False
+        b = QMessageBox.StandardButton
+        if nb:
+            rep = QMessageBox.question(self._fen_cpt(), _T('COMPTEURS'),
+                                       _TF("Supprimer le compteur « {0} » et tous ses nombres ?\n\nÉvènements reçus avec lui dans l'agenda : {1}.\nOui : les supprimer aussi.\nNon : supprimer le compteur, garder ces évènements.\n\nVos propres évènements ne sont pas touchés. Ctrl+Z dans l'agenda pour tout retrouver.", (e['nom']), (nb)
+
+
+),
+                                       b.Yes | b.No | b.Cancel, b.Cancel)
+            if rep not in (b.Yes, b.No):
+                return
+            avec = rep == b.Yes
+        elif QMessageBox.question(self._fen_cpt(), _T('COMPTEURS'),
+                                  _TF("Supprimer le compteur « {0} » ?\n\nSa colonne et tous ses nombres, sur toutes les années, sont effacés (Ctrl+Z dans l'agenda pour les retrouver).", (e['nom'])
 )) \
-                != QMessageBox.StandardButton.Yes:
+                != b.Yes:
             return
         self.base.memoriser(self.cur.year, self.cur.month, tout=True)
         liste = compteurs_de(self.base.donnees)
+        if avec:
+            supprimer_evenements_recus(self.base, col)
         retirer_nombres_compteur(self.base.lignes, col)
         self._enregistrer_compteurs([x for x in liste if x["col"] != col])
 
@@ -10885,6 +10982,8 @@ class FenetreAgenda(QDialog):
                 self.base.annuler()            # rien écrit ailleurs : l'évènement revient ici
                 self.rafraichir(d_iso=ancien["date"])
             return
+        if ancien and meme and ancien.get("recu"):     # [COMPTEUR-RECU-EVENEMENTS] modifié : toujours lié
+            ev["recu"] = ancien["recu"]
         places = placer_evenement(base, ev, jours)
         # [AGENDA-CALCULS-EVENEMENT] les calculs suivent l'évènement
         if (ligne_ancienne is not None and ligne_ancienne["id"] not in {lid for _, lid in places}
@@ -10941,7 +11040,7 @@ class FenetreAgenda(QDialog):
         infos = Rangement.infos(l, demi)
         ev = dict(ev, titre=titre, lieu=lieu, fg_case=Rangement.couleur_texte(l, demi),
                   desc=infos.get("desc", ""), desc_plage=bool(infos.get("desc_plage")),
-                  taille=infos.get("taille"),
+                  taille=infos.get("taille"), recu=infos.get("recu"),
                   calculs={col: _nombre_demi(l, demi, col) or None for col, _ in COMPTEURS})
         self.nouvel_evenement(ev["date"], ancien=ev)
 
@@ -11614,6 +11713,12 @@ def _placer_calculs(base, cols, unites, voulus):
             _poser_nombre_demi(ligne, demi, col, v)
 
 
+def _recu_unites(base, unites):
+    """[COMPTEUR-RECU-EVENEMENTS] étiquette du compteur partagé avec lequel l'évènement est arrivé, ou ""."""
+    return next((r for u in unites for x in Rangement.demis(u["demi"])
+                 if (r := Rangement.infos(base.ligne(u["ligne"]) or {}, x).get("recu"))), "")
+
+
 def _ecrire_dans_l_agenda(base, i, ev, unites, aspect=None):
     """Écrit (ou efface, ev None) l'évènement i dans l'agenda. unites : ses demi-journées actuelles.
     aspect : présentation choisie sur le téléphone ; le reste garde celle d'ici."""
@@ -11630,13 +11735,15 @@ def _ecrire_dans_l_agenda(base, i, ev, unites, aspect=None):
     if any(u.get("rappel_jours") is not None for u in unites):
         w["rappel_jours"] = True
     w["son"] = next((u["son"] for u in unites if u.get("son")), "")     # [AGENDA-SON-PAR-RAPPEL] idem
+    # [COMPTEUR-RECU-EVENEMENTS] idem
+    w["recu"] = _recu_unites(base, unites)
     jours = jours_telephone(ev)
     anciennes = sorted((u["date"], u["demi"]) for u in unites)
     if unites and anciennes == sorted((d.isoformat(), demi) for d, demi, _h in jours):
         # mêmes jours : réécrit à sa place (calculs de la ligne gardés ; heure tapée gardée si même valeur)
         par_case = {(u["date"], u["demi"]): u for u in unites}
         infos = {"serie": i} if len(jours) > 1 else {}
-        for k in ("desc", "rappel", "tid", "son"):
+        for k in ("desc", "rappel", "tid", "son", "recu"):
             if w.get(k) is not None and w.get(k) != "":
                 infos[k] = w[k]
         for k in ("taille", "evenement", "desc_plage"):        # [AGENDA-FICHE-TEL]
@@ -12027,8 +12134,9 @@ def synchroniser_agenda(dossier_app, tel, ecrire=True):
         if e.get("bg") and not _code_couleur(e["bg"]):
             e["bg"] = ""
     # [AGENDA-FICHE-TEL] retirés des évènements : ce ne sont pas des champs de la fusion
-    aspects, calculs_tel = {}, {}
+    aspects, calculs_tel, recus_tel = {}, {}, {}
     for i, e in tel_evs.items():
+        recus_tel[i] = e.pop("recu", None)             # [COMPTEUR-RECU-EVENEMENTS] arrivé avec un compteur partagé
         a, c = _lire_aspect_tel(e.pop("aspect_tel", None)), e.pop("calculs_tel", None)
         e.pop("aspect", None)
         e.pop("calculs", None)
@@ -12065,6 +12173,16 @@ def synchroniser_agenda(dossier_app, tel, ecrire=True):
         cpt_ecrire = compteurs_a_ecrire(agenda, modifs, cpt["jours"], quand)
         venus += len(cpt_ecrire) + cpt_regles
         partis += 1 if cpt["empreinte"] != cpt_tel.get("empreinte") else 0
+    # [COMPTEUR-RECU-EVENEMENTS] reçus sur le téléphone : la marque vient avec eux, si leur compteur est bien le même ici
+    # (son étiquette a pu resservir)
+    noms_ici = {e["col"]: e["nom"] for e in compteurs_de(agenda.donnees)}
+    liste_tel = ((cpt_tel or {}).get("reglages") or {}).get("liste") or []
+    noms_tel = {e["col"]: e.get("nom") for e in liste_tel if isinstance(e, dict) and isinstance(e.get("col"), str)}
+    recus = {}
+    for i, col in recus_tel.items():
+        if i in res and isinstance(col, str) and (col in cpt_nouveaux or (col in noms_ici and noms_tel.get(col) == noms_ici[col])):
+            if not _recu_unites(agenda, groupes.get(i, [])):
+                recus[i] = cpt_nouveaux.get(col, col)
     # [AGENDA-SYNCHRO-REGLAGES] téléphone plus ancien : pas de « reglages », rien à faire
     regl_tel = tel.get("reglages") if isinstance(tel.get("reglages"), dict) else None
     regl, regl_changes = etat.get("reglages"), {}
@@ -12097,7 +12215,7 @@ def synchroniser_agenda(dossier_app, tel, ecrire=True):
             u["son"] = ""
             for x in Rangement.demis(u["demi"]):
                 Rangement.retirer_info(agenda.ligne(u["ligne"]) or {}, x, "son")
-        if a_ecrire or cats_change or sons_coupes or cpt_ecrire or cpt_regles or aspects or calculs or regl_changes:
+        if a_ecrire or cats_change or sons_coupes or cpt_ecrire or cpt_regles or aspects or calculs or regl_changes or recus:
             # [AGENDA-FICHE-TEL] jours dont le total change : la part de ces évènements est refaite plus bas
             changes = {(j, c) for j, c, _v in cpt_ecrire}
             for i in set(calculs) | set(a_ecrire):
@@ -12116,6 +12234,13 @@ def synchroniser_agenda(dossier_app, tel, ecrire=True):
                 places = evenements_de_l_agenda(agenda, res, quand)[1]
                 for i, c in calculs.items():
                     _placer_calculs(agenda, cols, places.get(i, []), c)
+            if recus:                                      # [COMPTEUR-RECU-EVENEMENTS]
+                places = evenements_de_l_agenda(agenda, res, quand)[1]
+                for i, col in recus.items():
+                    for u in places.get(i, []):
+                        for x in Rangement.demis(u["demi"]):
+                            Rangement.poser_infos(agenda.ligne(u["ligne"]), x,
+                                                  dict(Rangement.infos(agenda.ligne(u["ligne"]), x), recu=col))
             if cats_change:
                 ici = {bg: nom for bg, nom in cats}
                 pal = [e for e in agenda.donnees.get("palette", []) if not e.get("bg") or e["bg"].upper() in ici]
@@ -12154,6 +12279,7 @@ def synchroniser_agenda(dossier_app, tel, ecrire=True):
         if us[0]:                                      # [AGENDA-FICHE-TEL]
             r["aspect"] = _aspect_unite(agenda, us[0])
             r["calculs"] = _calculs_evenement(agenda, cols, us)
+            r["recu"] = _recu_unites(agenda, us)       # [COMPTEUR-RECU-EVENEMENTS]
         return r
     cols = [e["col"] for e in compteurs_de(agenda.donnees)]
     reponse = [dict(ev, son=next((u["son"] for u in groupes.get(i, []) if u.get("son")), ""), **_fg(i))
