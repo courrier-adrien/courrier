@@ -19,6 +19,13 @@ modèles, flux RSS et liste de spam.
 
 **English:** [Android user guide](https://courrier-adrien.github.io/courrier/mode-emploi-android-en.html) · [Privacy policy](https://courrier-adrien.github.io/courrier/confidentialite-android-en.html). COURRIER ADRIEN for Android and COURRIER ADRIEN for Windows are both available in English and French.
 
+## Autre appli : Bépo Adrien, clavier bépo pour Android
+
+**Bépo Adrien** est un clavier bépo pour écrire en français sur un téléphone, avec les accents à portée de doigt.
+Gratuit, sans publicité et sans accès à Internet.
+
+**[Mode d'emploi et téléchargement](https://courrier-adrien.github.io/courrier/mode-emploi-bepo-android.html)** (Android 8 ou plus récent)
+
 ## Fonctionnalités
 
 - Plusieurs comptes mail dans la même fenêtre (IMAP, Outlook via Microsoft Graph).
