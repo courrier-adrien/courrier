@@ -3220,6 +3220,20 @@ class VueSemaine(_VueDessinee):
                          and (o[1] - o[0]) > (bl[1] - bl[0])]
                 if cands:
                     parent[id(bl)] = min(cands, key=lambda o: o[1] - o[0])
+            # [AGENDA-RDV-DEBORDE] 31/12/2026 (demandé) : un rendez-vous qui commence pendant une
+            # plage et finit après elle (17 h 30 - 19 h pendant 14 h - 18 h) est dessiné par-dessus,
+            # comme s'il était dedans. Il reste à côté si la plage a commencé moins d'une heure
+            # avant (son titre serait caché) ou s'il touche aussi un évènement étranger à la plage
+            for bl in sorted(evb, key=lambda x: x[0]):
+                if id(bl) in parent:
+                    continue
+                touches = [o for o in evb if o is not bl and o[0] < bl[1] and o[1] > bl[0]]
+                for o in sorted(touches, key=lambda x: -x[0]):
+                    if o[0] + 60 <= bl[0] and all(
+                            t is o or parent.get(id(t)) is o or (t[0] >= bl[0] and t[1] <= bl[1])
+                            for t in touches):
+                        parent[id(bl)] = o
+                        break
             dedans = [bl for bl in blocs if id(bl) in parent]
             les_repos = [bl for bl in blocs if bl[2] is None]
             blocs = [bl for bl in blocs if bl[2] is not None and id(bl) not in parent]
@@ -3231,7 +3245,17 @@ class VueSemaine(_VueDessinee):
                     fins.append(0)
                 fins[k] = bl[1]
                 bl[4] = k
-            n = max(1, len(fins))
+            # [AGENDA-RDV-DEBORDE] largeur partagée seulement entre les rendez-vous qui se
+            # chevauchent (avant : un seul chevauchement rétrécissait toute la journée)
+            nb_col, groupe, fin_g = {}, [], None
+            for bl in blocs + [None]:
+                if groupe and (bl is None or bl[0] >= fin_g):
+                    for o in groupe:
+                        nb_col[id(o)] = max(x[4] for x in groupe) + 1
+                    groupe = []
+                if bl is not None:
+                    fin_g = max(fin_g, bl[1]) if groupe else bl[1]
+                    groupe.append(bl)
             mg = marges[d]             # [AGENDA-JOUR-ACTUEL]
             rects = {}                 # id(bloc) → rectangle de la puce
 
@@ -3256,7 +3280,7 @@ class VueSemaine(_VueDessinee):
                 # [AGENDA-RDV-SUR-REPOS] le libellé va dans la plus grande place
                 # laissée libre par les rendez-vous ; pas écrit s'il n'y en a pas
                 libre, bas = (yr0, yr0), yr0
-                for t, h in sorted(haut_bas(o[0], o[1]) for o in blocs if o[1] > v0 and o[0] < v1) + [(yr1, 0)]:
+                for t, h in sorted(haut_bas(o[0], o[1]) for o in blocs + dedans if o[1] > v0 and o[0] < v1) + [(yr1, 0)]:
                     if min(t, yr1) - bas > libre[1] - libre[0]:
                         libre = (bas, min(t, yr1))
                     bas = max(bas, t + h + 2)
@@ -3274,19 +3298,21 @@ class VueSemaine(_VueDessinee):
                     self._zones.append((rr, d, None, _TF('{0}\n(double-clic : modifier)', (ev_r['titre']))))
             for bl_ in blocs:
                 a, b, ev, estompe, k = bl_
-                if b <= v0 or a >= v1:
-                    continue
+                n = nb_col[id(bl_)]
                 top, haut = haut_bas(a, b)
                 x = gx + i * cw + mg + k * (cw - 2 * mg) / n
                 r = QRectF(x, top + 1, (cw - 2 * mg) / n - 2, haut)
+                # retenu même hors des heures visibles : un rendez-vous qui déborde s'y accroche
                 rects[id(bl_)] = r
+                if b <= v0 or a >= v1:
+                    continue
                 if any(a < o[1] and b > o[0] for o in les_repos):
                     # liseré sombre : le rendez-vous se détache du repos
                     p.fillRect(r.adjusted(-1, -1, 1, 1), QColor(fond_v))
                 self._puce(p, r, ev, d, estompe, place=place_titre(bl_, r))
-            # [AGENDA-RDV-DANS-PLAGE] les plus longs d'abord : une plage dans une plage
-            # est placée avant les rendez-vous qu'elle contient
-            dedans.sort(key=lambda bl: (-(bl[1] - bl[0]), bl[0]))
+            # [AGENDA-RDV-DANS-PLAGE] dans l'ordre des débuts, le plus long d'abord : une plage
+            # est toujours placée avant les rendez-vous qu'elle contient ou qui en débordent
+            dedans.sort(key=lambda bl: (bl[0], -(bl[1] - bl[0])))
             for bl in dedans:
                 pr = rects.get(id(parent[id(bl)]))
                 if pr is None:
@@ -3308,12 +3334,12 @@ class VueSemaine(_VueDessinee):
                     if id(o) in rects:
                         continue
                     a, b, ev, estompe, k = o
-                    if b <= v0 or a >= v1:
-                        continue
                     top = y0 + (max(a, self.H0 * 60) - self.H0 * 60) / 60 * px
                     haut = max(18, (min(b, self.H1 * 60) - max(a, self.H0 * 60)) / 60 * px - 2)
                     r = QRectF(xi + k * li / nf, top + 1, li / nf - (2 if nf > 1 else 0), haut)
                     rects[id(o)] = r
+                    if b <= v0 or a >= v1:
+                        continue
                     # liseré sombre : le rendez-vous se détache de la plage, même couleur ou pas
                     p.fillRect(r.adjusted(-1, -1, 1, 1), QColor(fond_v))
                     self._puce(p, r, ev, d, estompe, place=place_titre(o, r))
