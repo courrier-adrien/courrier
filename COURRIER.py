@@ -865,7 +865,7 @@ class PontLecture(QObject):
 # [LINUX] 08/12/2026 : hors Windows, données dans ~/.local/share/courrier-adrien
 # (emplacement habituel sous Linux). Sous Windows, rien ne change.
 # Version de cette build (= date du zip publie) : sert a la mise a jour automatique.
-VERSION_BUILD = "2026-12-31 00h51"
+VERSION_BUILD = "2026-12-31 19h02"
 
 # Version de test autonome : les donnees de l'utilisateur vivent dans
 # %LOCALAPPDATA%\COURRIER, jamais dans le dossier de l'exe.
@@ -40567,7 +40567,7 @@ def creer_cadre_presse_papiers(style_bouton, barre_redaction=False, seulement=No
 class ClientMail(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("COURRIER ADRIEN 1.126")
+        self.setWindowTitle("COURRIER ADRIEN 1.127")
         _ico = os.path.join(DOSSIER_ICONES, "courrier.ico")
         if os.path.exists(_ico):
             self.setWindowIcon(QIcon(_ico))
@@ -47042,7 +47042,7 @@ if (typeof module === 'object') {
         lbl_titre.setStyleSheet("color: #A52A2A; font-weight: bold; font-size: 22px;")
         layout.addWidget(lbl_titre)
 
-        lbl_version = QLabel(_T('Version 1.126 du 31/12/2026 à 00h51'))
+        lbl_version = QLabel(_T('Version 1.127 du 31/12/2026 à 19h02'))
         lbl_version.setStyleSheet("color: #dddddd; font-size: 13px;")
         layout.addWidget(lbl_version)
 
@@ -47057,7 +47057,8 @@ if (typeof module === 'object') {
             "border-radius: 3px; font-family: Consolas, monospace; font-size: 13px; padding: 10px;"
         )
         zone_licence.setPlainText(
-            _T("Copyright Adrien.\nadrienmel@gmail.com\n\nDistribué sous PolyForm Noncommercial License 1.0.0.\nTexte complet : https://polyformproject.org/licenses/noncommercial/1.0.0\n\nVous pouvez consulter, utiliser, modifier et redistribuer ce logiciel librement pour tout usage NON commercial (personnel, éducatif, associatif, gouvernemental...). Toute exploitation commerciale est réservée à l'auteur.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nLogiciels tiers : le bouton TÉL utilise scrcpy (Apache 2.0), FFmpeg et libusb (LGPL 2.1), SDL (zlib) et adb (Android), redistribués sans modification sous leurs propres licences, non couvertes par la licence de COURRIER. Détails : fichier LICENCES_TIERS.txt du dossier scrcpy."
+            _T("Copyright Adrien.\n\nUne idée d'évolution, un problème ? Écrivez-moi :\nadrienmel@gmail.com\n\nDistribué sous PolyForm Noncommercial License 1.0.0.\nTexte complet : https://polyformproject.org/licenses/noncommercial/1.0.0\n\nVous pouvez consulter, utiliser, modifier et redistribuer ce logiciel librement pour tout usage NON commercial (personnel, éducatif, associatif, gouvernemental...). Toute exploitation commerciale est réservée à l'auteur.\n\nRequired Notice: Copyright Adrien (COURRIER ADRIEN)\n\nLogiciels tiers : le bouton TÉL utilise scrcpy (Apache 2.0), FFmpeg et libusb (LGPL 2.1), SDL (zlib) et adb (Android), redistribués sans modification sous leurs propres licences, non couvertes par la licence de COURRIER. Détails : fichier LICENCES_TIERS.txt du dossier scrcpy."
+
 
 
 
