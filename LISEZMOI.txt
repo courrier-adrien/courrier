@@ -4,7 +4,7 @@ COURRIER
 (English: see READ ME.txt)
 
 COURRIER est un client mail multi-comptes (IMAP / Outlook).
-Merci de signaler tout probleme rencontre a adrienmel@gmail.com
+Une idee d'evolution, un probleme ? Ecrivez-moi : adrienmel@gmail.com
 En cas de plantage, joignez si possible les fichiers journal.txt et
 crash_traceback.txt du dossier %LOCALAPPDATA%\COURRIER (voir VOS DONNEES).
 

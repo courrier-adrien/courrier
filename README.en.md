@@ -65,9 +65,9 @@ Signing in to Outlook uses the application ID (`CLIENT_ID_OAUTH_OUTLOOK` in `COU
 registered by the author. If you modify and redistribute the program, register your own
 application in [Microsoft Entra](https://entra.microsoft.com) and replace this ID.
 
-## Reporting a problem
+## Contact: feature requests and problems
 
-Open an *issue* in this repository, or write to adrienmel@gmail.com.
+Would you like a new feature, or did you run into a problem? Open an *issue* in this repository, or write to me: [adrienmel@gmail.com](mailto:adrienmel@gmail.com).
 After a crash, attach if possible `journal.txt` and `crash_traceback.txt` from the folder `%LOCALAPPDATA%\COURRIER`.
 
 ## License

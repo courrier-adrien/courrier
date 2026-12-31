@@ -3,7 +3,7 @@ COURRIER
 
 COURRIER is a multi-account email client (IMAP / Outlook), in English and in
 French.
-Please report any problem to adrienmel@gmail.com
+Feature requests or problems: write to me at adrienmel@gmail.com
 After a crash, attach if possible the files journal.txt and
 crash_traceback.txt from the folder %LOCALAPPDATA%\COURRIER (see YOUR DATA).
 

@@ -72,9 +72,9 @@ La connexion Outlook utilise l'identifiant d'application (`CLIENT_ID_OAUTH_OUTLO
 enregistré par l'auteur. Si vous modifiez et redistribuez le programme, enregistrez votre propre
 application dans [Microsoft Entra](https://entra.microsoft.com) et remplacez cet identifiant.
 
-## Signaler un problème
+## Contact : évolutions et problèmes
 
-Ouvrez une *issue* sur ce dépôt, ou écrivez à adrienmel@gmail.com.
+Vous aimeriez une évolution, ou vous avez rencontré un problème ? Ouvrez une *issue* sur ce dépôt, ou écrivez-moi : [adrienmel@gmail.com](mailto:adrienmel@gmail.com).
 En cas de plantage, joignez si possible `journal.txt` et `crash_traceback.txt` du dossier `%LOCALAPPDATA%\COURRIER`.
 
 ## Licence
