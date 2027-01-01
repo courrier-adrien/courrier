@@ -17,7 +17,7 @@ import re
 import uuid
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QDate, QPointF, QRect, QRectF, QSize, QTimer
+from PySide6.QtCore import Qt, QDate, QRect, QRectF, QSize, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel,
                                QLineEdit, QPlainTextEdit, QPushButton, QFrame, QWidget,
@@ -487,7 +487,7 @@ class _LigneCourse(QAbstractButton):
     def __init__(self, nom, bg, cochee, couleur_texte, au_choix):
         super().__init__()
         self._au_choix, self.choisie = au_choix, False
-        self.setToolTip(_T('Clic = cocher ou décocher\nRond à droite = choisir le produit, puis ▲ ▼ ▲▲ ▼▼'))
+        self.setToolTip(_T('Clic = allumer ou éteindre\nRond à droite = choisir le produit, puis ▲ ▼ ▲▲ ▼▼'))
         self.setText(nom)
         self._bg, self._couleur_texte = bg, couleur_texte
         self.setCheckable(True)
@@ -523,12 +523,7 @@ class _LigneCourse(QAbstractButton):
         p.fillRect(self.rect(), QColor(self.fond()))
         encre = QColor(self._couleur_texte(self.fond()))
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        y = (self.height() - 18) / 2
-        p.setPen(QPen(encre, 2))
-        p.drawRect(QRectF(10, y, 18, 18))
-        if self.isChecked():
-            p.setPen(QPen(encre, 3))
-            p.drawPolyline([QPointF(14, y + 9), QPointF(18, y + 13), QPointF(25, y + 5)])
+        # 01/01/2027 (demandé, comme sur le téléphone) : plus de case à gauche, la couleur suffit
         rond = QRectF(self.width() - 29, (self.height() - 16) / 2, 16, 16)
         p.setPen(QPen(encre, 2))
         p.drawEllipse(rond)
@@ -537,7 +532,7 @@ class _LigneCourse(QAbstractButton):
             p.setBrush(encre)
             p.drawEllipse(rond.adjusted(4, 4, -4, -4))
             p.setBrush(Qt.BrushStyle.NoBrush)
-        zone = self.rect().adjusted(40, 0, -self.ZONE_ROND, 0)
+        zone = self.rect().adjusted(12, 0, -self.ZONE_ROND, 0)
         p.setPen(encre)
         p.drawText(zone, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
                    QFontMetrics(self.font()).elidedText(self.text(), Qt.TextElideMode.ElideRight, zone.width()))
